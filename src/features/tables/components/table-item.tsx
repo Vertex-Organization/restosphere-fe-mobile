@@ -2,7 +2,7 @@ import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 import { AppIcon, ui, type IconName } from "@/components/ui";
 import { statusTone } from "@/features/reservations/components/status-badge";
-import { endsAt, heldRange, holdsTable } from "@/features/reservations/rules";
+import { endsAt, heldRange, holdsTable, reservationTableIds } from "@/features/reservations/rules";
 import { useApp } from "@/store/app-store";
 import { colors, radius } from "@/theme";
 import { dateTimeLabel, timeLabel } from "@/utils/dates";
@@ -26,7 +26,7 @@ export function TableItem({
   const next = state.reservations
     .filter(
       (r) =>
-        r.tableId === t.id &&
+        reservationTableIds(r).includes(t.id) &&
         holdsTable(r) &&
         (r.status === "SEATED" || endsAt(heldRange(r)) > now),
     )
@@ -36,7 +36,7 @@ export function TableItem({
         new Date(heldRange(a).startsAt).getTime() - new Date(heldRange(b).startsAt).getTime(),
     )[0];
   const latest = state.reservations
-    .filter((r) => r.tableId === t.id)
+    .filter((r) => reservationTableIds(r).includes(t.id))
     .sort((a, b) => new Date(b.startsAt).getTime() - new Date(a.startsAt).getTime())[0];
   const tone = statusTone(t.status);
   const icons: Record<RestaurantTable["status"], IconName> = {

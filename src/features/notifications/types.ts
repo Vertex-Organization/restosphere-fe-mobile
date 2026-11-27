@@ -2,6 +2,7 @@ export type ReceptionNotificationKind =
   | "TABLE_READY"
   | "TABLE_REASSIGNED"
   | "NEW_WEB_RESERVATION"
+  | "TABLES_COMBINED"
   | "REQUEST_DECIDED"
   | "RESERVATION_CANCELLED"
   | "AUTO_NO_SHOW"

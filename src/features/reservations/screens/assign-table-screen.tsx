@@ -4,7 +4,6 @@ import { FlatList, Text, View } from "react-native";
 import { Screen } from "@/components/layout/screen";
 import { Button, ConfirmDialog, EmptyState, Message, ui } from "@/components/ui";
 import { TableItem } from "@/features/tables/components/table-item";
-import { tableCode } from "@/features/tables/labels";
 import { useApp } from "@/store/app-store";
 import { dateTimeLabel } from "@/utils/dates";
 import {
@@ -12,6 +11,7 @@ import {
   canAssignTables,
   getReservationActions,
   reservationTableIds,
+  tableCodes,
 } from "../rules";
 export default function AssignTableScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -55,11 +55,8 @@ export default function AssignTableScreen() {
               {dateTimeLabel(r.arrivedAt ?? r.startsAt)} · {r.duration} phút
             </Text>
             <Text style={ui.muted}>
-              Bàn hiện tại:{" "}
-              {reservationTableIds(r)
-                .map((id) => tableCode(state.tables, id))
-                .join(" + ") || "Chưa gán"}
-              . Chọn nhiều bàn đủ tổng sức chứa.
+              Bàn hiện tại: {tableCodes(state.tables, reservationTableIds(r)) || "Chưa gán"}. Chọn
+              nhiều bàn đủ tổng sức chứa.
             </Text>
             {!!error && <Message>{error}</Message>}
             {!checks.some((item) => item.check.ok) && (
@@ -98,8 +95,8 @@ export default function AssignTableScreen() {
       />
       {confirm && (
         <ConfirmDialog
-          title={r.tableId ? "Xác nhận đổi bàn" : "Xác nhận gán bàn"}
-          message={`Bàn cũ: ${r.tableId ? tableCode(state.tables, r.tableId) : "Chưa có"} → bàn mới: ${selected.map((id) => tableCode(state.tables, id)).join(" + ")}. Kiểm tra lại xung đột trước khi lưu.`}
+          title={reservationTableIds(r).length ? "Xác nhận đổi bàn" : "Xác nhận gán bàn"}
+          message={`Bàn cũ: ${tableCodes(state.tables, reservationTableIds(r)) || "Chưa có"} → bàn mới: ${tableCodes(state.tables, selected)}. Kiểm tra lại xung đột trước khi lưu.`}
           onCancel={() => setConfirm(false)}
           onConfirm={async () => {
             try {

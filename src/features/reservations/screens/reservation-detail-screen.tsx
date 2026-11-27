@@ -17,7 +17,7 @@ import { colors } from "@/theme";
 import { dateTimeLabel } from "@/utils/dates";
 import { StatusBadge } from "../components/status-badge";
 import { SOURCE_LABELS } from "../labels";
-import { getAvailableTables, getReservationActions } from "../rules";
+import { getReservationActions, reservationTableIds, suggestTables } from "../rules";
 import type { ReservationAction } from "../types";
 const ACTION_LABELS: Record<ReservationAction, string> = {
   confirm: "Xác nhận",
@@ -47,8 +47,12 @@ export default function ReservationDetailScreen() {
         />
       </Screen>
     );
-  const table = state.tables.find((t) => t.id === r.tableId);
+  const tables = reservationTableIds(r)
+    .map((tableId) => state.tables.find((t) => t.id === tableId))
+    .filter((t) => !!t);
+  const table = tables[0];
   const area = state.areas.find((a) => a.id === table?.areaId);
+  const tableLabel = tables.map((t) => t.code).join(" + ");
   const actions = getReservationActions(r, now, state.session!.role, state.settings.noShowMinutes);
   const nextAction: ReservationAction | undefined =
     r.status === "PENDING"
@@ -68,7 +72,8 @@ export default function ReservationDetailScreen() {
     (action) => action !== primaryAction && !(awaitingDeposit && action === "confirm"),
   );
   const canRequestException = ["PENDING", "CONFIRMED", "ARRIVED"].includes(r.status);
-  const candidate = r.tableId ? table?.code : getAvailableTables(state, r, r.id, now)[0]?.code;
+  const suggested = suggestTables(state, r, r.id, now);
+  const candidate = tableLabel || suggested.map((t) => t.code).join(" + ");
   const askRefund = dialog === "cancel" && !!r.deposit?.paidAt;
   const depositAmount = r.deposit ? `${r.deposit.amount.toLocaleString("vi-VN")}đ` : "";
   const preorderText = r.preorder
@@ -140,7 +145,17 @@ export default function ReservationDetailScreen() {
       )}
       {r.status === "PENDING" && !awaitingDeposit && (
         <Message kind="info">
-          Lịch chưa được giữ bàn. Khi xác nhận, hệ thống sẽ tự giữ một bàn phù hợp.
+          Lịch chưa được giữ bàn. Khi xác nhận, hệ thống sẽ tự giữ một bàn phù hợp
+          {suggested.length > 1
+            ? `, hoặc ghép ${suggested.length} bàn cùng khu nếu không có bàn đủ lớn`
+            : ""}
+          .
+        </Message>
+      )}
+      {tables.length > 1 && ["CONFIRMED", "ARRIVED"].includes(r.status) && (
+        <Message kind="info">
+          Lịch đang ghép {tables.length} bàn ({tableLabel}). Kiểm tra các bàn có đặt cạnh nhau được
+          không; nếu không, dùng “Gán / đổi bàn” để chọn lại.
         </Message>
       )}
       {r.status === "CONFIRMED" && (
@@ -231,15 +246,16 @@ export default function ReservationDetailScreen() {
         <DetailRow label="Thời lượng dự kiến" value={`${r.duration} phút`} />
         <DetailRow
           label="Bàn / khu vực"
-          value={table ? `${table.code} · ${area?.name}` : "Chưa gán bàn"}
+          value={table ? `${tableLabel} · ${area?.name}` : "Chưa gán bàn"}
         />
-        {table && (
+        {tables.map((t) => (
           <Button
-            title={`Xem trạng thái bàn ${table.code}`}
+            key={t.id}
+            title={`Xem trạng thái bàn ${t.code}`}
             variant="secondary"
-            onPress={() => router.push(`/reception/tables/${table.id}`)}
+            onPress={() => router.push(`/reception/tables/${t.id}`)}
           />
-        )}
+        ))}
         <DetailRow
           label="Khu vực mong muốn"
           value={state.areas.find((a) => a.id === r.areaId)?.name ?? "Không yêu cầu"}
@@ -331,7 +347,7 @@ export default function ReservationDetailScreen() {
           requireReason={dialog !== "confirm"}
           message={
             dialog === "confirm"
-              ? `Xác nhận ${r.code} và giữ bàn ${candidate ?? "phù hợp"}?`
+              ? `Xác nhận ${r.code} và giữ bàn ${candidate || "phù hợp"}?`
               : `${ACTION_LABELS[dialog]} ${r.code}? Bàn đang giữ cho lịch này sẽ được trả lại.`
           }
           onCancel={() => setDialog(null)}

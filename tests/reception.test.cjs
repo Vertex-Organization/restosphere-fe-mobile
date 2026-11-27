@@ -55,6 +55,53 @@ test("multi-table handover validates total capacity and every selected table", (
   assert.equal(rules.canHandover(state, reservation, now).ok, false);
 });
 
+test("suggestTables prefers the smallest single table, else fewest tables of one area", () => {
+  const state = seed();
+  state.reservations = [];
+  state.areas = [
+    { id: "x", name: "X", active: true },
+    { id: "y", name: "Y", active: true },
+  ];
+  state.tables = [
+    { id: "x1", code: "X1", areaId: "x", capacity: 4, status: "AVAILABLE" },
+    { id: "x2", code: "X2", areaId: "x", capacity: 4, status: "AVAILABLE" },
+    { id: "x3", code: "X3", areaId: "x", capacity: 4, status: "AVAILABLE" },
+    { id: "y1", code: "Y1", areaId: "y", capacity: 8, status: "AVAILABLE" },
+    { id: "y2", code: "Y2", areaId: "y", capacity: 6, status: "AVAILABLE" },
+    { id: "y3", code: "Y3", areaId: "y", capacity: 10, status: "OUT_OF_SERVICE" },
+  ];
+  const ids = (guests, areaId) =>
+    rules.suggestTables(state, input({ guests, areaId }), undefined, now).map((t) => t.id);
+  assert.deepEqual(ids(5), ["y2"]);
+  assert.deepEqual(ids(12).sort(), ["y1", "y2"]);
+  assert.deepEqual(ids(12, "x").sort(), ["x1", "x2", "x3"]);
+  assert.deepEqual(ids(15), []);
+});
+
+test("confirm combines tables of one area and handover occupies all of them", () => {
+  const state = seed();
+  state.reservations = [];
+  state.areas = [{ id: "x", name: "X", active: true }];
+  state.tables = [
+    { id: "x1", code: "X1", areaId: "x", capacity: 4, status: "AVAILABLE" },
+    { id: "x2", code: "X2", areaId: "x", capacity: 4, status: "AVAILABLE" },
+  ];
+  const created = executeCommand(
+    state,
+    { type: "create", input: input({ guests: 7, startsAt: addMinutes(now, 30).toISOString() }) },
+    now,
+  );
+  const confirmed = run(created.state, { type: "confirm", id: created.reservationId });
+  const r = get(confirmed, created.reservationId);
+  assert.deepEqual([...r.tableIds].sort(), ["x1", "x2"]);
+  assert.equal(rules.tableCodes(confirmed.tables, r.tableIds).split(" + ").length, 2);
+  const seated = run(confirmed, { type: "check-in", id: r.id, actualGuests: 7 });
+  assert.deepEqual(
+    seated.tables.map((t) => t.status),
+    ["OCCUPIED", "OCCUPIED"],
+  );
+});
+
 test("reservation edits preserve preorder metadata and reject invalid preorder input", () => {
   const s = seed();
   const r = get(s, "r1");

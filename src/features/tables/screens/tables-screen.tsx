@@ -15,7 +15,7 @@ import {
   ui,
   type IconName,
 } from "@/components/ui";
-import { endsAt, heldRange, holdsTable } from "@/features/reservations/rules";
+import { endsAt, heldRange, holdsTable, reservationTableIds } from "@/features/reservations/rules";
 import { useWideLayout } from "@/hooks/use-wide-layout";
 import { useApp } from "@/store/app-store";
 import { colors, layout, radius } from "@/theme";
@@ -53,7 +53,10 @@ export default function TablesScreen() {
   const reserved = areaTables.filter((t) =>
     state.reservations.some(
       (r) =>
-        r.tableId === t.id && r.status !== "SEATED" && holdsTable(r) && endsAt(heldRange(r)) > now,
+        reservationTableIds(r).includes(t.id) &&
+        r.status !== "SEATED" &&
+        holdsTable(r) &&
+        endsAt(heldRange(r)) > now,
     ),
   ).length;
   const counts: { key: string; label: string; color: string; icon: IconName }[] = [

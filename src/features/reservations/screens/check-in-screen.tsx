@@ -7,7 +7,7 @@ import { useApp } from "@/store/app-store";
 import { dateTimeLabel } from "@/utils/dates";
 import { ReservationListItem } from "../components/reservation-list-item";
 import { errorField } from "@/features/auth/api";
-import { canHandover, matchesReservation } from "../rules";
+import { canHandover, matchesReservation, reservationTableIds } from "../rules";
 import type { Reservation } from "../types";
 export default function CheckInScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -64,10 +64,15 @@ function CheckInForm({ reservation: r }: { reservation: Reservation }) {
   const [actual, setActual] = useState(String(r.guests));
   const [error, setError] = useState("");
   const [field, setField] = useState("");
-  const table = state.tables.find((t) => t.id === r.tableId);
+  const tables = state.tables.filter((t) => reservationTableIds(r).includes(t.id));
+  const capacity = tables.reduce((sum, t) => sum + t.capacity, 0);
   const actualCount = Number(actual);
   const badCount = !Number.isInteger(actualCount) || actualCount < 1;
-  const availability = canHandover(state, { ...r, status: "ARRIVED", actualGuests: actualCount }, now);
+  const availability = canHandover(
+    state,
+    { ...r, status: "ARRIVED", actualGuests: actualCount },
+    now,
+  );
   return (
     <Screen>
       <Text style={ui.heading}>
@@ -77,7 +82,8 @@ function CheckInForm({ reservation: r }: { reservation: Reservation }) {
         Hẹn {dateTimeLabel(r.startsAt)} · {r.guests} khách dự kiến
       </Text>
       <Text style={ui.text}>
-        Bàn {table ? `${table.code} · ${table.capacity} chỗ` : "chưa gán"}
+        Bàn{" "}
+        {tables.length ? `${tables.map((t) => t.code).join(" + ")} · ${capacity} chỗ` : "chưa gán"}
       </Text>
       <Field
         label="Số khách thực tế *"
@@ -86,10 +92,13 @@ function CheckInForm({ reservation: r }: { reservation: Reservation }) {
         onChangeText={setActual}
         error={field === "actualGuests" ? error : undefined}
       />
-      {!availability.ok && <Message>{availability.reason} Hãy xếp bàn phù hợp trước khi check-in.</Message>}
+      {!availability.ok && (
+        <Message>{availability.reason} Hãy xếp bàn phù hợp trước khi check-in.</Message>
+      )}
       {!!error && field !== "actualGuests" && <Message>{error}</Message>}
       <Message kind="info">
-        Check-in mở phiên phục vụ cho mọi bàn đã xếp, dùng chung một hóa đơn và chuyển bàn sang đang sử dụng.
+        Check-in mở phiên phục vụ cho mọi bàn đã xếp, dùng chung một hóa đơn và chuyển bàn sang đang
+        sử dụng.
       </Message>
       <Button
         title="Xác nhận khách đã đến"

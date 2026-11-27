@@ -16,7 +16,13 @@ import { useApp } from "@/store/app-store";
 import { colors, radius, typography } from "@/theme";
 import { dayKey } from "@/utils/dates";
 import { ReservationListItem } from "../components/reservation-list-item";
-import { getAvailableTables, getReceptionDashboardSummary, selectReservations } from "../rules";
+import {
+  getReceptionDashboardSummary,
+  reservationTableIds,
+  selectReservations,
+  suggestTables,
+  tableCodes,
+} from "../rules";
 import type { Reservation } from "../types";
 
 export default function DashboardScreen() {
@@ -44,9 +50,11 @@ export default function DashboardScreen() {
   ].filter((section) => section.data.length > 0);
   const candidate =
     confirm &&
-    (confirm.tableId
-      ? state.tables.find((t) => t.id === confirm.tableId)?.code
-      : getAvailableTables(state, confirm, confirm.id, now)[0]?.code);
+    (reservationTableIds(confirm).length
+      ? tableCodes(state.tables, reservationTableIds(confirm))
+      : suggestTables(state, confirm, confirm.id, now)
+          .map((t) => t.code)
+          .join(" + "));
   const metrics = [
     {
       value: summary.pending,
@@ -252,7 +260,7 @@ export default function DashboardScreen() {
       {confirm && (
         <ConfirmDialog
           title="Xác nhận đặt bàn"
-          message={`Xác nhận ${confirm.code} và giữ bàn ${candidate ?? "phù hợp"} cho khách?`}
+          message={`Xác nhận ${confirm.code} và giữ bàn ${candidate || "phù hợp"} cho khách?`}
           onCancel={() => setConfirm(null)}
           onConfirm={async () => {
             try {

@@ -4,8 +4,8 @@ import { AppIcon, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { colors, radius, typography } from "@/theme";
 import { lateMinutes, timeLabel } from "@/utils/dates";
-import { tableCode } from "@/features/tables/labels";
 import { STATUS_LABELS } from "../labels";
+import { reservationTableIds, tableCodes } from "../rules";
 import type { Reservation } from "../types";
 import { StatusBadge, statusTone } from "./status-badge";
 
@@ -21,6 +21,7 @@ export function ReservationListItem({
   const { now, state } = useApp();
   const late = r.status === "CONFIRMED" ? lateMinutes(r, now) : 0;
   const tone = statusTone(r.status);
+  const tableIds = reservationTableIds(r);
   return (
     <View
       style={{
@@ -68,7 +69,7 @@ export function ReservationListItem({
               <Text style={ui.caption}>{r.actualGuests ?? r.guests} khách</Text>
               <Text style={ui.caption}>·</Text>
               <Text style={ui.caption}>
-                {r.tableId ? `Bàn ${tableCode(state.tables, r.tableId)}` : "Chưa gán bàn"}
+                {tableIds.length ? `Bàn ${tableCodes(state.tables, tableIds)}` : "Chưa gán bàn"}
               </Text>
             </View>
           </View>

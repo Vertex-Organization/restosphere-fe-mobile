@@ -125,6 +125,41 @@ export function getAvailableTables(
     .filter((t) => isTableAvailableForTimeRange(state, t, input, excludeId, now).ok)
     .sort((a, b) => a.capacity - b.capacity);
 }
+/** Mirrors the server's auto-assign: smallest fitting table, else fewest free tables of one area. */
+export function suggestTables(
+  state: ReceptionState,
+  input: ReservationInput,
+  excludeId?: string,
+  now = new Date(),
+): RestaurantTable[] {
+  const free = getAvailableTables(state, { ...input, guests: 1 }, excludeId, now);
+  const single = free.find((t) => t.capacity >= input.guests);
+  if (single) return [single];
+  let best: RestaurantTable[] = [];
+  let bestSpare = Infinity;
+  for (const areaId of new Set(free.map((t) => t.areaId))) {
+    const picked: RestaurantTable[] = [];
+    let seats = 0;
+    for (const t of free.filter((t) => t.areaId === areaId).reverse()) {
+      if (seats >= input.guests) break;
+      picked.push(t);
+      seats += t.capacity;
+    }
+    const spare = seats - input.guests;
+    if (spare < 0) continue;
+    if (
+      !best.length ||
+      picked.length < best.length ||
+      (picked.length === best.length && spare < bestSpare)
+    ) {
+      best = picked;
+      bestSpare = spare;
+    }
+  }
+  return best;
+}
+export const tableCodes = (tables: readonly RestaurantTable[], ids: string[]) =>
+  ids.map((id) => tables.find((t) => t.id === id)?.code ?? "—").join(" + ");
 export function canConfirmReservation(
   state: ReceptionState,
   r: Reservation,
@@ -133,16 +168,10 @@ export function canConfirmReservation(
   if (r.status !== "PENDING") return no("Chỉ xác nhận lịch đang chờ xác nhận.");
   if (endsAt(r).getTime() <= now.getTime())
     return no("Khung giờ này đã kết thúc. Hãy chỉnh sửa giờ hẹn hoặc từ chối yêu cầu.");
-  if (r.tableId) {
-    const table = state.tables.find((t) => t.id === r.tableId);
-    if (!table) return no("Không tìm thấy bàn dự kiến.");
-    return isTableAvailableForTimeRange(state, table, r, r.id, now);
-  }
-  const candidates = getAvailableTables(state, r, r.id, now);
-  if (!candidates.length)
-    return no("Không có bàn đủ sức chứa và không xung đột trong khung giờ yêu cầu.");
-  // Unassigned confirmed reservations still consume reception capacity. Demo policy:
-  // reserve one fitting table when confirming so capacity cannot be oversold.
+  const ids = reservationTableIds(r);
+  if (ids.length) return canAssignTables(state, { ...r, status: "CONFIRMED" }, ids, now);
+  if (!suggestTables(state, r, r.id, now).length)
+    return no("Không có bàn hoặc nhóm bàn cùng khu đủ chỗ trong khung giờ yêu cầu.");
   return yes;
 }
 export function canCheckIn(r: Reservation, now = new Date(), earlyMinutes = 60): RuleResult {
