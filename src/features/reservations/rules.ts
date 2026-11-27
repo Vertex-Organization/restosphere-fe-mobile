@@ -247,7 +247,10 @@ export function getReservationActions(
   if (!isReceptionist(role)) return [];
   switch (r.status) {
     case "PENDING":
-      return ["confirm", "reject", "edit", "cancel"];
+      // A received deposit cannot be refused; reception seats the guest or asks a manager.
+      return r.deposit?.paidAt
+        ? ["confirm", "edit", "cancel"]
+        : ["confirm", "reject", "edit", "cancel"];
     case "CONFIRMED":
       return [
         "assign",

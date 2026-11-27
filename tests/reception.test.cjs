@@ -137,6 +137,15 @@ test("same phone with an overlapping live booking is flagged, never blocked", ()
   assert.ok(created.reservationId);
 });
 
+test("a booking whose deposit was received cannot be rejected", () => {
+  const r = get(seed(), "r1");
+  assert.ok(rules.getReservationActions(r, now).includes("reject"));
+  const unpaid = { ...r, deposit: { amount: 100000, dueAt: now.toISOString(), reference: "COC" } };
+  assert.ok(rules.getReservationActions(unpaid, now).includes("reject"));
+  const paid = { ...unpaid, deposit: { ...unpaid.deposit, paidAt: now.toISOString() } };
+  assert.deepEqual(rules.getReservationActions(paid, now), ["confirm", "edit", "cancel"]);
+});
+
 test("reservation edits preserve preorder metadata and reject invalid preorder input", () => {
   const s = seed();
   const r = get(s, "r1");
