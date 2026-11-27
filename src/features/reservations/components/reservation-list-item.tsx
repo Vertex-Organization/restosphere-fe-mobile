@@ -5,7 +5,7 @@ import { useApp } from "@/store/app-store";
 import { colors, radius, typography } from "@/theme";
 import { lateMinutes, timeLabel } from "@/utils/dates";
 import { STATUS_LABELS } from "../labels";
-import { reservationTableIds, tableCodes } from "../rules";
+import { reservationTableIds, samePhoneOverlaps, tableCodes } from "../rules";
 import type { Reservation } from "../types";
 import { StatusBadge, statusTone } from "./status-badge";
 
@@ -22,6 +22,9 @@ export function ReservationListItem({
   const late = r.status === "CONFIRMED" ? lateMinutes(r, now) : 0;
   const tone = statusTone(r.status);
   const tableIds = reservationTableIds(r);
+  const duplicates = ["PENDING", "CONFIRMED", "ARRIVED"].includes(r.status)
+    ? samePhoneOverlaps(state, r, r.id)
+    : [];
   return (
     <View
       style={{
@@ -99,6 +102,14 @@ export function ReservationListItem({
             <AppIcon name="checkmark-circle-outline" size={14} color={colors.success} />
             <Text style={[ui.caption, { color: colors.success }]}>
               Đã cọc {r.deposit.amount.toLocaleString("vi-VN")}đ
+            </Text>
+          </View>
+        )}
+        {duplicates.length > 0 && (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <AppIcon name="warning-outline" size={14} color={colors.warning} />
+            <Text style={[ui.caption, { color: colors.warning }]}>
+              Trùng SĐT, trùng giờ với {duplicates.map((d) => d.code).join(", ")}
             </Text>
           </View>
         )}

@@ -21,7 +21,9 @@ import {
   getAvailableTables,
   getReservationActions,
   isTableAvailableForTimeRange,
+  isValidPhone,
   reservationTableIds,
+  samePhoneOverlaps,
 } from "../rules";
 import type { Reservation, ReservationInput } from "../types";
 
@@ -102,6 +104,7 @@ function ReservationForm({
   const available = getAvailableTables(state, { ...input, guests: 1 }, r?.id, now).filter(
     (t) => !walkIn || t.status === "AVAILABLE",
   );
+  const duplicates = isValidPhone(phone) ? samePhoneOverlaps(state, input, r?.id) : [];
   async function save() {
     const actualInput = {
       ...input,
@@ -166,6 +169,12 @@ function ReservationForm({
           keyboardType="phone-pad"
           error={fieldError("phone")}
         />
+        {duplicates.length > 0 && (
+          <Message kind="info">
+            Số này đã có lịch trùng giờ: {duplicates.map((d) => d.code).join(", ")}. Vẫn lưu được
+            nếu là nhóm khác; nếu khách đặt nhầm, hãy sửa lịch cũ thay vì tạo mới.
+          </Message>
+        )}
         <Field
           label="Số khách *"
           value={guests}

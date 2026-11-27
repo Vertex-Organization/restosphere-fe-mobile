@@ -24,6 +24,26 @@ export const heldRange = (r: Reservation) => ({
   startsAt: r.handedOverAt ?? r.arrivedAt ?? r.startsAt,
 });
 
+const phoneKey = (raw: string) => {
+  const phone = raw.replace(/[\s().-]/g, "");
+  return phone.startsWith("+84") ? `0${phone.slice(3)}` : phone;
+};
+/** Other live bookings on the same phone whose time overlaps; a warning only, never a block. */
+export function samePhoneOverlaps(
+  state: Pick<ReceptionState, "reservations">,
+  input: Pick<ReservationInput, "customer" | "startsAt" | "duration">,
+  excludeId?: string,
+): Reservation[] {
+  const key = phoneKey(input.customer.phone);
+  if (!key) return [];
+  return state.reservations.filter(
+    (r) =>
+      r.id !== excludeId &&
+      ["PENDING", "CONFIRMED", "ARRIVED"].includes(r.status) &&
+      phoneKey(r.customer.phone) === key &&
+      hasTimeConflict(r, input, 0),
+  );
+}
 export function hasTimeConflict(
   a: Pick<ReservationInput, "startsAt" | "duration">,
   b: Pick<ReservationInput, "startsAt" | "duration">,

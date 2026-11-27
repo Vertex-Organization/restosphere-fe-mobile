@@ -14,10 +14,15 @@ import {
 } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { colors } from "@/theme";
-import { dateTimeLabel } from "@/utils/dates";
+import { dateTimeLabel, timeLabel } from "@/utils/dates";
 import { StatusBadge } from "../components/status-badge";
 import { SOURCE_LABELS } from "../labels";
-import { getReservationActions, reservationTableIds, suggestTables } from "../rules";
+import {
+  getReservationActions,
+  reservationTableIds,
+  samePhoneOverlaps,
+  suggestTables,
+} from "../rules";
 import type { ReservationAction } from "../types";
 const ACTION_LABELS: Record<ReservationAction, string> = {
   confirm: "Xác nhận",
@@ -73,6 +78,9 @@ export default function ReservationDetailScreen() {
   );
   const canRequestException = ["PENDING", "CONFIRMED", "ARRIVED"].includes(r.status);
   const suggested = suggestTables(state, r, r.id, now);
+  const duplicates = ["PENDING", "CONFIRMED", "ARRIVED"].includes(r.status)
+    ? samePhoneOverlaps(state, r, r.id)
+    : [];
   const candidate = tableLabel || suggested.map((t) => t.code).join(" + ");
   const askRefund = dialog === "cancel" && !!r.deposit?.paidAt;
   const depositAmount = r.deposit ? `${r.deposit.amount.toLocaleString("vi-VN")}đ` : "";
@@ -152,6 +160,21 @@ export default function ReservationDetailScreen() {
           .
         </Message>
       )}
+      {duplicates.length > 0 && (
+        <Message>
+          Cùng số điện thoại có lịch trùng giờ:{" "}
+          {duplicates.map((d) => `${d.code} (${timeLabel(d.startsAt)})`).join(", ")}. Gọi khách để
+          xác nhận là hai nhóm khác nhau hay đặt nhầm.
+        </Message>
+      )}
+      {duplicates.map((d) => (
+        <Button
+          key={d.id}
+          title={`Xem lịch ${d.code}`}
+          variant="secondary"
+          onPress={() => router.push(`/reception/reservations/${d.id}`)}
+        />
+      ))}
       {tables.length > 1 && ["CONFIRMED", "ARRIVED"].includes(r.status) && (
         <Message kind="info">
           Lịch đang ghép {tables.length} bàn ({tableLabel}). Kiểm tra các bàn có đặt cạnh nhau được

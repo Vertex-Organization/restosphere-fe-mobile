@@ -102,6 +102,41 @@ test("confirm combines tables of one area and handover occupies all of them", ()
   );
 });
 
+test("same phone with an overlapping live booking is flagged, never blocked", () => {
+  const at = addMinutes(now, 600).toISOString();
+  const booking = (id, overrides) => ({
+    ...input({ startsAt: at, customer: { name: "A", phone: "0903111222" } }),
+    id,
+    code: id.toUpperCase(),
+    status: "PENDING",
+    source: "WEB",
+    history: [],
+    ...overrides,
+  });
+  const state = {
+    reservations: [
+      booking("a"),
+      booking("b", { customer: { name: "B", phone: "+84 903 111 222" } }),
+      booking("c", { startsAt: addMinutes(now, 900).toISOString() }),
+      booking("d", { status: "CANCELLED" }),
+      booking("e", { customer: { name: "E", phone: "0909999999" } }),
+    ],
+  };
+  const ids = (r) => rules.samePhoneOverlaps(state, r, r.id).map((x) => x.id);
+  assert.deepEqual(ids(state.reservations[0]), ["b"]);
+  assert.deepEqual(ids(state.reservations[2]), []);
+  assert.deepEqual(ids(state.reservations[4]), []);
+  const created = executeCommand(
+    seed(),
+    {
+      type: "create",
+      input: input({ customer: { name: "Khách", phone: get(seed(), "r1").customer.phone } }),
+    },
+    now,
+  );
+  assert.ok(created.reservationId);
+});
+
 test("reservation edits preserve preorder metadata and reject invalid preorder input", () => {
   const s = seed();
   const r = get(s, "r1");
