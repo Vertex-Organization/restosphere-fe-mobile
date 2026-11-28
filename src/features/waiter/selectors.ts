@@ -35,6 +35,15 @@ export function canChangeSession(state: ReceptionState, session: TableSession) {
     !state.reservations.find((r) => r.id === s.reservationId)?.deposit?.paidAt) &&
     (!bill || (bill.status === "UNPAID" && !bill.payos));
 }
+export function sharedBillSessions(state: ReceptionState, session: TableSession) {
+  if (!session.billId || session.closedAt) return [];
+  return state.tableSessions
+    .filter((s) => s.id !== session.id && !s.closedAt && s.billId === session.billId)
+    .map((s) => ({
+      session: s,
+      code: state.tables.find((t) => t.id === s.tableId)?.code ?? s.tableId,
+    }));
+}
 export function canViewSession(state: ReceptionState, session: TableSession) {
   if (!hasPermission(state.session, "table.read_assigned")) return false;
   if (session.waiterId === state.session?.id) return true;

@@ -352,6 +352,22 @@ test("payment requires served items and no remaining draft", () => {
   s = run(s, { type: "add-draft", sessionId, menuItemId: "water" });
   assert.throws(() => run(s, { type: "request-payment", sessionId }), /chưa gửi/);
 });
+test("sharedBillSessions lists other open sessions on the same bill with table codes", () => {
+  const s = accepted();
+  const mine = s.tableSessions.find((t) => t.id === pendingId(s));
+  assert.deepEqual(selectors.sharedBillSessions(s, mine), []);
+  mine.billId = "shared-bill";
+  const otherTable = s.tables.find((t) => t.id !== mine.tableId);
+  s.tableSessions.push({ ...mine, id: "shared-2", tableId: otherTable.id });
+  s.tableSessions.push({ ...mine, id: "closed-3", tableId: otherTable.id, closedAt: now.toISOString() });
+  s.tableSessions.push({ ...mine, id: "other-4", billId: "another-bill" });
+  const result = selectors.sharedBillSessions(s, mine);
+  assert.deepEqual(result.map((m) => [m.session.id, m.code]), [["shared-2", otherTable.code]]);
+  assert.deepEqual(
+    selectors.sharedBillSessions(s, s.tableSessions.find((t) => t.id === "shared-2")).map((m) => m.session.id),
+    [mine.id],
+  );
+});
 test("payment is blocked while another table of the shared bill has unserved items", () => {
   const s = served();
   const sessionId = pendingId(s);
