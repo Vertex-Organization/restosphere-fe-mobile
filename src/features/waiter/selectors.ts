@@ -44,6 +44,12 @@ export function sharedBillSessions(state: ReceptionState, session: TableSession)
       code: state.tables.find((t) => t.id === s.tableId)?.code ?? s.tableId,
     }));
 }
+export function sessionSearchText(state: ReceptionState, session: TableSession) {
+  const table = state.tables.find((t) => t.id === session.tableId);
+  const area = state.areas.find((a) => a.id === table?.areaId);
+  const reservation = state.reservations.find((r) => r.id === session.reservationId);
+  return `${table?.code ?? session.tableId} ${area?.name ?? ""} ${reservation?.customer.name ?? ""}`;
+}
 export function canViewSession(state: ReceptionState, session: TableSession) {
   if (!hasPermission(state.session, "table.read_assigned")) return false;
   if (session.waiterId === state.session?.id) return true;

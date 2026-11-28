@@ -368,6 +368,16 @@ test("sharedBillSessions lists other open sessions on the same bill with table c
     [mine.id],
   );
 });
+test("search text of a split session without a reservation does not throw", () => {
+  const s = accepted();
+  const mine = s.tableSessions.find((t) => t.id === pendingId(s));
+  const split = { ...mine, id: "split-1" };
+  delete split.reservationId;
+  s.tableSessions.push(split);
+  const text = selectors.sessionSearchText(s, split);
+  assert.ok(text.includes(mine.tableId));
+  assert.doesNotMatch(text, /undefined/);
+});
 test("payment is blocked while another table of the shared bill has unserved items", () => {
   const s = served();
   const sessionId = pendingId(s);

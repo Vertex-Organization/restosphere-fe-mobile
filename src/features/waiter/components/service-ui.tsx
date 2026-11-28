@@ -165,7 +165,7 @@ export function SessionHeading({ session }: { session: TableSession }) {
   const { state } = useApp();
   const mergedCodes = sharedBillSessions(state, session).map((m) => m.code);
   const table = state.tables.find((t) => t.id === session.tableId)!;
-  const reservation = state.reservations.find((r) => r.id === session.reservationId)!;
+  const reservation = state.reservations.find((r) => r.id === session.reservationId);
   const bill = sessionBill(state, session.id);
   const cleaning = needsCleaning(state, session);
   const tone = cleaning
@@ -208,7 +208,7 @@ export function SessionHeading({ session }: { session: TableSession }) {
 export function SessionCard({ session }: { session: TableSession }) {
   const { state } = useApp();
   const table = state.tables.find((t) => t.id === session.tableId)!;
-  const r = state.reservations.find((r) => r.id === session.reservationId)!;
+  const r = state.reservations.find((r) => r.id === session.reservationId);
   const items = sessionItems(state, session.id);
   const remaining = items
     .filter((i) => !["SERVED", "REJECTED", "CANCELLED", "VOIDED"].includes(i.status))

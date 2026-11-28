@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 import {
+  AppIcon,
   Button,
   ConfirmDialog,
-  Field,
-  FilterChip,
   Message,
   Section,
   Select,
@@ -15,31 +14,117 @@ import { colors, radius } from "@/theme";
 import { canChangeSession, sessionItems, sharedBillSessions } from "../selectors";
 import type { TableSession } from "../types";
 
+function Stepper({
+  value,
+  min,
+  max,
+  label,
+  onChange,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  label: string;
+  onChange(value: number): void;
+}) {
+  const [draft, setDraft] = useState<string>();
+  const step = (delta: number) => {
+    setDraft(undefined);
+    onChange(Math.min(max, Math.max(min, value + delta)));
+  };
+  const button = (icon: "remove" | "add", delta: number, off: boolean) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${delta < 0 ? "Giảm" : "Tăng"} ${label}`}
+      accessibilityState={{ disabled: off }}
+      disabled={off}
+      onPress={() => step(delta)}
+      style={({ pressed }) => ({
+        width: 40,
+        height: 40,
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: radius.control,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: pressed ? colors.surface : colors.white,
+        opacity: off ? 0.4 : 1,
+      })}
+    >
+      <AppIcon name={icon} size={18} color={colors.ink} />
+    </Pressable>
+  );
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      {button("remove", -1, value <= min)}
+      <TextInput
+        accessibilityLabel={label}
+        value={draft ?? String(value)}
+        keyboardType="number-pad"
+        inputMode="numeric"
+        maxLength={3}
+        onChangeText={(t) => {
+          const digits = t.replace(/\D/g, "");
+          if (!digits) return setDraft("");
+          const next = Math.min(max, Math.max(min, Number(digits)));
+          setDraft(next === Number(digits) ? digits : String(next));
+          onChange(next);
+        }}
+        onBlur={() => setDraft(undefined)}
+        style={[
+          ui.text,
+          {
+            width: 48,
+            height: 40,
+            textAlign: "center",
+            borderRadius: radius.control,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: colors.white,
+            fontVariant: ["tabular-nums"],
+          },
+        ]}
+      />
+      {button("add", 1, value >= max)}
+    </View>
+  );
+}
+
 export function SessionOperations({ session }: { session: TableSession }) {
   const { state, busy, changeSession } = useApp();
   const [source, setSource] = useState("");
   const [target, setTarget] = useState("");
-  const [guests, setGuests] = useState("");
-  const [items, setItems] = useState<string[]>([]);
+  const [guests, setGuests] = useState(1);
+  const [picked, setPicked] = useState<Record<string, number>>({});
   const [confirm, setConfirm] = useState<"merge" | "split">();
   const [error, setError] = useState("");
   const [mode, setMode] = useState<"merge" | "split">();
+  const [splitBlock, setSplitBlock] = useState("");
   const reset = () => {
     setMode(undefined);
-    setItems([]);
+    setSplitBlock("");
+    setPicked({});
     setSource("");
     setTarget("");
-    setGuests("");
+    setGuests(1);
   };
   const allowed = (s: TableSession) => canChangeSession(state, s);
   if (!allowed(session)) return null;
-  const count = Number(guests);
+  const count = guests;
+  const maxGuests = (session.guests ?? 1) - 1;
+  const pickedList = Object.entries(picked).map(([itemId, quantity]) => ({ itemId, quantity }));
   const available = state.tables.filter(
     (t) =>
       t.status === "AVAILABLE" &&
       state.areas.find((a) => a.id === t.areaId)?.active !== false &&
       !state.tableSessions.some((s) => s.tableId === t.id && !s.closedAt),
   );
+  const splitBlockReason =
+    session.guests == null
+      ? "Chưa có số khách nên không tách được."
+      : session.guests < 2
+        ? "Bàn này chỉ có 1 khách nên không tách được."
+        : "";
   const shared = sharedBillSessions(state, session);
   const mergeable = state.tableSessions.filter(
     (s) => s.id !== session.id && allowed(s) && !shared.some((m) => m.session.id === s.id),
@@ -61,14 +146,37 @@ export function SessionOperations({ session }: { session: TableSession }) {
       )}
       {!!error && <Message>{error}</Message>}
       {!mode && (
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          <View style={{ flex: 1 }}>
-            <Button title="Ghép hóa đơn" variant="secondary" onPress={() => setMode("merge")} />
+        <>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Button
+                title="Ghép hóa đơn"
+                variant="secondary"
+                onPress={() => {
+                  setSplitBlock("");
+                  setMode("merge");
+                }}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                title="Tách bàn"
+                variant="secondary"
+                onPress={() => {
+                  if (splitBlockReason && !splitBlock) return setSplitBlock(splitBlockReason);
+                  setSplitBlock("");
+                  if (!splitBlockReason) {
+                    setGuests(1);
+                    setMode("split");
+                  }
+                }}
+              />
+            </View>
           </View>
-          <View style={{ flex: 1 }}>
-            <Button title="Tách bàn" variant="secondary" onPress={() => setMode("split")} />
-          </View>
-        </View>
+          {!!splitBlock && (
+            <Text style={[ui.caption, { color: colors.danger }]}>{splitBlock}</Text>
+          )}
+        </>
       )}
       {!!mode && (
         <Text style={ui.muted}>
@@ -118,27 +226,86 @@ export function SessionOperations({ session }: { session: TableSession }) {
               ...available.map((t) => ({ value: t.id, label: `${t.code} · ${t.capacity} chỗ` })),
             ]}
           />
-          <Field
-            label={`Số khách chuyển (nhỏ hơn ${session.guests ?? "số khách hiện tại"}) *`}
-            value={guests}
-            onChangeText={setGuests}
-            keyboardType="number-pad"
-          />
+          <View style={{ gap: 6 }}>
+            <Text style={ui.label}>{`Số khách chuyển (từ 1 đến ${maxGuests}) *`}</Text>
+            <View style={{ alignSelf: "flex-start" }}>
+              <Stepper
+                label="số khách chuyển"
+                value={guests}
+                min={1}
+                max={maxGuests}
+                onChange={setGuests}
+              />
+            </View>
+          </View>
           {!!target &&
             sessionItems(state, session.id)
               .filter((i) => !["DRAFT", "CANCELLED", "VOIDED", "REJECTED"].includes(i.status))
-              .map((i) => (
-                <FilterChip
-                  key={i.id}
-                  title={`${i.quantity} × ${i.name}`}
-                  selected={items.includes(i.id)}
-                  onPress={() =>
-                    setItems(
-                      items.includes(i.id) ? items.filter((id) => id !== i.id) : [...items, i.id],
-                    )
-                  }
-                />
-              ))}
+              .map((i) => {
+                const checked = i.id in picked;
+                const splittable = Number.isInteger(i.quantity) && i.quantity >= 2;
+                return (
+                  <View
+                    key={i.id}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                    }}
+                  >
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked }}
+                      onPress={() =>
+                        setPicked((p) => {
+                          const next = { ...p };
+                          if (i.id in next) delete next[i.id];
+                          else next[i.id] = i.quantity;
+                          return next;
+                        })
+                      }
+                      style={{
+                        flex: 1,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 10,
+                        minHeight: 44,
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: 24,
+                          height: 24,
+                          alignItems: "center",
+                          justifyContent: "center",
+                          borderRadius: 6,
+                          borderWidth: 1,
+                          borderColor: checked ? colors.primary : colors.border,
+                          backgroundColor: checked ? colors.primary : colors.white,
+                        }}
+                      >
+                        {checked && <AppIcon name="checkmark" size={16} color={colors.white} />}
+                      </View>
+                      <Text style={[ui.text, { flex: 1 }]}>
+                        {i.name} × {i.quantity}
+                      </Text>
+                    </Pressable>
+                    {checked && splittable && (
+                      <Stepper
+                        label={`số phần ${i.name}`}
+                        value={picked[i.id]}
+                        min={1}
+                        max={i.quantity}
+                        onChange={(q) => setPicked((p) => ({ ...p, [i.id]: q }))}
+                      />
+                    )}
+                  </View>
+                );
+              })}
+          {!!target && !pickedList.length && (
+            <Text style={[ui.caption, { color: colors.danger }]}>Chọn ít nhất 1 món để chuyển</Text>
+          )}
           <View style={{ flexDirection: "row", gap: 8 }}>
             <View style={{ flex: 1 }}>
               <Button title="Hủy" variant="secondary" onPress={reset} />
@@ -149,10 +316,9 @@ export function SessionOperations({ session }: { session: TableSession }) {
                 disabled={
                   busy ||
                   !target ||
-                  !items.length ||
-                  !Number.isInteger(count) ||
-                  count < 1 ||
+                  !pickedList.length ||
                   session.guests == null ||
+                  count < 1 ||
                   count >= session.guests
                 }
                 onPress={() => setConfirm("split")}
@@ -179,7 +345,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
                       type: "split",
                       sessionId: session.id,
                       targetTableId: target,
-                      itemIds: items,
+                      items: pickedList,
                       guestCount: count,
                     },
               );

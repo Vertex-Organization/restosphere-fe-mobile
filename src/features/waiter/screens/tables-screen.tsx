@@ -6,7 +6,13 @@ import { AppIcon, EmptyState, FilterChip, SearchInput, ui } from "@/components/u
 import { useApp } from "@/store/app-store";
 import { colors } from "@/theme";
 import { normalizeSearch } from "@/utils/search";
-import { needsCleaning, sessionBill, sessionItems, visibleSessions } from "../selectors";
+import {
+  needsCleaning,
+  sessionBill,
+  sessionItems,
+  sessionSearchText,
+  visibleSessions,
+} from "../selectors";
 import { SessionCard } from "../components/service-ui";
 
 export default function WaiterTablesScreen() {
@@ -53,9 +59,7 @@ export default function WaiterTablesScreen() {
     { key: "all", label: "Tất cả", count: all.length },
   ];
   const data = all.filter((session) => {
-    const table = state.tables.find((t) => t.id === session.tableId)!;
-    const reservation = state.reservations.find((r) => r.id === session.reservationId)!;
-    const text = `${table.code} ${state.areas.find((a) => a.id === table.areaId)?.name} ${reservation.customer.name}`;
+    const text = sessionSearchText(state, session);
     return (
       normalizeSearch(text).includes(normalizeSearch(query)) &&
       (filter === "all" ||
