@@ -669,3 +669,30 @@ test("assign to a different table emits TABLE_REASSIGNED for reception and waite
     assert.equal(moved.waiterNotifications[0].waiterId, "NV002");
   }
 });
+
+test("booking window follows the server's last bookable date, whole last day allowed", () => {
+  const settings = { bufferMinutes: 15, noShowMinutes: 30, lastBookableDate: "2026-12-03" };
+  const base = { customer: { name: "A", phone: "0901234567" }, guests: 2, duration: 90 };
+  const at = (iso) => ({ ...base, startsAt: new Date(iso).toISOString() });
+  const today = new Date("2026-11-26T10:00:00");
+  assert.equal(
+    rules.validateReservationInput(at("2026-12-03T22:00:00"), today, true, false, settings)
+      .startsAt,
+    undefined,
+  );
+  assert.equal(
+    rules.validateReservationInput(at("2026-12-04T00:30:00"), today, true, false, settings)
+      .startsAt,
+    "Chỉ nhận đặt bàn đến hết ngày 03/12/2026.",
+  );
+  assert.equal(
+    rules.validateReservationInput(at("2027-06-01T12:00:00"), today, true, false, {
+      bufferMinutes: 15,
+      noShowMinutes: 30,
+    }).startsAt,
+    undefined,
+    "no window known yet: the server decides",
+  );
+  assert.equal(rules.lastBookableDay(settings).getDate(), 3);
+  assert.equal(rules.lastBookableDay({ bufferMinutes: 0, noShowMinutes: 0 }), undefined);
+});

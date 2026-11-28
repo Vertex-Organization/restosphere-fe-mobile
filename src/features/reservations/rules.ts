@@ -270,6 +270,14 @@ export function isValidPhone(raw: string): boolean {
   const phone = raw.replace(/[\s().-]/g, "");
   return /^(?:\+84|0)\d{9,10}$/.test(phone) || /^\+[1-9]\d{7,14}$/.test(phone);
 }
+export const dayMonthYear = (isoDate: string) => isoDate.split("-").reverse().join("/");
+export const bookingWindowMessage = (lastDate: string) =>
+  `Chỉ nhận đặt bàn đến hết ngày ${dayMonthYear(lastDate)}.`;
+/** End of the last bookable day, for date pickers; undefined while settings are unknown. */
+export function lastBookableDay(settings?: ReservationSettings): Date | undefined {
+  if (!settings?.lastBookableDate) return undefined;
+  return new Date(`${settings.lastBookableDate}T23:59:59`);
+}
 export function validateReservationInput(
   input: ReservationInput,
   now: Date,
@@ -316,8 +324,8 @@ export function validateReservationInput(
     errors.startsAt = "Ngày giờ không hợp lệ.";
   else if (isNew && !walkIn && new Date(input.startsAt) < now)
     errors.startsAt = "Không tạo lịch mới trong quá khứ.";
-  else if (isNew && new Date(input.startsAt) > addMinutes(now, 365 * 1440))
-    errors.startsAt = "Chỉ đặt trước tối đa 365 ngày.";
+  else if (isNew && settings?.lastBookableDate && dayKey(input.startsAt) > settings.lastBookableDate)
+    errors.startsAt = bookingWindowMessage(settings.lastBookableDate);
   else {
     const hours = openingHoursError(
       input.startsAt,

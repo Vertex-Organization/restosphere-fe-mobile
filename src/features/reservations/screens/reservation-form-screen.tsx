@@ -18,7 +18,9 @@ import { TableItem } from "@/features/tables/components/table-item";
 import { useApp } from "@/store/app-store";
 import { addMinutes } from "@/utils/dates";
 import {
+  dayMonthYear,
   getAvailableTables,
+  lastBookableDay,
   getReservationActions,
   isTableAvailableForTimeRange,
   isValidPhone,
@@ -185,7 +187,18 @@ function ReservationForm({
       </Section>
       {!walkIn && (
         <Section title="Thời gian">
-          <DateField label="Ngày đặt *" value={date} onChange={setDate} />
+          <DateField
+            label="Ngày đặt *"
+            value={date}
+            onChange={setDate}
+            minimumDate={now}
+            maximumDate={lastBookableDay(state.settings)}
+            hint={
+              state.settings.lastBookableDate
+                ? `Nhận đặt bàn đến hết ngày ${dayMonthYear(state.settings.lastBookableDate)}.`
+                : undefined
+            }
+          />
           <DateField label="Giờ đến *" mode="time" value={date} onChange={setDate} />
         </Section>
       )}

@@ -3,14 +3,25 @@ import { colors, radius } from "@/theme";
 import { dayKey, timeLabel } from "@/utils/dates";
 import type { DateFieldProps } from "./date-field";
 import { ui } from "./styles";
-export function DateField({ label, value, onChange, mode = "date" }: DateFieldProps) {
+export function DateField({
+  label,
+  value,
+  onChange,
+  mode = "date",
+  minimumDate,
+  maximumDate,
+  hint,
+}: DateFieldProps) {
+  const dateOnly = mode === "date";
   return (
     <View style={{ gap: 6 }}>
       <Text style={ui.label}>{label}</Text>
       <input
         aria-label={label}
         type={mode}
-        value={mode === "date" ? dayKey(value) : timeLabel(value)}
+        value={dateOnly ? dayKey(value) : timeLabel(value)}
+        min={dateOnly && minimumDate ? dayKey(minimumDate) : undefined}
+        max={dateOnly && maximumDate ? dayKey(maximumDate) : undefined}
         style={{
           minHeight: 48,
           padding: 12,
@@ -28,7 +39,7 @@ export function DateField({ label, value, onChange, mode = "date" }: DateFieldPr
         onChange={(event) => {
           if (!event.target.value) return;
           const next = new Date(value);
-          if (mode === "date") {
+          if (dateOnly) {
             const [y, m, d] = event.target.value.split("-").map(Number);
             next.setFullYear(y, m - 1, d);
           } else {
@@ -38,6 +49,7 @@ export function DateField({ label, value, onChange, mode = "date" }: DateFieldPr
           if (Number.isFinite(next.getTime())) onChange(next);
         }}
       />
+      {!!hint && <Text style={ui.muted}>{hint}</Text>}
     </View>
   );
 }

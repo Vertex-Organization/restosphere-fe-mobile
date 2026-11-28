@@ -10,8 +10,19 @@ export interface DateFieldProps {
   value: Date;
   onChange(value: Date): void;
   mode?: "date" | "time";
+  minimumDate?: Date;
+  maximumDate?: Date;
+  hint?: string;
 }
-export function DateField({ label, value, onChange, mode = "date" }: DateFieldProps) {
+export function DateField({
+  label,
+  value,
+  onChange,
+  mode = "date",
+  minimumDate,
+  maximumDate,
+  hint,
+}: DateFieldProps) {
   const [open, setOpen] = useState(false);
   return (
     <View style={{ gap: 6 }}>
@@ -22,11 +33,14 @@ export function DateField({ label, value, onChange, mode = "date" }: DateFieldPr
         icon={mode === "date" ? "calendar-outline" : "time-outline"}
         onPress={() => setOpen(!open)}
       />
+      {!!hint && <Text style={ui.muted}>{hint}</Text>}
       {open && (
         <View>
           <DateTimePicker
             value={value}
             mode={mode}
+            minimumDate={minimumDate}
+            maximumDate={maximumDate}
             locale="vi-VN"
             is24Hour
             themeVariant="light"
