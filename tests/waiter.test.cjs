@@ -352,6 +352,26 @@ test("payment requires served items and no remaining draft", () => {
   s = run(s, { type: "add-draft", sessionId, menuItemId: "water" });
   assert.throws(() => run(s, { type: "request-payment", sessionId }), /chưa gửi/);
 });
+test("payment is blocked while another table of the shared bill has unserved items", () => {
+  const s = served();
+  const sessionId = pendingId(s);
+  const mine = s.tableSessions.find((t) => t.id === sessionId);
+  mine.billId = selectors.sessionBill(s, sessionId).id;
+  const otherTable = s.tables.find((t) => t.id !== mine.tableId);
+  s.tableSessions.push({ ...mine, id: "shared-2", tableId: otherTable.id });
+  s.orders.push({ ...s.orders.find((o) => o.sessionId === sessionId), id: "shared-order", sessionId: "shared-2" });
+  s.orderItems.push({
+    ...selectors.sessionItems(s, sessionId)[0],
+    id: "shared-item",
+    orderId: "shared-order",
+    status: "PREPARING",
+  });
+  const reason = selectors.paymentBlockReason(s, mine);
+  assert.match(reason, new RegExp(`Bàn ${otherTable.code} còn món chưa phục vụ`));
+  assert.throws(() => run(s, { type: "request-payment", sessionId }), /mọi bàn trong hóa đơn/);
+  s.orderItems.find((i) => i.id === "shared-item").status = "SERVED";
+  assert.equal(selectors.paymentBlockReason(s, mine), "");
+});
 test("requesting payment freezes ordering and does not confirm PAID", () => {
   const s = requested();
   const sessionId = pendingId(s);

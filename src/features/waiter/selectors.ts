@@ -73,8 +73,20 @@ export function paymentBlockReason(state: ReceptionState, session: TableSession)
     (i) => !["DRAFT", "REJECTED", "CANCELLED", "VOIDED"].includes(i.status),
   );
   if (!items.length) return "Chưa có món hợp lệ để thanh toán.";
-  if (items.some((i) => i.status !== "SERVED"))
-    return "Cần phục vụ hết món trước khi yêu cầu thanh toán.";
+  const related = session.billId
+    ? state.tableSessions.filter((s) => s.billId === session.billId)
+    : [session];
+  for (const s of related) {
+    const pending = sessionItems(state, s.id).some(
+      (i) => !["DRAFT", "REJECTED", "CANCELLED", "VOIDED", "SERVED"].includes(i.status),
+    );
+    if (pending) {
+      const code = state.tables.find((t) => t.id === s.tableId)?.code ?? s.tableId;
+      return related.length > 1
+        ? `Bàn ${code} còn món chưa phục vụ. Cần phục vụ hết món của mọi bàn trong hóa đơn.`
+        : "Cần phục vụ hết món trước khi yêu cầu thanh toán.";
+    }
+  }
   return "";
 }
 export function serviceLabel(state: ReceptionState, session: TableSession) {
