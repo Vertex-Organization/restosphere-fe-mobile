@@ -40,22 +40,30 @@ function Stepper({
       disabled={off}
       onPress={() => step(delta)}
       style={({ pressed }) => ({
-        width: 40,
-        height: 40,
+        width: 34,
+        height: 34,
         alignItems: "center",
         justifyContent: "center",
-        borderRadius: radius.control,
-        borderWidth: 1,
-        borderColor: colors.border,
         backgroundColor: pressed ? colors.surface : colors.white,
         opacity: off ? 0.4 : 1,
       })}
     >
-      <AppIcon name={icon} size={18} color={colors.ink} />
+      <AppIcon name={icon} size={16} color={colors.ink} />
     </Pressable>
   );
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        borderRadius: radius.control,
+        borderCurve: "continuous",
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: colors.white,
+        overflow: "hidden",
+      }}
+    >
       {button("remove", -1, value <= min)}
       <TextInput
         accessibilityLabel={label}
@@ -74,13 +82,13 @@ function Stepper({
         style={[
           ui.text,
           {
-            width: 48,
-            height: 40,
+            width: 40,
+            height: 34,
+            padding: 0,
             textAlign: "center",
-            borderRadius: radius.control,
-            borderWidth: 1,
+            borderLeftWidth: 1,
+            borderRightWidth: 1,
             borderColor: colors.border,
-            backgroundColor: colors.white,
             fontVariant: ["tabular-nums"],
           },
         ]}
@@ -113,6 +121,14 @@ export function SessionOperations({ session }: { session: TableSession }) {
   const count = guests;
   const maxGuests = (session.guests ?? 1) - 1;
   const pickedList = Object.entries(picked).map(([itemId, quantity]) => ({ itemId, quantity }));
+  const splitRows = sessionItems(state, session.id)
+    .filter((i) => !["DRAFT", "CANCELLED", "VOIDED", "REJECTED"].includes(i.status))
+    .map((item) => ({
+      item,
+      sequence: state.orders.find((o) => o.id === item.orderId)?.sequence,
+    }));
+  const nameCount = (name: string) => splitRows.filter((row) => row.item.name === name).length;
+  const pickedPortions = Number(pickedList.reduce((n, p) => n + p.quantity, 0).toFixed(3));
   const available = state.tables.filter(
     (t) =>
       t.status === "AVAILABLE" &&
@@ -226,71 +242,93 @@ export function SessionOperations({ session }: { session: TableSession }) {
               ...available.map((t) => ({ value: t.id, label: `${t.code} · ${t.capacity} chỗ` })),
             ]}
           />
-          <View style={{ gap: 6 }}>
-            <Text style={ui.label}>{`Số khách chuyển (từ 1 đến ${maxGuests}) *`}</Text>
-            <View style={{ alignSelf: "flex-start" }}>
-              <Stepper
-                label="số khách chuyển"
-                value={guests}
-                min={1}
-                max={maxGuests}
-                onChange={setGuests}
-              />
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              padding: 12,
+              borderRadius: radius.control,
+              borderCurve: "continuous",
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.white,
+            }}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[ui.label, { fontWeight: "600" }]}>Khách sang bàn mới</Text>
+              <Text style={ui.caption}>
+                Từ 1 đến {maxGuests} · bàn này còn {session.guests}
+              </Text>
             </View>
+            <Stepper
+              label="số khách chuyển"
+              value={guests}
+              min={1}
+              max={maxGuests}
+              onChange={setGuests}
+            />
           </View>
-          {!!target &&
-            sessionItems(state, session.id)
-              .filter((i) => !["DRAFT", "CANCELLED", "VOIDED", "REJECTED"].includes(i.status))
-              .map((i) => {
+          {!!target && (
+            <View
+              style={{
+                borderRadius: radius.control,
+                borderCurve: "continuous",
+                borderWidth: 1,
+                borderColor: colors.border,
+                backgroundColor: colors.white,
+                overflow: "hidden",
+              }}
+            >
+              {splitRows.map(({ item: i, sequence }, index) => {
                 const checked = i.id in picked;
                 const splittable = Number.isInteger(i.quantity) && i.quantity >= 2;
                 return (
-                  <View
+                  <Pressable
                     key={i.id}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked }}
+                    onPress={() =>
+                      setPicked((p) => {
+                        const next = { ...p };
+                        if (i.id in next) delete next[i.id];
+                        else next[i.id] = i.quantity;
+                        return next;
+                      })
+                    }
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
-                      justifyContent: "space-between",
                       gap: 10,
+                      paddingVertical: 10,
+                      paddingHorizontal: 12,
+                      borderTopWidth: index ? 1 : 0,
+                      borderTopColor: colors.border,
+                      backgroundColor: checked ? colors.primarySoft : colors.white,
                     }}
                   >
-                    <Pressable
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked }}
-                      onPress={() =>
-                        setPicked((p) => {
-                          const next = { ...p };
-                          if (i.id in next) delete next[i.id];
-                          else next[i.id] = i.quantity;
-                          return next;
-                        })
-                      }
+                    <View
                       style={{
-                        flex: 1,
-                        flexDirection: "row",
+                        width: 22,
+                        height: 22,
                         alignItems: "center",
-                        gap: 10,
-                        minHeight: 44,
+                        justifyContent: "center",
+                        borderRadius: 6,
+                        borderWidth: 1,
+                        borderColor: checked ? colors.primary : colors.border,
+                        backgroundColor: checked ? colors.primary : colors.white,
                       }}
                     >
-                      <View
-                        style={{
-                          width: 24,
-                          height: 24,
-                          alignItems: "center",
-                          justifyContent: "center",
-                          borderRadius: 6,
-                          borderWidth: 1,
-                          borderColor: checked ? colors.primary : colors.border,
-                          backgroundColor: checked ? colors.primary : colors.white,
-                        }}
-                      >
-                        {checked && <AppIcon name="checkmark" size={16} color={colors.white} />}
-                      </View>
-                      <Text style={[ui.text, { flex: 1 }]}>
-                        {i.name} × {i.quantity}
+                      {checked && <AppIcon name="checkmark" size={15} color={colors.white} />}
+                    </View>
+                    <Text style={[ui.text, { flex: 1 }]}>
+                      {i.name}{" "}
+                      <Text style={ui.muted}>
+                        {Number.isInteger(i.quantity) ? `×${i.quantity}` : `${i.quantity} kg`}
+                        {sequence != null && nameCount(i.name) > 1 ? ` · lần gọi ${sequence}` : ""}
                       </Text>
-                    </Pressable>
+                    </Text>
                     {checked && splittable && (
                       <Stepper
                         label={`số phần ${i.name}`}
@@ -300,9 +338,16 @@ export function SessionOperations({ session }: { session: TableSession }) {
                         onChange={(q) => setPicked((p) => ({ ...p, [i.id]: q }))}
                       />
                     )}
-                  </View>
+                  </Pressable>
                 );
               })}
+            </View>
+          )}
+          {!!target && !!pickedList.length && (
+            <Text style={[ui.caption, { color: colors.primaryDark }]}>
+              Đã chọn {pickedList.length} món · {pickedPortions} phần
+            </Text>
+          )}
           {!!target && !pickedList.length && (
             <Text style={[ui.caption, { color: colors.danger }]}>Chọn ít nhất 1 món để chuyển</Text>
           )}
