@@ -696,3 +696,74 @@ test("booking window follows the server's last bookable date, whole last day all
   assert.equal(rules.lastBookableDay(settings).getDate(), 3);
   assert.equal(rules.lastBookableDay({ bufferMinutes: 0, noShowMinutes: 0 }), undefined);
 });
+
+test("booking dates use the restaurant timezone at midnight", () => {
+  const settings = {
+    timezone: "Asia/Ho_Chi_Minh",
+    bufferMinutes: 0,
+    noShowMinutes: 0,
+    lastBookableDate: "2026-12-01",
+    closedDays: [{ startDate: "2026-12-02", endDate: "2026-12-02", reason: "" }],
+  };
+  assert.equal(rules.bookingDay("2026-12-01T17:00:00Z", settings), "2026-12-02");
+  const input = {
+    customer: { name: "A", phone: "0901234567" },
+    guests: 2,
+    duration: 90,
+    startsAt: "2026-12-01T17:00:00Z",
+  };
+  assert.equal(
+    rules.validateReservationInput(input, new Date("2026-12-01T16:00:00Z"), true, true, settings)
+      .startsAt,
+    "Chỉ nhận đặt bàn đến hết ngày 01/12/2026.",
+  );
+  assert.equal(
+    rules.validateReservationInput(input, new Date("2026-12-01T16:00:00Z"), true, true, {
+      ...settings,
+      lastBookableDate: "2026-12-03",
+    }).startsAt,
+    "Nhà hàng nghỉ ngày 02/12/2026, vui lòng chọn ngày khác.",
+  );
+});
+
+test("closed days block reservations including walk-ins today", () => {
+  const settings = {
+    bufferMinutes: 15,
+    noShowMinutes: 30,
+    lastBookableDate: "2026-12-31",
+    closedDays: [{ startDate: "2026-12-01", endDate: "2026-12-02", reason: "Nghỉ lễ" }],
+  };
+  const base = { customer: { name: "A", phone: "0901234567" }, guests: 2, duration: 90 };
+  const at = (iso) => ({ ...base, startsAt: new Date(iso).toISOString() });
+  const today = new Date("2026-11-26T10:00:00");
+  for (const day of ["2026-12-01T19:00:00", "2026-12-02T11:00:00"])
+    assert.equal(
+      rules.validateReservationInput(at(day), today, true, false, settings).startsAt,
+      `Nhà hàng nghỉ ngày ${day.slice(8, 10)}/12/2026 (Nghỉ lễ), vui lòng chọn ngày khác.`,
+    );
+  assert.equal(
+    rules.validateReservationInput(at("2026-12-03T19:00:00"), today, true, false, settings)
+      .startsAt,
+    undefined,
+  );
+  assert.equal(
+    rules.validateReservationInput(at("2026-11-30T19:00:00"), today, true, false, settings)
+      .startsAt,
+    undefined,
+  );
+  assert.equal(
+    rules.closedDayMessage("2026-12-01", ""),
+    "Nhà hàng nghỉ ngày 01/12/2026, vui lòng chọn ngày khác.",
+  );
+  assert.equal(rules.closedDayOn("2026-12-01", { bufferMinutes: 0, noShowMinutes: 0 }), undefined);
+  assert.equal(
+    rules.validateReservationInput(
+      at("2026-12-01T12:00:00"),
+      new Date("2026-12-01T12:00:00"),
+      true,
+      true,
+      settings,
+    ).startsAt,
+    "Nhà hàng nghỉ ngày 01/12/2026 (Nghỉ lễ), vui lòng chọn ngày khác.",
+  );
+});

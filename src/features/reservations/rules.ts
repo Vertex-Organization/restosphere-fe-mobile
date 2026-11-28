@@ -273,6 +273,21 @@ export function isValidPhone(raw: string): boolean {
 export const dayMonthYear = (isoDate: string) => isoDate.split("-").reverse().join("/");
 export const bookingWindowMessage = (lastDate: string) =>
   `Chỉ nhận đặt bàn đến hết ngày ${dayMonthYear(lastDate)}.`;
+export function bookingDay(value: string | Date, settings?: ReservationSettings): string {
+  if (!settings?.timezone) return dayKey(value);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: settings.timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(value));
+  const get = (type: string) => parts.find((part) => part.type === type)!.value;
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+export const closedDayOn = (day: string, settings?: ReservationSettings) =>
+  settings?.closedDays?.find((d) => d.startDate <= day && day <= d.endDate);
+export const closedDayMessage = (day: string, reason: string) =>
+  `Nhà hàng nghỉ ngày ${dayMonthYear(day)}${reason ? ` (${reason})` : ""}, vui lòng chọn ngày khác.`;
 /** End of the last bookable day, for date pickers; undefined while settings are unknown. */
 export function lastBookableDay(settings?: ReservationSettings): Date | undefined {
   if (!settings?.lastBookableDate) return undefined;
@@ -324,8 +339,17 @@ export function validateReservationInput(
     errors.startsAt = "Ngày giờ không hợp lệ.";
   else if (isNew && !walkIn && new Date(input.startsAt) < now)
     errors.startsAt = "Không tạo lịch mới trong quá khứ.";
-  else if (isNew && settings?.lastBookableDate && dayKey(input.startsAt) > settings.lastBookableDate)
+  else if (
+    isNew &&
+    settings?.lastBookableDate &&
+    bookingDay(input.startsAt, settings) > settings.lastBookableDate
+  )
     errors.startsAt = bookingWindowMessage(settings.lastBookableDate);
+  else if (closedDayOn(bookingDay(input.startsAt, settings), settings))
+    errors.startsAt = closedDayMessage(
+      bookingDay(input.startsAt, settings),
+      closedDayOn(bookingDay(input.startsAt, settings), settings)!.reason,
+    );
   else {
     const hours = openingHoursError(
       input.startsAt,

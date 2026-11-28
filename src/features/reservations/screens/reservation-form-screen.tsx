@@ -18,6 +18,9 @@ import { TableItem } from "@/features/tables/components/table-item";
 import { useApp } from "@/store/app-store";
 import { addMinutes } from "@/utils/dates";
 import {
+  bookingDay,
+  closedDayMessage,
+  closedDayOn,
   dayMonthYear,
   getAvailableTables,
   lastBookableDay,
@@ -125,6 +128,14 @@ function ReservationForm({
     }
   }
   const generalError = error && !FIELDS.includes(field) ? error : "";
+  // A server date error describes the old date; drop it once staff pick another one.
+  function changeDate(next: Date) {
+    setDate(next);
+    if (field === "startsAt") {
+      setError("");
+      setField("");
+    }
+  }
   return (
     <Screen>
       <Stack.Screen
@@ -190,7 +201,7 @@ function ReservationForm({
           <DateField
             label="Ngày đặt *"
             value={date}
-            onChange={setDate}
+            onChange={changeDate}
             minimumDate={now}
             maximumDate={lastBookableDay(state.settings)}
             hint={
@@ -199,8 +210,16 @@ function ReservationForm({
                 : undefined
             }
           />
-          <DateField label="Giờ đến *" mode="time" value={date} onChange={setDate} />
+          <DateField label="Giờ đến *" mode="time" value={date} onChange={changeDate} />
         </Section>
+      )}
+      {closedDayOn(bookingDay(date, state.settings), state.settings) && !fieldError("startsAt") && (
+        <Message kind="info">
+          {closedDayMessage(
+            bookingDay(date, state.settings),
+            closedDayOn(bookingDay(date, state.settings), state.settings)!.reason,
+          )}
+        </Message>
       )}
       {!!fieldError("startsAt") && <Message>{fieldError("startsAt")}</Message>}
       <Field

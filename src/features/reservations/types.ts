@@ -71,9 +71,12 @@ export interface ReservationSettings {
   openMinutes?: number;
   closeMinutes?: number;
   earlyCheckInMinutes?: number;
+  timezone?: string;
   bookingWindowDays?: number;
   /** yyyy-MM-dd in the restaurant timezone, computed by the server. */
   lastBookableDate?: string;
+  /** Upcoming closed ranges (inclusive yyyy-MM-dd); no booking may start on them. */
+  closedDays?: { startDate: string; endDate: string; reason: string }[];
 }
 export interface ReceptionState extends ServiceData {
   version: 1;
