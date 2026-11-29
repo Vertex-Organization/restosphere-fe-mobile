@@ -376,7 +376,7 @@ export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => vo
         </View>
       </View>
       {!!item.note && <Text style={ui.label}>Ghi chú: {item.note}</Text>}
-      {!!item.rejectionReason && <Message>{item.rejectionReason}</Message>}
+      {!!item.rejectionReason && <Message>Bếp từ chối vì {item.rejectionReason}</Message>}
       {request && (
         <Text style={ui.caption}>
           Yêu cầu hủy ·{" "}
@@ -416,7 +416,9 @@ export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => vo
         ) : (
           <Button title="Yêu cầu hủy" variant="secondary" onPress={() => setCancelling(true)} />
         ))}
-      {!!item.cancellationReason && <Message>{item.cancellationReason}</Message>}
+      {!!item.cancellationReason && !item.rejectionReason && (
+        <Message>{item.cancellationReason}</Message>
+      )}
       <Text style={ui.caption}>
         Gửi {timeLabel(item.submittedAt)}
         {item.readyAt ? ` · Xong ${timeLabel(item.readyAt)}` : ""}
