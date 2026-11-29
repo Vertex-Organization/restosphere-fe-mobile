@@ -128,7 +128,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
       sequence: state.orders.find((o) => o.id === item.orderId)?.sequence,
     }));
   const nameCount = (name: string) => splitRows.filter((row) => row.item.name === name).length;
-  const pickedPortions = Number(pickedList.reduce((n, p) => n + p.quantity, 0).toFixed(3));
+  const pickedPortions = pickedList.reduce((n, p) => n + p.quantity, 0);
   const available = state.tables.filter(
     (t) =>
       t.status === "AVAILABLE" &&
@@ -283,7 +283,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
             >
               {splitRows.map(({ item: i, sequence }, index) => {
                 const checked = i.id in picked;
-                const splittable = Number.isInteger(i.quantity) && i.quantity >= 2;
+                const splittable = i.quantity >= 2;
                 return (
                   <Pressable
                     key={i.id}
@@ -325,7 +325,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
                     <Text style={[ui.text, { flex: 1 }]}>
                       {i.name}{" "}
                       <Text style={ui.muted}>
-                        {Number.isInteger(i.quantity) ? `×${i.quantity}` : `${i.quantity} kg`}
+                        ×{i.quantity}
                         {sequence != null && nameCount(i.name) > 1 ? ` · lần gọi ${sequence}` : ""}
                       </Text>
                     </Text>
