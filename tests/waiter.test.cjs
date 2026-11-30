@@ -585,10 +585,29 @@ test("merge and split are offered only for the waiter's own plain sessions", () 
   assert.equal(selectors.canChangeSession(other, session), false, "another waiter is refused");
 
   const reception = { ...s, session: { ...DEMO_STAFF } };
-  assert.equal(selectors.canChangeSession(reception, session), true, "reception is unrestricted");
+  assert.equal(selectors.canChangeSession(reception, session), false, "Q&A 47: reception cannot");
 });
 
-test("merge and split are blocked once payment is asked, a payOS link exists or a deposit is paid", () => {
+test("Q&A 43: a pending merge/split blocks the payment request and new table changes", () => {
+  const s = accepted();
+  const session = s.tableSessions.find((t) => t.id === pendingId(s));
+  assert.equal(selectors.pendingTableChange(s, session), undefined);
+  s.requests.push({
+    id: "tc-1",
+    code: "R-1",
+    type: "MERGE_TABLE",
+    status: "PENDING",
+    sessionId: "other-session",
+    targetSessionId: session.id,
+    reason: "Ghép bàn",
+    requestedBy: s.session.id,
+    requestedAt: now.toISOString(),
+  });
+  assert.equal(selectors.pendingTableChange(s, session)?.id, "tc-1");
+  assert.match(selectors.paymentBlockReason(s, session), /chờ duyệt ghép\/tách/);
+});
+
+test("merge and split are blocked once payment is asked or a payOS link exists, not by a deposit", () => {
   const asked = requested();
   const askedSession = asked.tableSessions.find((t) => t.id === pendingId(asked));
   assert.equal(selectors.canChangeSession(asked, askedSession), false, "payment requested");
@@ -608,7 +627,7 @@ test("merge and split are blocked once payment is asked, a payOS link exists or 
     paidAt: now.toISOString(),
     reference: "COC",
   };
-  assert.equal(selectors.canChangeSession(deposited, depositedSession), false, "paid deposit");
+  assert.equal(selectors.canChangeSession(deposited, depositedSession), true, "Q&A 46: deposit ok");
 });
 
 test("every session of a shared bill must be allowed before the bill can be merged or split", () => {

@@ -26,13 +26,27 @@ export const needsCleaning = (state: ReceptionState, session: TableSession) =>
     (s) => s.tableId === session.tableId && s.id !== session.id &&
       (!s.closedAt || s.handedOverAt >= session.handedOverAt),
   );
+const billSessionIds = (state: ReceptionState, session: TableSession) =>
+  state.tableSessions
+    .filter((s) => s.id === session.id || (!!session.billId && s.billId === session.billId))
+    .map((s) => s.id);
+/** Q&A 43: the merge/split request still waiting for approval on this table's bill. */
+export function pendingTableChange(state: ReceptionState, session: TableSession) {
+  const ids = new Set(billSessionIds(state, session));
+  return state.requests.find(
+    (r) =>
+      (r.type === "MERGE_TABLE" || r.type === "SPLIT_TABLE") &&
+      r.status === "PENDING" &&
+      (ids.has(r.sessionId) || ("targetSessionId" in r && ids.has(r.targetSessionId ?? ""))),
+  );
+}
+/** Q&A 42/46/47: only the serving waiter asks; tables with a paid deposit may change too. */
 export function canChangeSession(state: ReceptionState, session: TableSession) {
   const bill = sessionBill(state, session.id);
-  const related = state.tableSessions.filter((s) => s.id === session.id ||
-    (!!session.billId && s.billId === session.billId));
-  return related.every((s) => !s.closedAt && !s.guestLeftAt && !s.paymentRequested &&
-    (state.session?.role === "RECEPTIONIST" || s.waiterId === state.session?.id) &&
-    !state.reservations.find((r) => r.id === s.reservationId)?.deposit?.paidAt) &&
+  const ids = new Set(billSessionIds(state, session));
+  return state.session?.role === "WAITER" &&
+    state.tableSessions.filter((s) => ids.has(s.id)).every((s) => !s.closedAt &&
+      !s.guestLeftAt && !s.paymentRequested && s.waiterId === state.session?.id) &&
     (!bill || (bill.status === "UNPAID" && !bill.payos));
 }
 export function canViewSession(state: ReceptionState, session: TableSession) {
@@ -67,14 +81,25 @@ export function canOrder(state: ReceptionState, session: TableSession) {
 export function paymentBlockReason(state: ReceptionState, session: TableSession) {
   if (!canOrder(state, session))
     return "Lượt phục vụ không ở trạng thái có thể yêu cầu thanh toán.";
-  if (state.drafts.some((d) => d.sessionId === session.id))
-    return "Còn món trong giỏ chưa gửi. Hãy gửi hoặc xóa giỏ trước.";
-  const items = sessionItems(state, session.id).filter(
-    (i) => !["DRAFT", "REJECTED", "CANCELLED", "VOIDED"].includes(i.status),
-  );
+  const billSessions = session.billId
+    ? state.tableSessions.filter((s) => s.billId === session.billId)
+    : [session];
+  const merged = billSessions.length > 1;
+  const sessionIds = new Set(billSessions.map((s) => s.id));
+  if (pendingTableChange(state, session))
+    return "Bàn đang chờ duyệt ghép/tách nên chưa yêu cầu thanh toán được.";
+  if (state.drafts.some((d) => sessionIds.has(d.sessionId)))
+    return merged
+      ? "Còn món trong giỏ chưa gửi ở bàn ghép. Hãy gửi hoặc xóa giỏ trước."
+      : "Còn món trong giỏ chưa gửi. Hãy gửi hoặc xóa giỏ trước.";
+  const items = billSessions
+    .flatMap((s) => sessionItems(state, s.id))
+    .filter((i) => !["DRAFT", "REJECTED", "CANCELLED", "VOIDED"].includes(i.status));
   if (!items.length) return "Chưa có món hợp lệ để thanh toán.";
   if (items.some((i) => i.status !== "SERVED"))
-    return "Cần phục vụ hết món trước khi yêu cầu thanh toán.";
+    return merged
+      ? "Mọi bàn trong hóa đơn ghép phải phục vụ xong món trước khi yêu cầu thanh toán."
+      : "Cần phục vụ hết món trước khi yêu cầu thanh toán.";
   return "";
 }
 export function serviceLabel(state: ReceptionState, session: TableSession) {

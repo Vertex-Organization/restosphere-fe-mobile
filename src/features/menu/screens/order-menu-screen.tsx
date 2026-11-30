@@ -103,8 +103,9 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
           </View>
         }
         renderItem={({ item }) => {
-          const rows = drafts.filter((d) => d.menuItemId === item.id);
-          const quantity = rows.reduce((n, d) => n + d.quantity, 0);
+          const all = drafts.filter((d) => d.menuItemId === item.id);
+          const quantity = all.reduce((n, d) => n + d.quantity, 0);
+          const rows = all.filter((d) => !d.preorder);
           const available = item.status === "AVAILABLE";
           const detail = expanded === item.id;
           const decrease = () => {
@@ -229,7 +230,7 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
                     title={quantity ? `Thêm · ${quantity}` : "Thêm món"}
                     accessibilityLabel={`Thêm ${item.name}, ${quantity} phần trong giỏ`}
                     icon="add-outline"
-                    disabled={!available}
+                    disabled={!available || quantity >= 99}
                     size="sm"
                     variant={quantity ? "primary" : "secondary"}
                     onPress={() =>
@@ -240,13 +241,15 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
               </View>
               {!!quantity && session && (
                 <View style={[ui.row, { gap: spacing.sm }]}>
-                  <Button
-                    title="Giảm một phần"
-                    accessibilityLabel={`Giảm một phần ${item.name}`}
-                    size="sm"
-                    variant="secondary"
-                    onPress={decrease}
-                  />
+                  {!!rows.length && (
+                    <Button
+                      title="Giảm một phần"
+                      accessibilityLabel={`Giảm một phần ${item.name}`}
+                      size="sm"
+                      variant="secondary"
+                      onPress={decrease}
+                    />
+                  )}
                   <Button
                     title="Sửa ghi chú"
                     accessibilityLabel={`Sửa ghi chú ${item.name} trong giỏ`}
