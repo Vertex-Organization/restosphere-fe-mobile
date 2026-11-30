@@ -55,6 +55,22 @@ export interface CancelItemRequest {
   decidedAt?: string;
   decisionNote?: string;
 }
+export interface SessionChangeRequest {
+  id: string;
+  code: string;
+  type: "MERGE_TABLE" | "SPLIT_TABLE";
+  status: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
+  targetType: string;
+  targetId: string;
+  sessionId?: string | null;
+  reason?: string;
+  requestedBy: string;
+  requestedAt: string;
+  decidedBy?: string;
+  decidedAt?: string;
+  decisionNote?: string;
+  payload: string;
+}
 export interface ServiceData {
   serviceVersion: 1;
   employees: Staff[];
@@ -66,7 +82,7 @@ export interface ServiceData {
   drafts: DraftItem[];
   bills: Bill[];
   waiterNotifications: WaiterNotification[];
-  requests: CancelItemRequest[];
+  requests: (CancelItemRequest | SessionChangeRequest)[];
   outbox: {
     id: string;
     kind: "APPROVAL" | "CANCELLED" | "PRIORITY" | "PAYMENT_REQUEST" | "PAYMENT_REQUEST_WITHDRAWN";

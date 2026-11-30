@@ -17,6 +17,7 @@ import {
   serviceLabel,
   sessionBill,
   sessionItems,
+  pendingChange,
   sharedBillSessions,
 } from "../selectors";
 import type { TableSession, WaiterCommand } from "../types";
@@ -216,6 +217,7 @@ export function SessionCard({ session }: { session: TableSession }) {
   const ready = items.filter((i) => i.status === "READY").reduce((n, i) => n + i.quantity, 0);
   const bill = sessionBill(state, session.id);
   const mergedCodes = sharedBillSessions(state, session).map((m) => m.code);
+  const waitingApproval = !!pendingChange(state, session);
   const cleaning = needsCleaning(state, session);
   const tone = cleaning
     ? colors.warning
@@ -292,6 +294,7 @@ export function SessionCard({ session }: { session: TableSession }) {
             {serviceLabel(state, session)}
           </Text>
           {!!mergedCodes.length && <MergeBadge codes={mergedCodes} />}
+          {waitingApproval && <StatusTag label="Chờ duyệt" tone="warning" />}
         </View>
         {!!mergedCodes.length && (
           <Text style={[ui.caption, { color: colors.primaryDark }]}>
@@ -326,7 +329,7 @@ export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => vo
   const [reason, setReason] = useState("");
   const order = state.orders.find((o) => o.id === item.orderId);
   const session = state.tableSessions.find((s) => s.id === order?.sessionId);
-  const request = state.requests.find((r) => r.itemId === item.id);
+  const request = state.requests.find((r) => r.type === "CANCEL_ITEM" && r.itemId === item.id);
   const canCancel =
     session &&
     canOrder(state, session) &&

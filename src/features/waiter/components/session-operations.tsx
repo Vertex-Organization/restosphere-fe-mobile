@@ -11,7 +11,13 @@ import {
 } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { colors, radius } from "@/theme";
-import { canChangeSession, sessionItems, sharedBillSessions } from "../selectors";
+import {
+  canChangeSession,
+  lastRejectedChange,
+  pendingChange,
+  sessionItems,
+  sharedBillSessions,
+} from "../selectors";
 import type { TableSession } from "../types";
 
 function Stepper({
@@ -104,9 +110,9 @@ export function SessionOperations({ session }: { session: TableSession }) {
   const [target, setTarget] = useState("");
   const [guests, setGuests] = useState(1);
   const [picked, setPicked] = useState<Record<string, number>>({});
-  const [confirm, setConfirm] = useState<"merge" | "split">();
+  const [confirm, setConfirm] = useState<"merge" | "split" | "move">();
   const [error, setError] = useState("");
-  const [mode, setMode] = useState<"merge" | "split">();
+  const [mode, setMode] = useState<"merge" | "split" | "move">();
   const [splitBlock, setSplitBlock] = useState("");
   const reset = () => {
     setMode(undefined);
@@ -142,6 +148,17 @@ export function SessionOperations({ session }: { session: TableSession }) {
         ? "Bàn này chỉ có 1 khách nên không tách được."
         : "";
   const shared = sharedBillSessions(state, session);
+  const pending = pendingChange(state, session);
+  const rejected = pending ? undefined : lastRejectedChange(state, session);
+  const targetCode = available.find((t) => t.id === target)?.code ?? "";
+  async function withdraw(requestId: string) {
+    try {
+      await changeSession({ type: "withdraw-change", sessionId: session.id, requestId });
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   const mergeable = state.tableSessions.filter(
     (s) => s.id !== session.id && allowed(s) && !shared.some((m) => m.session.id === s.id),
   );
@@ -160,8 +177,36 @@ export function SessionOperations({ session }: { session: TableSession }) {
           </Text>
         </View>
       )}
+      {!!pending && (
+        <View
+          style={{
+            gap: 8,
+            padding: 10,
+            borderRadius: radius.control,
+            backgroundColor: colors.warningSoft,
+          }}
+        >
+          <Text style={[ui.label, { color: colors.warning, fontWeight: "600" }]}>
+            {pending.text}
+          </Text>
+          {pending.canWithdraw && (
+            <Button
+              title="Rút yêu cầu"
+              variant="secondary"
+              disabled={busy}
+              onPress={() => withdraw(pending.request.id)}
+            />
+          )}
+        </View>
+      )}
+      {!!rejected && (
+        <Message>
+          Yêu cầu {rejected.kind} gần nhất bị từ chối
+          {rejected.reason ? `: ${rejected.reason}` : "."}
+        </Message>
+      )}
       {!!error && <Message>{error}</Message>}
-      {!mode && (
+      {!mode && !pending && (
         <>
           <View style={{ flexDirection: "row", gap: 8 }}>
             <View style={{ flex: 1 }}>
@@ -188,13 +233,23 @@ export function SessionOperations({ session }: { session: TableSession }) {
                 }}
               />
             </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                title="Đổi bàn"
+                variant="secondary"
+                onPress={() => {
+                  setSplitBlock("");
+                  setMode("move");
+                }}
+              />
+            </View>
           </View>
           {!!splitBlock && (
             <Text style={[ui.caption, { color: colors.danger }]}>{splitBlock}</Text>
           )}
         </>
       )}
-      {!!mode && (
+      {!!mode && mode !== "move" && (
         <Text style={ui.muted}>
           Không ghép/tách khi có cọc, giảm giá, thanh toán hoặc QR đang chờ. Máy chủ kiểm tra lại
           trước khi lưu.
@@ -223,7 +278,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
             </View>
             <View style={{ flex: 1 }}>
               <Button
-                title="Xác nhận ghép"
+                title="Gửi yêu cầu ghép"
                 disabled={busy || !source || !mergeable.length}
                 onPress={() => setConfirm("merge")}
               />
@@ -357,7 +412,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
             </View>
             <View style={{ flex: 1 }}>
               <Button
-                title="Xác nhận tách"
+                title="Gửi yêu cầu tách"
                 disabled={
                   busy ||
                   !target ||
@@ -372,27 +427,61 @@ export function SessionOperations({ session }: { session: TableSession }) {
           </View>
         </>
       )}
+      {mode === "move" && (
+        <>
+          <Text style={ui.muted}>
+            Chuyển cả bàn sang một bàn trống, không cần duyệt. Máy chủ kiểm tra lại trước khi lưu.
+          </Text>
+          <Select
+            label="Bàn trống nhận cả bàn"
+            value={target}
+            onChange={setTarget}
+            options={[
+              { value: "", label: available.length ? "Chọn bàn trống" : "Không có bàn trống" },
+              ...available.map((t) => ({ value: t.id, label: `${t.code} · ${t.capacity} chỗ` })),
+            ]}
+          />
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Button title="Hủy" variant="secondary" onPress={reset} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                title="Xác nhận đổi bàn"
+                disabled={busy || !target}
+                onPress={() => setConfirm("move")}
+              />
+            </View>
+          </View>
+        </>
+      )}
       {confirm && (
         <ConfirmDialog
-          title={confirm === "merge" ? "Ghép hóa đơn" : "Tách bàn"}
+          title={
+            confirm === "merge" ? "Gửi yêu cầu ghép" : confirm === "split" ? "Gửi yêu cầu tách" : "Đổi bàn"
+          }
           message={
             confirm === "merge"
-              ? "Các bàn giữ phiên riêng và dùng chung hóa đơn."
-              : `Chuyển ${count} khách và các món đã chọn sang bàn mới, hóa đơn riêng.`
+              ? "Yêu cầu sẽ chờ duyệt trước khi các bàn dùng chung hóa đơn."
+              : confirm === "split"
+                ? `Gửi yêu cầu chuyển ${count} khách và các món đã chọn sang bàn mới. Chỉ có hiệu lực sau khi được duyệt.`
+                : `Chuyển cả bàn sang ${targetCode}?`
           }
           onCancel={() => setConfirm(undefined)}
           onConfirm={async () => {
             try {
               await changeSession(
                 confirm === "merge"
-                  ? { type: "merge", sessionId: session.id, sourceSessionId: source }
-                  : {
-                      type: "split",
-                      sessionId: session.id,
-                      targetTableId: target,
-                      items: pickedList,
-                      guestCount: count,
-                    },
+                  ? { type: "merge-requests", sessionId: session.id, otherSessionId: source }
+                  : confirm === "split"
+                    ? {
+                        type: "split-requests",
+                        sessionId: session.id,
+                        targetTableId: target,
+                        items: pickedList,
+                        guestCount: count,
+                      }
+                    : { type: "move", sessionId: session.id, targetTableId: target },
               );
               reset();
               setError("");

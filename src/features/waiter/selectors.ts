@@ -1,5 +1,5 @@
 import type { ReceptionState } from "../reservations/types";
-import type { TableSession, WaiterNotification } from "./types";
+import type { SessionChangeRequest, TableSession, WaiterNotification } from "./types";
 import { hasPermission } from "../auth/permissions";
 
 export const money = (amount: number) => `${amount.toLocaleString("vi-VN")} ₫`;
@@ -50,6 +50,54 @@ export function sessionSearchText(state: ReceptionState, session: TableSession) 
   const reservation = state.reservations.find((r) => r.id === session.reservationId);
   return `${table?.code ?? session.tableId} ${area?.name ?? ""} ${reservation?.customer.name ?? ""}`;
 }
+const isChangeRequest = (r: { type: string }): r is SessionChangeRequest =>
+  r.type === "MERGE_TABLE" || r.type === "SPLIT_TABLE";
+function changePayload(r: SessionChangeRequest): { otherSessionId?: string; targetTableId?: string } {
+  try {
+    const value: unknown = JSON.parse(r.payload);
+    return value && typeof value === "object" ? value : {};
+  } catch {
+    return {};
+  }
+}
+const codeOfSession = (state: ReceptionState, sessionId?: string) => {
+  const s = state.tableSessions.find((x) => x.id === sessionId);
+  return state.tables.find((t) => t.id === s?.tableId)?.code ?? s?.tableId ?? "";
+};
+export function pendingChange(state: ReceptionState, session: TableSession) {
+  const request = state.requests
+    .filter(isChangeRequest)
+    .find(
+      (r) =>
+        r.status === "PENDING" &&
+        (r.targetId === session.id || changePayload(r).otherSessionId === session.id),
+    );
+  if (!request) return undefined;
+  const payload = changePayload(request);
+  const text =
+    request.type === "MERGE_TABLE"
+      ? `Đang chờ duyệt yêu cầu ghép với ${codeOfSession(
+          state,
+          request.targetId === session.id ? payload.otherSessionId : request.targetId,
+        )}`
+      : `Đang chờ duyệt yêu cầu tách sang ${
+          state.tables.find((t) => t.id === payload.targetTableId)?.code ??
+          payload.targetTableId ??
+          ""
+        }`;
+  return { request, text, canWithdraw: request.requestedBy === state.session?.id };
+}
+export function lastRejectedChange(state: ReceptionState, session: TableSession) {
+  const rejected = state.requests
+    .filter(isChangeRequest)
+    .filter((r) => r.status === "REJECTED" && r.targetId === session.id)
+    .sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""))[0];
+  if (!rejected) return undefined;
+  return {
+    kind: rejected.type === "MERGE_TABLE" ? "ghép" : "tách",
+    reason: rejected.decisionNote ?? "",
+  };
+}
 export function canViewSession(state: ReceptionState, session: TableSession) {
   if (!hasPermission(state.session, "table.read_assigned")) return false;
   if (session.waiterId === state.session?.id) return true;
@@ -82,6 +130,8 @@ export function canOrder(state: ReceptionState, session: TableSession) {
 export function paymentBlockReason(state: ReceptionState, session: TableSession) {
   if (!canOrder(state, session))
     return "Lượt phục vụ không ở trạng thái có thể yêu cầu thanh toán.";
+  const pending = pendingChange(state, session);
+  if (pending) return `${pending.text}. Chưa thể yêu cầu thanh toán.`;
   if (state.drafts.some((d) => d.sessionId === session.id))
     return "Còn món trong giỏ chưa gửi. Hãy gửi hoặc xóa giỏ trước.";
   const items = sessionItems(state, session.id).filter(

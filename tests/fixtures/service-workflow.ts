@@ -109,9 +109,9 @@ export function applyMockServiceEvent(
     | "BILL_UPDATED"
     | "REQUEST_DECIDED";
   if (event.type === "manager-cancel-decision") {
-    const request = state.requests.find((r) => r.id === event.requestId);
+    const request = state.requests.find((r) => r.id === event.requestId && r.type === "CANCEL_ITEM");
     const reason = event.reason.trim();
-    if (!request || request.status !== "PENDING")
+    if (request?.type !== "CANCEL_ITEM" || request.status !== "PENDING")
       throw new Error("Yêu cầu đã được xử lý hoặc không tồn tại.");
     if (reason.length < 5 || reason.length > 200) throw new Error("Lý do cần từ 5 đến 200 ký tự.");
     const item = sessionItems(state, request.sessionId).find((i) => i.id === request.itemId);
