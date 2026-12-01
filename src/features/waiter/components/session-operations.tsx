@@ -325,7 +325,15 @@ export function SessionOperations({ session }: { session: TableSession }) {
               onChange={setGuests}
             />
           </View>
-          {!!target && (
+          {!!target && !splitRows.length && (
+            <Text style={ui.muted}>
+              Bàn chưa gọi món, bàn mới sẽ có hóa đơn riêng trống.
+            </Text>
+          )}
+          {!!target && !!splitRows.length && (
+            <Text style={[ui.label, { fontWeight: "600" }]}>Món chuyển sang (không bắt buộc)</Text>
+          )}
+          {!!target && !!splitRows.length && (
             <View
               style={{
                 borderRadius: radius.control,
@@ -403,9 +411,6 @@ export function SessionOperations({ session }: { session: TableSession }) {
               Đã chọn {pickedList.length} món · {pickedPortions} phần
             </Text>
           )}
-          {!!target && !pickedList.length && (
-            <Text style={[ui.caption, { color: colors.danger }]}>Chọn ít nhất 1 món để chuyển</Text>
-          )}
           <View style={{ flexDirection: "row", gap: 8 }}>
             <View style={{ flex: 1 }}>
               <Button title="Hủy" variant="secondary" onPress={reset} />
@@ -416,7 +421,6 @@ export function SessionOperations({ session }: { session: TableSession }) {
                 disabled={
                   busy ||
                   !target ||
-                  !pickedList.length ||
                   session.guests == null ||
                   count < 1 ||
                   count >= session.guests
@@ -464,7 +468,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
             confirm === "merge"
               ? "Yêu cầu sẽ chờ duyệt trước khi các bàn dùng chung hóa đơn."
               : confirm === "split"
-                ? `Gửi yêu cầu chuyển ${count} khách và các món đã chọn sang bàn mới. Chỉ có hiệu lực sau khi được duyệt.`
+                ? `Gửi yêu cầu chuyển ${count} khách${pickedList.length ? " và các món đã chọn" : ""} sang bàn mới. Chỉ có hiệu lực sau khi được duyệt.`
                 : `Chuyển cả bàn sang ${targetCode}?`
           }
           onCancel={() => setConfirm(undefined)}
