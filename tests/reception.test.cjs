@@ -55,6 +55,97 @@ test("multi-table handover validates total capacity and every selected table", (
   assert.equal(rules.canHandover(state, reservation, now).ok, false);
 });
 
+test("suggestTables prefers the smallest single table, else fewest tables of one area", () => {
+  const state = seed();
+  state.reservations = [];
+  state.areas = [
+    { id: "x", name: "X", active: true },
+    { id: "y", name: "Y", active: true },
+  ];
+  state.tables = [
+    { id: "x1", code: "X1", areaId: "x", capacity: 4, status: "AVAILABLE" },
+    { id: "x2", code: "X2", areaId: "x", capacity: 4, status: "AVAILABLE" },
+    { id: "x3", code: "X3", areaId: "x", capacity: 4, status: "AVAILABLE" },
+    { id: "y1", code: "Y1", areaId: "y", capacity: 8, status: "AVAILABLE" },
+    { id: "y2", code: "Y2", areaId: "y", capacity: 6, status: "AVAILABLE" },
+    { id: "y3", code: "Y3", areaId: "y", capacity: 10, status: "OUT_OF_SERVICE" },
+  ];
+  const ids = (guests, areaId) =>
+    rules.suggestTables(state, input({ guests, areaId }), undefined, now).map((t) => t.id);
+  assert.deepEqual(ids(5), ["y2"]);
+  assert.deepEqual(ids(12).sort(), ["y1", "y2"]);
+  assert.deepEqual(ids(12, "x").sort(), ["x1", "x2", "x3"]);
+  assert.deepEqual(ids(15), []);
+});
+
+test("confirm combines tables of one area and handover occupies all of them", () => {
+  const state = seed();
+  state.reservations = [];
+  state.areas = [{ id: "x", name: "X", active: true }];
+  state.tables = [
+    { id: "x1", code: "X1", areaId: "x", capacity: 4, status: "AVAILABLE" },
+    { id: "x2", code: "X2", areaId: "x", capacity: 4, status: "AVAILABLE" },
+  ];
+  const created = executeCommand(
+    state,
+    { type: "create", input: input({ guests: 7, startsAt: addMinutes(now, 30).toISOString() }) },
+    now,
+  );
+  const confirmed = run(created.state, { type: "confirm", id: created.reservationId });
+  const r = get(confirmed, created.reservationId);
+  assert.deepEqual([...r.tableIds].sort(), ["x1", "x2"]);
+  assert.equal(rules.tableCodes(confirmed.tables, r.tableIds).split(" + ").length, 2);
+  const seated = run(confirmed, { type: "check-in", id: r.id, actualGuests: 7 });
+  assert.deepEqual(
+    seated.tables.map((t) => t.status),
+    ["OCCUPIED", "OCCUPIED"],
+  );
+});
+
+test("same phone with an overlapping live booking is flagged, never blocked", () => {
+  const at = addMinutes(now, 600).toISOString();
+  const booking = (id, overrides) => ({
+    ...input({ startsAt: at, customer: { name: "A", phone: "0903111222" } }),
+    id,
+    code: id.toUpperCase(),
+    status: "PENDING",
+    source: "WEB",
+    history: [],
+    ...overrides,
+  });
+  const state = {
+    reservations: [
+      booking("a"),
+      booking("b", { customer: { name: "B", phone: "+84 903 111 222" } }),
+      booking("c", { startsAt: addMinutes(now, 900).toISOString() }),
+      booking("d", { status: "CANCELLED" }),
+      booking("e", { customer: { name: "E", phone: "0909999999" } }),
+    ],
+  };
+  const ids = (r) => rules.samePhoneOverlaps(state, r, r.id).map((x) => x.id);
+  assert.deepEqual(ids(state.reservations[0]), ["b"]);
+  assert.deepEqual(ids(state.reservations[2]), []);
+  assert.deepEqual(ids(state.reservations[4]), []);
+  const created = executeCommand(
+    seed(),
+    {
+      type: "create",
+      input: input({ customer: { name: "Khách", phone: get(seed(), "r1").customer.phone } }),
+    },
+    now,
+  );
+  assert.ok(created.reservationId);
+});
+
+test("a booking whose deposit was received cannot be rejected", () => {
+  const r = get(seed(), "r1");
+  assert.ok(rules.getReservationActions(r, now).includes("reject"));
+  const unpaid = { ...r, deposit: { amount: 100000, dueAt: now.toISOString(), reference: "COC" } };
+  assert.ok(rules.getReservationActions(unpaid, now).includes("reject"));
+  const paid = { ...unpaid, deposit: { ...unpaid.deposit, paidAt: now.toISOString() } };
+  assert.deepEqual(rules.getReservationActions(paid, now), ["confirm", "edit", "cancel"]);
+});
+
 test("reservation edits preserve preorder metadata and reject invalid preorder input", () => {
   const s = seed();
   const r = get(s, "r1");
@@ -577,4 +668,102 @@ test("assign to a different table emits TABLE_REASSIGNED for reception and waite
     assert.equal(moved.waiterNotifications[0].kind, "TABLE_REASSIGNED");
     assert.equal(moved.waiterNotifications[0].waiterId, "NV002");
   }
+});
+
+test("booking window follows the server's last bookable date, whole last day allowed", () => {
+  const settings = { bufferMinutes: 15, noShowMinutes: 30, lastBookableDate: "2026-12-03" };
+  const base = { customer: { name: "A", phone: "0901234567" }, guests: 2, duration: 90 };
+  const at = (iso) => ({ ...base, startsAt: new Date(iso).toISOString() });
+  const today = new Date("2026-11-26T10:00:00");
+  assert.equal(
+    rules.validateReservationInput(at("2026-12-03T22:00:00"), today, true, false, settings)
+      .startsAt,
+    undefined,
+  );
+  assert.equal(
+    rules.validateReservationInput(at("2026-12-04T00:30:00"), today, true, false, settings)
+      .startsAt,
+    "Chỉ nhận đặt bàn đến hết ngày 03/12/2026.",
+  );
+  assert.equal(
+    rules.validateReservationInput(at("2027-06-01T12:00:00"), today, true, false, {
+      bufferMinutes: 15,
+      noShowMinutes: 30,
+    }).startsAt,
+    undefined,
+    "no window known yet: the server decides",
+  );
+  assert.equal(rules.lastBookableDay(settings).getDate(), 3);
+  assert.equal(rules.lastBookableDay({ bufferMinutes: 0, noShowMinutes: 0 }), undefined);
+});
+
+test("booking dates use the restaurant timezone at midnight", () => {
+  const settings = {
+    timezone: "Asia/Ho_Chi_Minh",
+    bufferMinutes: 0,
+    noShowMinutes: 0,
+    lastBookableDate: "2026-12-01",
+    closedDays: [{ startDate: "2026-12-02", endDate: "2026-12-02", reason: "" }],
+  };
+  assert.equal(rules.bookingDay("2026-12-01T17:00:00Z", settings), "2026-12-02");
+  const input = {
+    customer: { name: "A", phone: "0901234567" },
+    guests: 2,
+    duration: 90,
+    startsAt: "2026-12-01T17:00:00Z",
+  };
+  assert.equal(
+    rules.validateReservationInput(input, new Date("2026-12-01T16:00:00Z"), true, true, settings)
+      .startsAt,
+    "Chỉ nhận đặt bàn đến hết ngày 01/12/2026.",
+  );
+  assert.equal(
+    rules.validateReservationInput(input, new Date("2026-12-01T16:00:00Z"), true, true, {
+      ...settings,
+      lastBookableDate: "2026-12-03",
+    }).startsAt,
+    "Nhà hàng nghỉ ngày 02/12/2026, vui lòng chọn ngày khác.",
+  );
+});
+
+test("closed days block reservations including walk-ins today", () => {
+  const settings = {
+    bufferMinutes: 15,
+    noShowMinutes: 30,
+    lastBookableDate: "2026-12-31",
+    closedDays: [{ startDate: "2026-12-01", endDate: "2026-12-02", reason: "Nghỉ lễ" }],
+  };
+  const base = { customer: { name: "A", phone: "0901234567" }, guests: 2, duration: 90 };
+  const at = (iso) => ({ ...base, startsAt: new Date(iso).toISOString() });
+  const today = new Date("2026-11-26T10:00:00");
+  for (const day of ["2026-12-01T19:00:00", "2026-12-02T11:00:00"])
+    assert.equal(
+      rules.validateReservationInput(at(day), today, true, false, settings).startsAt,
+      `Nhà hàng nghỉ ngày ${day.slice(8, 10)}/12/2026 (Nghỉ lễ), vui lòng chọn ngày khác.`,
+    );
+  assert.equal(
+    rules.validateReservationInput(at("2026-12-03T19:00:00"), today, true, false, settings)
+      .startsAt,
+    undefined,
+  );
+  assert.equal(
+    rules.validateReservationInput(at("2026-11-30T19:00:00"), today, true, false, settings)
+      .startsAt,
+    undefined,
+  );
+  assert.equal(
+    rules.closedDayMessage("2026-12-01", ""),
+    "Nhà hàng nghỉ ngày 01/12/2026, vui lòng chọn ngày khác.",
+  );
+  assert.equal(rules.closedDayOn("2026-12-01", { bufferMinutes: 0, noShowMinutes: 0 }), undefined);
+  assert.equal(
+    rules.validateReservationInput(
+      at("2026-12-01T12:00:00"),
+      new Date("2026-12-01T12:00:00"),
+      true,
+      true,
+      settings,
+    ).startsAt,
+    "Nhà hàng nghỉ ngày 01/12/2026 (Nghỉ lễ), vui lòng chọn ngày khác.",
+  );
 });

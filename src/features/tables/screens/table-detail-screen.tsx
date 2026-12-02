@@ -4,7 +4,7 @@ import { Screen } from "@/components/layout/screen";
 import { DetailRow, EmptyState, Message, Section, ui } from "@/components/ui";
 import { ReservationListItem } from "@/features/reservations/components/reservation-list-item";
 import { StatusBadge } from "@/features/reservations/components/status-badge";
-import { endsAt, heldRange, holdsTable } from "@/features/reservations/rules";
+import { endsAt, heldRange, holdsTable, reservationTableIds } from "@/features/reservations/rules";
 import { useApp } from "@/store/app-store";
 import { dateTimeLabel } from "@/utils/dates";
 export default function TableDetailScreen() {
@@ -18,7 +18,7 @@ export default function TableDetailScreen() {
       </Screen>
     );
   const related = state.reservations
-    .filter((r) => r.tableId === id)
+    .filter((r) => reservationTableIds(r).includes(id))
     .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
   const current = related.find((r) => r.status === "SEATED");
   const holds = related

@@ -3,13 +3,15 @@ import { syncHandovers } from "./handover";
 import { STATUS_LABELS } from "../../src/features/reservations/labels";
 import {
   canAssignTable,
+  canAssignTables,
   canCheckIn,
   canConfirmReservation,
   canHandover,
   canMarkNoShow,
-  getAvailableTables,
   getReservationActions,
   isTableAvailableForTimeRange,
+  reservationTableIds,
+  suggestTables,
   validateReservationInput,
 } from "../../src/features/reservations/rules";
 import type { ReceptionNotificationKind } from "../../src/features/notifications/types";
@@ -48,22 +50,22 @@ export function executeCommand(
     state.assignments.forEach((a) => {
       if (a.reservationId === reservationId && !a.releasedAt) a.releasedAt = at;
     });
-  const assign = (r: Reservation, tableId: string) => {
-    if (
-      r.tableId === tableId &&
-      state.assignments.some(
-        (a) => a.reservationId === r.id && a.tableId === tableId && !a.releasedAt,
-      )
-    )
-      return;
+  const assign = (r: Reservation, tableId: string | string[]) => {
+    const ids = Array.isArray(tableId) ? tableId : [tableId];
+    const held = state.assignments
+      .filter((a) => a.reservationId === r.id && !a.releasedAt)
+      .map((a) => a.tableId);
+    if (held.length === ids.length && ids.every((t) => held.includes(t))) return;
     release(r.id);
-    r.tableId = tableId;
-    state.assignments.push({
-      id: `a${id()}`,
-      reservationId: r.id,
-      tableId,
-      assignedAt: at,
-    });
+    r.tableId = ids[0];
+    r.tableIds = ids;
+    for (const t of ids)
+      state.assignments.push({
+        id: `a${id()}`,
+        reservationId: r.id,
+        tableId: t,
+        assignedAt: at,
+      });
   };
   if (command.type === "read") {
     state.notifications.forEach((n) => {
@@ -100,7 +102,7 @@ export function executeCommand(
     };
     const errors = validateReservationInput(input, now, true, command.walkIn);
     if (Object.keys(errors).length) throw new Error(Object.values(errors).join(" "));
-    if (!getAvailableTables(state, input, undefined, now).length)
+    if (!suggestTables(state, input, undefined, now).length)
       throw new Error("Chưa có khả năng tiếp nhận: không có bàn phù hợp trong khung giờ này.");
     if (command.walkIn && !input.tableId)
       throw new Error("Chọn bàn sẵn sàng để tiếp nhận khách trực tiếp.");
@@ -153,14 +155,15 @@ export function executeCommand(
   switch (command.type) {
     case "confirm": {
       assertRule(canConfirmReservation(state, r, now));
-      const tableId = r.tableId ?? getAvailableTables(state, r, r.id, now)[0]?.id;
-      if (!tableId) throw new Error("Không còn bàn phù hợp.");
+      const held = reservationTableIds(r);
+      const ids = held.length ? held : suggestTables(state, r, r.id, now).map((t) => t.id);
+      if (!ids.length) throw new Error("Không còn bàn phù hợp.");
       r.status = "CONFIRMED";
-      assertRule(canAssignTable(state, r, tableId, now));
-      assign(r, tableId);
+      assertRule(canAssignTables(state, r, ids, now));
+      assign(r, ids);
       r.history.push({
         at,
-        text: `Xác nhận và giữ bàn ${tableId} theo chính sách demo.`,
+        text: `Xác nhận và giữ bàn ${ids.join(" + ")} theo chính sách demo.`,
       });
       notify("Lịch đã xác nhận", r);
       break;
@@ -204,7 +207,7 @@ export function executeCommand(
         const table = state.tables.find((t) => t.id === command.input.tableId);
         if (!table) throw new Error("Không tìm thấy bàn.");
         assertRule(isTableAvailableForTimeRange(state, table, command.input, r.id, now));
-      } else if (!getAvailableTables(state, command.input, r.id, now).length)
+      } else if (!suggestTables(state, command.input, r.id, now).length)
         throw new Error("Không có bàn đáp ứng thông tin mới.");
       const oldTable = r.tableId;
       // Only editable fields may cross this boundary; status, IDs, arrival data
@@ -278,7 +281,8 @@ export function executeCommand(
       assertRule(canHandover(state, r, now));
       r.status = "SEATED";
       r.handedOverAt = at;
-      state.tables.find((t) => t.id === r.tableId)!.status = "OCCUPIED";
+      for (const t of state.tables)
+        if (reservationTableIds(r).includes(t.id)) t.status = "OCCUPIED";
       r.history.push({
         at,
         text: "Đã bàn giao khách cho phục vụ. Lễ tân chỉ được xem.",

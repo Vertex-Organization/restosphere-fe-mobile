@@ -5,6 +5,7 @@ import { Screen } from "@/components/layout/screen";
 import { Button, ConfirmDialog, DetailRow, EmptyState, Message, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { dateTimeLabel } from "@/utils/dates";
+import { reservationTableIds } from "../rules";
 
 export default function HandoverScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -18,7 +19,11 @@ export default function HandoverScreen() {
         <EmptyState title="Không tìm thấy lịch đặt" />
       </Screen>
     );
-  const table = state.tables.find((t) => t.id === r.tableId);
+  const tables = state.tables.filter((t) => reservationTableIds(r).includes(t.id));
+  const codes = tables.map((t) => t.code).join(" + ");
+  const areaNames = [
+    ...new Set(tables.map((t) => state.areas.find((a) => a.id === t.areaId)?.name)),
+  ];
   return (
     <Screen>
       <Text style={ui.heading}>
@@ -26,8 +31,8 @@ export default function HandoverScreen() {
       </Text>
       <View style={ui.panel}>
         <DetailRow label="Số khách thực tế" value={r.actualGuests} />
-        <DetailRow label="Bàn" value={table?.code} />
-        <DetailRow label="Khu vực" value={state.areas.find((a) => a.id === table?.areaId)?.name} />
+        <DetailRow label="Bàn" value={codes || "Chưa gán"} />
+        <DetailRow label="Khu vực" value={areaNames.join(", ")} />
         <DetailRow label="Đến lúc" value={r.arrivedAt ? dateTimeLabel(r.arrivedAt) : "Chưa đến"} />
         <DetailRow label="Ghi chú" value={r.notes || "Không có"} />
         <DetailRow label="Yêu cầu đặc biệt" value={r.specialRequests || "Không có"} />
@@ -49,7 +54,7 @@ export default function HandoverScreen() {
       {confirm && (
         <ConfirmDialog
           title="Bàn giao cho phục vụ"
-          message={`${r.actualGuests} khách vào bàn ${table?.code ?? "—"}. Sau khi bàn giao, phục vụ sẽ tiếp nhận bàn này.`}
+          message={`${r.actualGuests} khách vào bàn ${codes || "—"}. Sau khi bàn giao, phục vụ sẽ tiếp nhận ${tables.length > 1 ? `${tables.length} bàn này, dùng chung một hóa đơn` : "bàn này"}.`}
           onCancel={() => setConfirm(false)}
           onConfirm={async () => {
             try {

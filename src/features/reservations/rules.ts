@@ -24,6 +24,26 @@ export const heldRange = (r: Reservation) => ({
   startsAt: r.handedOverAt ?? r.arrivedAt ?? r.startsAt,
 });
 
+const phoneKey = (raw: string) => {
+  const phone = raw.replace(/[\s().-]/g, "");
+  return phone.startsWith("+84") ? `0${phone.slice(3)}` : phone;
+};
+/** Other live bookings on the same phone whose time overlaps; a warning only, never a block. */
+export function samePhoneOverlaps(
+  state: Pick<ReceptionState, "reservations">,
+  input: Pick<ReservationInput, "customer" | "startsAt" | "duration">,
+  excludeId?: string,
+): Reservation[] {
+  const key = phoneKey(input.customer.phone);
+  if (!key) return [];
+  return state.reservations.filter(
+    (r) =>
+      r.id !== excludeId &&
+      ["PENDING", "CONFIRMED", "ARRIVED"].includes(r.status) &&
+      phoneKey(r.customer.phone) === key &&
+      hasTimeConflict(r, input, 0),
+  );
+}
 export function hasTimeConflict(
   a: Pick<ReservationInput, "startsAt" | "duration">,
   b: Pick<ReservationInput, "startsAt" | "duration">,
@@ -125,6 +145,41 @@ export function getAvailableTables(
     .filter((t) => isTableAvailableForTimeRange(state, t, input, excludeId, now).ok)
     .sort((a, b) => a.capacity - b.capacity);
 }
+/** Mirrors the server's auto-assign: smallest fitting table, else fewest free tables of one area. */
+export function suggestTables(
+  state: ReceptionState,
+  input: ReservationInput,
+  excludeId?: string,
+  now = new Date(),
+): RestaurantTable[] {
+  const free = getAvailableTables(state, { ...input, guests: 1 }, excludeId, now);
+  const single = free.find((t) => t.capacity >= input.guests);
+  if (single) return [single];
+  let best: RestaurantTable[] = [];
+  let bestSpare = Infinity;
+  for (const areaId of new Set(free.map((t) => t.areaId))) {
+    const picked: RestaurantTable[] = [];
+    let seats = 0;
+    for (const t of free.filter((t) => t.areaId === areaId).reverse()) {
+      if (seats >= input.guests) break;
+      picked.push(t);
+      seats += t.capacity;
+    }
+    const spare = seats - input.guests;
+    if (spare < 0) continue;
+    if (
+      !best.length ||
+      picked.length < best.length ||
+      (picked.length === best.length && spare < bestSpare)
+    ) {
+      best = picked;
+      bestSpare = spare;
+    }
+  }
+  return best;
+}
+export const tableCodes = (tables: readonly RestaurantTable[], ids: string[]) =>
+  ids.map((id) => tables.find((t) => t.id === id)?.code ?? "—").join(" + ");
 export function canConfirmReservation(
   state: ReceptionState,
   r: Reservation,
@@ -133,16 +188,10 @@ export function canConfirmReservation(
   if (r.status !== "PENDING") return no("Chỉ xác nhận lịch đang chờ xác nhận.");
   if (endsAt(r).getTime() <= now.getTime())
     return no("Khung giờ này đã kết thúc. Hãy chỉnh sửa giờ hẹn hoặc từ chối yêu cầu.");
-  if (r.tableId) {
-    const table = state.tables.find((t) => t.id === r.tableId);
-    if (!table) return no("Không tìm thấy bàn dự kiến.");
-    return isTableAvailableForTimeRange(state, table, r, r.id, now);
-  }
-  const candidates = getAvailableTables(state, r, r.id, now);
-  if (!candidates.length)
-    return no("Không có bàn đủ sức chứa và không xung đột trong khung giờ yêu cầu.");
-  // Unassigned confirmed reservations still consume reception capacity. Demo policy:
-  // reserve one fitting table when confirming so capacity cannot be oversold.
+  const ids = reservationTableIds(r);
+  if (ids.length) return canAssignTables(state, { ...r, status: "CONFIRMED" }, ids, now);
+  if (!suggestTables(state, r, r.id, now).length)
+    return no("Không có bàn hoặc nhóm bàn cùng khu đủ chỗ trong khung giờ yêu cầu.");
   return yes;
 }
 export function canCheckIn(r: Reservation, now = new Date(), earlyMinutes = 60): RuleResult {
@@ -198,7 +247,10 @@ export function getReservationActions(
   if (!isReceptionist(role)) return [];
   switch (r.status) {
     case "PENDING":
-      return ["confirm", "reject", "edit", "cancel"];
+      // A received deposit cannot be refused; reception seats the guest or asks a manager.
+      return r.deposit?.paidAt
+        ? ["confirm", "edit", "cancel"]
+        : ["confirm", "reject", "edit", "cancel"];
     case "CONFIRMED":
       return [
         "assign",
@@ -217,6 +269,29 @@ export function getReservationActions(
 export function isValidPhone(raw: string): boolean {
   const phone = raw.replace(/[\s().-]/g, "");
   return /^(?:\+84|0)\d{9,10}$/.test(phone) || /^\+[1-9]\d{7,14}$/.test(phone);
+}
+export const dayMonthYear = (isoDate: string) => isoDate.split("-").reverse().join("/");
+export const bookingWindowMessage = (lastDate: string) =>
+  `Chỉ nhận đặt bàn đến hết ngày ${dayMonthYear(lastDate)}.`;
+export function bookingDay(value: string | Date, settings?: ReservationSettings): string {
+  if (!settings?.timezone) return dayKey(value);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: settings.timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(value));
+  const get = (type: string) => parts.find((part) => part.type === type)!.value;
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+export const closedDayOn = (day: string, settings?: ReservationSettings) =>
+  settings?.closedDays?.find((d) => d.startDate <= day && day <= d.endDate);
+export const closedDayMessage = (day: string, reason: string) =>
+  `Nhà hàng nghỉ ngày ${dayMonthYear(day)}${reason ? ` (${reason})` : ""}, vui lòng chọn ngày khác.`;
+/** End of the last bookable day, for date pickers; undefined while settings are unknown. */
+export function lastBookableDay(settings?: ReservationSettings): Date | undefined {
+  if (!settings?.lastBookableDate) return undefined;
+  return new Date(`${settings.lastBookableDate}T23:59:59`);
 }
 export function validateReservationInput(
   input: ReservationInput,
@@ -264,8 +339,17 @@ export function validateReservationInput(
     errors.startsAt = "Ngày giờ không hợp lệ.";
   else if (isNew && !walkIn && new Date(input.startsAt) < now)
     errors.startsAt = "Không tạo lịch mới trong quá khứ.";
-  else if (isNew && new Date(input.startsAt) > addMinutes(now, 365 * 1440))
-    errors.startsAt = "Chỉ đặt trước tối đa 365 ngày.";
+  else if (
+    isNew &&
+    settings?.lastBookableDate &&
+    bookingDay(input.startsAt, settings) > settings.lastBookableDate
+  )
+    errors.startsAt = bookingWindowMessage(settings.lastBookableDate);
+  else if (closedDayOn(bookingDay(input.startsAt, settings), settings))
+    errors.startsAt = closedDayMessage(
+      bookingDay(input.startsAt, settings),
+      closedDayOn(bookingDay(input.startsAt, settings), settings)!.reason,
+    );
   else {
     const hours = openingHoursError(
       input.startsAt,

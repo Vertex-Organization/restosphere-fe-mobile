@@ -4,8 +4,8 @@ import { AppIcon, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { colors, radius, typography } from "@/theme";
 import { lateMinutes, timeLabel } from "@/utils/dates";
-import { tableCode } from "@/features/tables/labels";
 import { STATUS_LABELS } from "../labels";
+import { reservationTableIds, samePhoneOverlaps, tableCodes } from "../rules";
 import type { Reservation } from "../types";
 import { StatusBadge, statusTone } from "./status-badge";
 
@@ -21,6 +21,10 @@ export function ReservationListItem({
   const { now, state } = useApp();
   const late = r.status === "CONFIRMED" ? lateMinutes(r, now) : 0;
   const tone = statusTone(r.status);
+  const tableIds = reservationTableIds(r);
+  const duplicates = ["PENDING", "CONFIRMED", "ARRIVED"].includes(r.status)
+    ? samePhoneOverlaps(state, r, r.id)
+    : [];
   return (
     <View
       style={{
@@ -68,7 +72,7 @@ export function ReservationListItem({
               <Text style={ui.caption}>{r.actualGuests ?? r.guests} khách</Text>
               <Text style={ui.caption}>·</Text>
               <Text style={ui.caption}>
-                {r.tableId ? `Bàn ${tableCode(state.tables, r.tableId)}` : "Chưa gán bàn"}
+                {tableIds.length ? `Bàn ${tableCodes(state.tables, tableIds)}` : "Chưa gán bàn"}
               </Text>
             </View>
           </View>
@@ -98,6 +102,14 @@ export function ReservationListItem({
             <AppIcon name="checkmark-circle-outline" size={14} color={colors.success} />
             <Text style={[ui.caption, { color: colors.success }]}>
               Đã cọc {r.deposit.amount.toLocaleString("vi-VN")}đ
+            </Text>
+          </View>
+        )}
+        {duplicates.length > 0 && (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <AppIcon name="warning-outline" size={14} color={colors.warning} />
+            <Text style={[ui.caption, { color: colors.warning }]}>
+              Trùng SĐT, trùng giờ với {duplicates.map((d) => d.code).join(", ")}
             </Text>
           </View>
         )}
