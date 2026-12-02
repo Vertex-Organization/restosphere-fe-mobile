@@ -1,7 +1,6 @@
-import { useState } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import { Screen } from "@/components/layout/screen";
-import { AppIcon, ConfirmDialog, EmptyState, Message, ui } from "@/components/ui";
+import { AppIcon, EmptyState, Message, ui } from "@/components/ui";
 import { colors, radius } from "@/theme";
 import { useApp } from "@/store/app-store";
 import { tableCode } from "@/features/tables/labels";
@@ -11,7 +10,6 @@ import { ItemRow, openTable, useWaiterAction } from "@/features/waiter/component
 export default function ReadyScreen() {
   const { state } = useApp();
   const { act, error } = useWaiterAction();
-  const [confirm, setConfirm] = useState<{ sessionId: string; itemId: string; label: string }>();
   const data = visibleSessions(state)
     .filter((s) => s.waiterId === state.session?.id && !s.guestLeftAt && !s.closedAt)
     .flatMap((s) =>
@@ -72,11 +70,7 @@ export default function ReadyScreen() {
             <ItemRow
               item={row.item}
               onServe={() =>
-                setConfirm({
-                  sessionId: row.session.id,
-                  itemId: row.item.id,
-                  label: `${row.item.quantity} × ${row.item.name} cho bàn ${tableCode(state.tables, row.session.tableId)}`,
-                })
+                act({ type: "serve", sessionId: row.session.id, itemId: row.item.id })
               }
             />
           </View>
@@ -89,17 +83,6 @@ export default function ReadyScreen() {
           />
         }
       />
-      {confirm && (
-        <ConfirmDialog
-          title="Xác nhận đã phục vụ"
-          message={`Bạn đã mang ${confirm.label} đến khách?`}
-          onCancel={() => setConfirm(undefined)}
-          onConfirm={() => {
-            act({ type: "serve", sessionId: confirm.sessionId, itemId: confirm.itemId });
-            setConfirm(undefined);
-          }}
-        />
-      )}
     </Screen>
   );
 }

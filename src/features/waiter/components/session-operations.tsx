@@ -11,7 +11,7 @@ import {
   ui,
 } from "@/components/ui";
 import { useApp } from "@/store/app-store";
-import { canChangeSession, sessionItems } from "../selectors";
+import { canChangeSession, pendingTableChange, sessionItems } from "../selectors";
 import type { TableSession } from "../types";
 
 export function SessionOperations({ session }: { session: TableSession }) {
@@ -22,7 +22,22 @@ export function SessionOperations({ session }: { session: TableSession }) {
   const [items, setItems] = useState<string[]>([]);
   const [confirm, setConfirm] = useState<"merge" | "split">();
   const [error, setError] = useState("");
-  const allowed = (s: TableSession) => canChangeSession(state, s);
+  const allowed = (s: TableSession) => canChangeSession(state, s) && !pendingTableChange(state, s);
+  const pending = pendingTableChange(state, session);
+  const lastDecided = state.requests.find(
+    (r) =>
+      (r.type === "MERGE_TABLE" || r.type === "SPLIT_TABLE") &&
+      r.sessionId === session.id &&
+      r.status === "REJECTED",
+  );
+  if (pending)
+    return (
+      <Section title="Ghép / tách bàn">
+        <Message>
+          {`Đang chờ Thu ngân hoặc Quản lý duyệt: ${pending.reason}. Vẫn gọi thêm món được, chưa yêu cầu thanh toán được.`}
+        </Message>
+      </Section>
+    );
   if (!allowed(session)) return null;
   const count = Number(guests);
   const available = state.tables.filter(
@@ -34,9 +49,12 @@ export function SessionOperations({ session }: { session: TableSession }) {
   return (
     <Section title="Ghép / tách bàn">
       <Text style={ui.muted}>
-        Không ghép/tách khi có cọc, giảm giá, thanh toán hoặc QR đang chờ. Máy chủ kiểm tra lại
-        trước khi lưu.
+        Gửi yêu cầu để Thu ngân hoặc Quản lý duyệt. Không ghép/tách khi đã giảm giá, đã thu tiền
+        hoặc có QR đang chờ. Ghép: cọc theo hóa đơn gộp; tách: cọc ở lại hóa đơn gốc.
       </Text>
+      {!!lastDecided?.decisionNote && (
+        <Message>{`Yêu cầu trước bị từ chối: ${lastDecided.decisionNote}`}</Message>
+      )}
       {!!error && <Message>{error}</Message>}
       <Select
         label="Bàn ghép vào hóa đơn này"
@@ -52,7 +70,11 @@ export function SessionOperations({ session }: { session: TableSession }) {
             })),
         ]}
       />
-      <Button title="Ghép hóa đơn" disabled={busy || !source} onPress={() => setConfirm("merge")} />
+      <Button
+        title="Gửi yêu cầu ghép"
+        disabled={busy || !source}
+        onPress={() => setConfirm("merge")}
+      />
       <Select
         label="Bàn trống nhận khách"
         value={target}
@@ -81,7 +103,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
           />
         ))}
       <Button
-        title="Tách sang bàn mới"
+        title="Gửi yêu cầu tách"
         disabled={
           busy ||
           !target ||
@@ -95,11 +117,11 @@ export function SessionOperations({ session }: { session: TableSession }) {
       />
       {confirm && (
         <ConfirmDialog
-          title={confirm === "merge" ? "Ghép hóa đơn" : "Tách bàn"}
+          title={confirm === "merge" ? "Yêu cầu ghép bàn" : "Yêu cầu tách bàn"}
           message={
             confirm === "merge"
-              ? "Các bàn giữ phiên riêng và dùng chung hóa đơn."
-              : `Chuyển ${count} khách và các món đã chọn sang bàn mới, hóa đơn riêng.`
+              ? "Sau khi được duyệt, các bàn dùng chung hóa đơn."
+              : `Sau khi được duyệt, ${count} khách và các món đã chọn chuyển sang bàn mới, hóa đơn riêng.`
           }
           onCancel={() => setConfirm(undefined)}
           onConfirm={async () => {

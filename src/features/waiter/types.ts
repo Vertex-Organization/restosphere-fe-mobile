@@ -55,6 +55,25 @@ export interface CancelItemRequest {
   decidedAt?: string;
   decisionNote?: string;
 }
+/** Q&A 42: waiter merge/split request waiting for a cashier or manager. */
+export interface TableChangeRequest {
+  id: string;
+  code: string;
+  type: "MERGE_TABLE" | "SPLIT_TABLE";
+  status: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
+  sessionId: string;
+  targetSessionId?: string;
+  targetTableId?: string;
+  guestCount?: number;
+  itemId?: undefined;
+  amount?: number;
+  reason: string;
+  requestedBy: string;
+  requestedAt: string;
+  decidedBy?: string;
+  decidedAt?: string;
+  decisionNote?: string;
+}
 export interface ServiceData {
   serviceVersion: 1;
   employees: Staff[];
@@ -66,7 +85,7 @@ export interface ServiceData {
   drafts: DraftItem[];
   bills: Bill[];
   waiterNotifications: WaiterNotification[];
-  requests: CancelItemRequest[];
+  requests: (CancelItemRequest | TableChangeRequest)[];
   outbox: {
     id: string;
     kind: "APPROVAL" | "CANCELLED" | "PRIORITY" | "PAYMENT_REQUEST" | "PAYMENT_REQUEST_WITHDRAWN";
@@ -81,7 +100,12 @@ export type WaiterCommand =
   | { type: "accept"; sessionId: string }
   | { type: "add-draft"; sessionId: string; menuItemId: string }
   | { type: "edit-draft"; sessionId: string; draftId: string; quantity: number; note: string }
-  | { type: "remove-draft"; sessionId: string; draftId: string }
+  | {
+      type: "remove-draft";
+      sessionId: string;
+      draftId: string;
+      reason?: "CUSTOMER_DROPPED" | "SOLD_OUT";
+    }
   | { type: "submit" | "request-payment" | "withdraw-payment-request"; sessionId: string }
   | { type: "serve"; sessionId: string; itemId: string }
   | { type: "request-cancel"; sessionId: string; itemId: string; reason: string }

@@ -30,4 +30,5 @@ export interface DraftItem {
   menuItemId: string;
   quantity: number;
   note: string;
+  preorder?: boolean;
 }

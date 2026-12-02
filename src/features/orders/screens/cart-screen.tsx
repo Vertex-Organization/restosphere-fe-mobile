@@ -125,16 +125,47 @@ export default function CartScreen() {
                 disabled={!editable || draft.quantity >= 99 || menu.status !== "AVAILABLE"}
                 onPress={() => edit(draft.quantity + 1)}
               />
-              <Button
-                title="Xóa món"
-                accessibilityLabel={`Xóa ${menu.name} khỏi giỏ`}
-                variant="danger"
-                disabled={!editable}
-                onPress={() =>
-                  act({ type: "remove-draft", sessionId: session.id, draftId: draft.id })
-                }
-              />
+              {!draft.preorder && (
+                <Button
+                  title="Xóa món"
+                  accessibilityLabel={`Xóa ${menu.name} khỏi giỏ`}
+                  variant="danger"
+                  disabled={!editable}
+                  onPress={() =>
+                    act({ type: "remove-draft", sessionId: session.id, draftId: draft.id })
+                  }
+                />
+              )}
             </View>
+            {draft.preorder && (
+              <View style={{ gap: 8 }}>
+                <Text style={ui.caption}>Món đặt trước · bỏ món cần chọn lý do</Text>
+                <View style={ui.row}>
+                  {(
+                    [
+                      ["CUSTOMER_DROPPED", "Khách bỏ"],
+                      ["SOLD_OUT", "Hết món"],
+                    ] as const
+                  ).map(([reason, label]) => (
+                    <Button
+                      key={reason}
+                      title={`Bỏ · ${label}`}
+                      accessibilityLabel={`Bỏ ${menu.name}, lý do ${label}`}
+                      variant="danger"
+                      disabled={!editable}
+                      onPress={() =>
+                        act({
+                          type: "remove-draft",
+                          sessionId: session.id,
+                          draftId: draft.id,
+                          reason,
+                        })
+                      }
+                    />
+                  ))}
+                </View>
+              </View>
+            )}
             <DraftNote
               key={`${draft.id}:${draft.note}`}
               name={menu.name}

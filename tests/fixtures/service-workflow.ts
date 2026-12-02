@@ -126,7 +126,7 @@ export function applyMockServiceEvent(
         state.bills.find((b) => b.sessionId === session.id)?.status !== "UNPAID")
     )
       throw new Error("Món đã thay đổi, không thể hủy.");
-    if (event.approve && request.amount > 500000)
+    if (event.approve && (request.amount ?? 0) > 500000)
       throw new Error("Giá trị yêu cầu vượt hạn mức phê duyệt được cấp (VNĐ).");
     request.status = event.approve ? "APPROVED" : "REJECTED";
     request.decidedBy = "NV001";

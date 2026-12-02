@@ -1,7 +1,17 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { AppIcon, Button, EmptyState, Field, Message, ui, type IconName } from "@/components/ui";
+import {
+  AppIcon,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  Message,
+  ui,
+  type IconName,
+} from "@/components/ui";
+import { tableCode } from "@/features/tables/labels";
 import { Screen } from "@/components/layout/screen";
 import { useApp } from "@/store/app-store";
 import { colors, radius } from "@/theme";
@@ -287,13 +297,14 @@ export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => vo
   const { act, error } = useWaiterAction();
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState("");
+  const [serving, setServing] = useState(false);
   const order = state.orders.find((o) => o.id === item.orderId);
   const session = state.tableSessions.find((s) => s.id === order?.sessionId);
   const request = state.requests.find((r) => r.itemId === item.id);
   const canCancel =
     session &&
     canOrder(state, session) &&
-    ["PREPARING", "READY"].includes(item.status) &&
+    ["SUBMITTED", "PREPARING", "READY"].includes(item.status) &&
     request?.status !== "PENDING";
   const icon: IconName =
     item.status === "READY"
@@ -363,7 +374,7 @@ export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => vo
               onChangeText={setReason}
             />
             <Button
-              title="Gửi yêu cầu hủy"
+              title={item.status === "SUBMITTED" ? "Hủy món ngay" : "Gửi yêu cầu hủy"}
               onPress={() =>
                 act(
                   { type: "request-cancel", sessionId: session.id, itemId: item.id, reason },
@@ -377,7 +388,11 @@ export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => vo
             <Button title="Quay lại" variant="secondary" onPress={() => setCancelling(false)} />
           </View>
         ) : (
-          <Button title="Yêu cầu hủy" variant="secondary" onPress={() => setCancelling(true)} />
+          <Button
+            title={item.status === "SUBMITTED" ? "Hủy món" : "Yêu cầu hủy"}
+            variant="secondary"
+            onPress={() => setCancelling(true)}
+          />
         ))}
       {!!item.cancellationReason && <Message>{item.cancellationReason}</Message>}
       <Text style={ui.caption}>
@@ -386,7 +401,22 @@ export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => vo
         {item.servedAt ? ` · Phục vụ ${timeLabel(item.servedAt)}` : ""}
       </Text>
       {item.status === "READY" && onServe && (
-        <Button title="Xác nhận đã phục vụ" icon="checkmark-outline" onPress={onServe} />
+        <Button
+          title="Xác nhận đã phục vụ"
+          icon="checkmark-outline"
+          onPress={() => setServing(true)}
+        />
+      )}
+      {serving && onServe && (
+        <ConfirmDialog
+          title="Xác nhận đã phục vụ"
+          message={`Bạn đã mang ${item.quantity} × ${item.name} cho bàn ${session ? tableCode(state.tables, session.tableId) : ""} đến khách?`}
+          onCancel={() => setServing(false)}
+          onConfirm={() => {
+            setServing(false);
+            onServe();
+          }}
+        />
       )}
     </View>
   );
