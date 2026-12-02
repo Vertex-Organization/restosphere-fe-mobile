@@ -192,7 +192,7 @@ export function executeWaiterCommand(
         throw new Error("Chỉ yêu cầu hủy món đang chế biến hoặc sẵn sàng.");
       if (reason.length < 5 || reason.length > 200)
         throw new Error("Lý do cần từ 5 đến 200 ký tự.");
-      if (state.requests.some((r) => r.itemId === item.id && r.status === "PENDING"))
+      if (state.requests.some((r) => r.type === "CANCEL_ITEM" && r.itemId === item.id && r.status === "PENDING"))
         throw new Error("Món đã có yêu cầu hủy đang chờ duyệt.");
       const requestId = id("req");
       state.requests.unshift({

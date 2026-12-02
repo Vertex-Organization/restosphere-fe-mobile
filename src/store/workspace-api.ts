@@ -72,12 +72,26 @@ export function mapSnapshot(data: Snapshot, staffId: string): Snapshot {
 }
 export const loadWorkspace = () => authenticatedRequest<Snapshot>("workspaces/staff");
 export type SessionChange =
-  | { type: "merge"; sessionId: string; sourceSessionId: string }
-  | { type: "split"; sessionId: string; targetTableId: string; itemIds: string[]; guestCount: number }
+  | { type: "merge-requests"; sessionId: string; otherSessionId: string; reason?: string }
+  | {
+      type: "split-requests";
+      sessionId: string;
+      targetTableId: string;
+      guestCount: number;
+      items: { itemId: string; quantity: number }[];
+      reason?: string;
+    }
+  | { type: "withdraw-change"; sessionId: string; requestId: string }
+  | { type: "move"; sessionId: string; targetTableId: string }
   | { type: "refresh-payment"; paymentId: string };
 export async function changeSession(command: SessionChange) {
   if (command.type === "refresh-payment") {
     await authenticatedRequest(`payments/${command.paymentId}/refresh`, {});
+  } else if (command.type === "withdraw-change") {
+    await authenticatedRequest(
+      `table-sessions/${command.sessionId}/change-requests/${command.requestId}/withdraw`,
+      {},
+    );
   } else {
     const { type, sessionId, ...body } = command;
     await authenticatedRequest(`table-sessions/${sessionId}/${type}`, body);

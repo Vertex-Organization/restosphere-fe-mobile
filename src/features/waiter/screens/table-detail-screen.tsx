@@ -21,7 +21,7 @@ export default function WaiterTableDetailScreen() {
   const session = useServiceSession();
   const { act, error } = useWaiterAction();
   if (!session) return <MissingSession />;
-  const r = state.reservations.find((r) => r.id === session.reservationId)!;
+  const r = state.reservations.find((r) => r.id === session.reservationId);
   const bill = sessionBill(state, session.id);
   const mine = session.waiterId === state.session?.id;
   const items = sessionItems(state, session.id);

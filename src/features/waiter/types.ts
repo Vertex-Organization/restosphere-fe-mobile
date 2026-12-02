@@ -55,24 +55,21 @@ export interface CancelItemRequest {
   decidedAt?: string;
   decisionNote?: string;
 }
-/** Q&A 42: waiter merge/split request waiting for a cashier or manager. */
-export interface TableChangeRequest {
+export interface SessionChangeRequest {
   id: string;
   code: string;
   type: "MERGE_TABLE" | "SPLIT_TABLE";
   status: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
-  sessionId: string;
-  targetSessionId?: string;
-  targetTableId?: string;
-  guestCount?: number;
-  itemId?: undefined;
-  amount?: number;
-  reason: string;
+  targetType: string;
+  targetId: string;
+  sessionId?: string | null;
+  reason?: string;
   requestedBy: string;
   requestedAt: string;
   decidedBy?: string;
   decidedAt?: string;
   decisionNote?: string;
+  payload: string;
 }
 export interface ServiceData {
   serviceVersion: 1;
@@ -85,7 +82,7 @@ export interface ServiceData {
   drafts: DraftItem[];
   bills: Bill[];
   waiterNotifications: WaiterNotification[];
-  requests: (CancelItemRequest | TableChangeRequest)[];
+  requests: (CancelItemRequest | SessionChangeRequest)[];
   outbox: {
     id: string;
     kind: "APPROVAL" | "CANCELLED" | "PRIORITY" | "PAYMENT_REQUEST" | "PAYMENT_REQUEST_WITHDRAWN";

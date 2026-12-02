@@ -352,6 +352,110 @@ test("payment requires served items and no remaining draft", () => {
   s = run(s, { type: "add-draft", sessionId, menuItemId: "water" });
   assert.throws(() => run(s, { type: "request-payment", sessionId }), /chưa gửi/);
 });
+test("sharedBillSessions lists other open sessions on the same bill with table codes", () => {
+  const s = accepted();
+  const mine = s.tableSessions.find((t) => t.id === pendingId(s));
+  assert.deepEqual(selectors.sharedBillSessions(s, mine), []);
+  mine.billId = "shared-bill";
+  const otherTable = s.tables.find((t) => t.id !== mine.tableId);
+  s.tableSessions.push({ ...mine, id: "shared-2", tableId: otherTable.id });
+  s.tableSessions.push({ ...mine, id: "closed-3", tableId: otherTable.id, closedAt: now.toISOString() });
+  s.tableSessions.push({ ...mine, id: "other-4", billId: "another-bill" });
+  const result = selectors.sharedBillSessions(s, mine);
+  assert.deepEqual(result.map((m) => [m.session.id, m.code]), [["shared-2", otherTable.code]]);
+  assert.deepEqual(
+    selectors.sharedBillSessions(s, s.tableSessions.find((t) => t.id === "shared-2")).map((m) => m.session.id),
+    [mine.id],
+  );
+});
+test("search text of a split session without a reservation does not throw", () => {
+  const s = accepted();
+  const mine = s.tableSessions.find((t) => t.id === pendingId(s));
+  const split = { ...mine, id: "split-1" };
+  delete split.reservationId;
+  s.tableSessions.push(split);
+  const text = selectors.sessionSearchText(s, split);
+  assert.ok(text.includes(mine.tableId));
+  assert.doesNotMatch(text, /undefined/);
+});
+function changeRequest(over) {
+  return {
+    id: "chg-1",
+    code: "YC-1",
+    type: "MERGE_TABLE",
+    status: "PENDING",
+    targetType: "TABLE_SESSION",
+    targetId: "",
+    reason: "",
+    requestedBy: DEMO_WAITER.id,
+    requestedAt: now.toISOString(),
+    payload: "{}",
+    ...over,
+  };
+}
+test("pending merge and split requests are found from either table and block payment", () => {
+  const s = served();
+  const mine = s.tableSessions.find((t) => t.id === pendingId(s));
+  const otherTable = s.tables.find((t) => t.id !== mine.tableId);
+  const other = { ...mine, id: "other-1", tableId: otherTable.id, billId: undefined };
+  s.tableSessions.push(other);
+  assert.equal(selectors.pendingChange(s, mine), undefined);
+  assert.equal(selectors.paymentBlockReason(s, mine), "");
+  s.requests.push(
+    changeRequest({ targetId: mine.id, payload: JSON.stringify({ otherSessionId: other.id }) }),
+  );
+  const fromMine = selectors.pendingChange(s, mine);
+  assert.equal(fromMine.text, `Đang chờ duyệt yêu cầu ghép với ${otherTable.code}`);
+  assert.equal(fromMine.canWithdraw, true);
+  const fromOther = selectors.pendingChange(s, other);
+  assert.equal(fromOther.text, `Đang chờ duyệt yêu cầu ghép với ${mine.tableId}`);
+  assert.match(selectors.paymentBlockReason(s, mine), /Đang chờ duyệt yêu cầu ghép/);
+  s.requests.length = 0;
+  s.requests.push(
+    changeRequest({
+      type: "SPLIT_TABLE",
+      targetId: mine.id,
+      payload: JSON.stringify({ targetTableId: otherTable.id, guestCount: 1, items: [] }),
+    }),
+  );
+  assert.equal(selectors.pendingChange(s, mine).text, `Đang chờ duyệt yêu cầu tách sang ${otherTable.code}`);
+  s.requests[0].status = "WITHDRAWN";
+  assert.equal(selectors.pendingChange(s, mine), undefined);
+  s.requests[0].payload = "không phải JSON";
+  s.requests[0].status = "PENDING";
+  assert.ok(selectors.pendingChange(s, mine));
+});
+test("the latest rejected request of a session is reported with its reason", () => {
+  const s = served();
+  const mine = s.tableSessions.find((t) => t.id === pendingId(s));
+  assert.equal(selectors.lastRejectedChange(s, mine), undefined);
+  s.requests.push(
+    changeRequest({ id: "a", status: "REJECTED", targetId: mine.id, decidedAt: "2026-11-11T10:00:00Z", decisionNote: "Cũ" }),
+    changeRequest({ id: "b", type: "SPLIT_TABLE", status: "REJECTED", targetId: mine.id, decidedAt: "2026-11-11T11:00:00Z", decisionNote: "Hết bàn" }),
+    changeRequest({ id: "c", status: "REJECTED", targetId: "someone-else", decidedAt: "2026-11-11T12:00:00Z", decisionNote: "Khác" }),
+  );
+  assert.deepEqual(selectors.lastRejectedChange(s, mine), { kind: "tách", reason: "Hết bàn" });
+});
+test("payment is blocked while another table of the shared bill has unserved items", () => {
+  const s = served();
+  const sessionId = pendingId(s);
+  const mine = s.tableSessions.find((t) => t.id === sessionId);
+  mine.billId = selectors.sessionBill(s, sessionId).id;
+  const otherTable = s.tables.find((t) => t.id !== mine.tableId);
+  s.tableSessions.push({ ...mine, id: "shared-2", tableId: otherTable.id });
+  s.orders.push({ ...s.orders.find((o) => o.sessionId === sessionId), id: "shared-order", sessionId: "shared-2" });
+  s.orderItems.push({
+    ...selectors.sessionItems(s, sessionId)[0],
+    id: "shared-item",
+    orderId: "shared-order",
+    status: "PREPARING",
+  });
+  const reason = selectors.paymentBlockReason(s, mine);
+  assert.match(reason, new RegExp(`Bàn ${otherTable.code} còn món chưa phục vụ`));
+  assert.throws(() => run(s, { type: "request-payment", sessionId }), /mọi bàn trong hóa đơn/);
+  s.orderItems.find((i) => i.id === "shared-item").status = "SERVED";
+  assert.equal(selectors.paymentBlockReason(s, mine), "");
+});
 test("requesting payment freezes ordering and does not confirm PAID", () => {
   const s = requested();
   const sessionId = pendingId(s);
@@ -586,25 +690,6 @@ test("merge and split are offered only for the waiter's own plain sessions", () 
 
   const reception = { ...s, session: { ...DEMO_STAFF } };
   assert.equal(selectors.canChangeSession(reception, session), false, "Q&A 47: reception cannot");
-});
-
-test("Q&A 43: a pending merge/split blocks the payment request and new table changes", () => {
-  const s = accepted();
-  const session = s.tableSessions.find((t) => t.id === pendingId(s));
-  assert.equal(selectors.pendingTableChange(s, session), undefined);
-  s.requests.push({
-    id: "tc-1",
-    code: "R-1",
-    type: "MERGE_TABLE",
-    status: "PENDING",
-    sessionId: "other-session",
-    targetSessionId: session.id,
-    reason: "Ghép bàn",
-    requestedBy: s.session.id,
-    requestedAt: now.toISOString(),
-  });
-  assert.equal(selectors.pendingTableChange(s, session)?.id, "tc-1");
-  assert.match(selectors.paymentBlockReason(s, session), /chờ duyệt ghép\/tách/);
 });
 
 test("merge and split are blocked once payment is asked or a payOS link exists, not by a deposit", () => {

@@ -27,6 +27,8 @@ import {
   serviceLabel,
   sessionBill,
   sessionItems,
+  pendingChange,
+  sharedBillSessions,
 } from "../selectors";
 import type { TableSession, WaiterCommand } from "../types";
 
@@ -153,10 +155,28 @@ export function StatusTag({
     </View>
   );
 }
+export function MergeBadge({ codes }: { codes: string[] }) {
+  return (
+    <View
+      style={{
+        alignSelf: "flex-start",
+        borderRadius: 4,
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        backgroundColor: colors.primary,
+      }}
+    >
+      <Text style={[ui.caption, { color: colors.white, fontWeight: "600" }]}>
+        Ghép {codes.join(", ")}
+      </Text>
+    </View>
+  );
+}
 export function SessionHeading({ session }: { session: TableSession }) {
   const { state } = useApp();
+  const mergedCodes = sharedBillSessions(state, session).map((m) => m.code);
   const table = state.tables.find((t) => t.id === session.tableId)!;
-  const reservation = state.reservations.find((r) => r.id === session.reservationId)!;
+  const reservation = state.reservations.find((r) => r.id === session.reservationId);
   const bill = sessionBill(state, session.id);
   const cleaning = needsCleaning(state, session);
   const tone = cleaning
@@ -189,20 +209,25 @@ export function SessionHeading({ session }: { session: TableSession }) {
         {session.guests ?? reservation?.actualGuests ?? reservation?.guests ?? "—"} khách · Vào{" "}
         {timeLabel(reservation?.arrivedAt ?? session.handedOverAt)}
       </Text>
-      <StatusTag label={serviceLabel(state, session)} tone={tone} icon={icon} />
+      <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+        <StatusTag label={serviceLabel(state, session)} tone={tone} icon={icon} />
+        {!!mergedCodes.length && <MergeBadge codes={mergedCodes} />}
+      </View>
     </View>
   );
 }
 export function SessionCard({ session }: { session: TableSession }) {
   const { state } = useApp();
   const table = state.tables.find((t) => t.id === session.tableId)!;
-  const r = state.reservations.find((r) => r.id === session.reservationId)!;
+  const r = state.reservations.find((r) => r.id === session.reservationId);
   const items = sessionItems(state, session.id);
   const remaining = items
     .filter((i) => !["SERVED", "REJECTED", "CANCELLED", "VOIDED"].includes(i.status))
     .reduce((n, i) => n + i.quantity, 0);
   const ready = items.filter((i) => i.status === "READY").reduce((n, i) => n + i.quantity, 0);
   const bill = sessionBill(state, session.id);
+  const mergedCodes = sharedBillSessions(state, session).map((m) => m.code);
+  const waitingApproval = !!pendingChange(state, session);
   const cleaning = needsCleaning(state, session);
   const tone = cleaning
     ? colors.warning
@@ -254,7 +279,13 @@ export function SessionCard({ session }: { session: TableSession }) {
         gap: 12,
         paddingVertical: 12,
         paddingHorizontal: 12,
-        backgroundColor: pressed ? colors.surface : colors.white,
+        backgroundColor: mergedCodes.length
+          ? pressed
+            ? colors.primaryBorder
+            : colors.primarySoft
+          : pressed
+            ? colors.surface
+            : colors.white,
         borderRadius: radius.control,
         borderCurve: "continuous",
         borderLeftWidth: 3,
@@ -268,9 +299,18 @@ export function SessionCard({ session }: { session: TableSession }) {
         </Text>
       </View>
       <View style={{ flex: 1, gap: 4 }}>
-        <Text style={[ui.label, { color: tone, fontWeight: "600" }]}>
-          {serviceLabel(state, session)}
-        </Text>
+        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+          <Text style={[ui.label, { color: tone, fontWeight: "600" }]}>
+            {serviceLabel(state, session)}
+          </Text>
+          {!!mergedCodes.length && <MergeBadge codes={mergedCodes} />}
+          {waitingApproval && <StatusTag label="Chờ duyệt" tone="warning" />}
+        </View>
+        {!!mergedCodes.length && (
+          <Text style={[ui.caption, { color: colors.primaryDark }]}>
+            Chung hóa đơn với {mergedCodes.join(", ")}
+          </Text>
+        )}
         <Text style={ui.muted}>
           {state.areas.find((a) => a.id === table.areaId)?.name} · {session.guests ?? r?.actualGuests ?? r?.guests ?? "—"}{" "}
           khách
@@ -300,7 +340,7 @@ export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => vo
   const [serving, setServing] = useState(false);
   const order = state.orders.find((o) => o.id === item.orderId);
   const session = state.tableSessions.find((s) => s.id === order?.sessionId);
-  const request = state.requests.find((r) => r.itemId === item.id);
+  const request = state.requests.find((r) => r.type === "CANCEL_ITEM" && r.itemId === item.id);
   const canCancel =
     session &&
     canOrder(state, session) &&
@@ -350,7 +390,7 @@ export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => vo
         </View>
       </View>
       {!!item.note && <Text style={ui.label}>Ghi chú: {item.note}</Text>}
-      {!!item.rejectionReason && <Message>{item.rejectionReason}</Message>}
+      {!!item.rejectionReason && <Message>Bếp từ chối vì {item.rejectionReason}</Message>}
       {request && (
         <Text style={ui.caption}>
           Yêu cầu hủy ·{" "}
@@ -394,7 +434,9 @@ export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => vo
             onPress={() => setCancelling(true)}
           />
         ))}
-      {!!item.cancellationReason && <Message>{item.cancellationReason}</Message>}
+      {!!item.cancellationReason && !item.rejectionReason && (
+        <Message>{item.cancellationReason}</Message>
+      )}
       <Text style={ui.caption}>
         Gửi {timeLabel(item.submittedAt)}
         {item.readyAt ? ` · Xong ${timeLabel(item.readyAt)}` : ""}
