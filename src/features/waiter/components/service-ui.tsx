@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import {
   AppIcon,
   Button,
@@ -12,9 +13,10 @@ import {
   type IconName,
 } from "@/components/ui";
 import { tableCode } from "@/features/tables/labels";
+import type { ReceptionState } from "@/features/reservations/types";
 import { Screen } from "@/components/layout/screen";
 import { useApp } from "@/store/app-store";
-import { colors, radius } from "@/theme";
+import { colors, fonts, radius, spacing } from "@/theme";
 import { timeLabel } from "@/utils/dates";
 import { ITEM_LABELS } from "@/features/orders/labels";
 import type { Order, OrderItem } from "@/features/orders/types";
@@ -23,11 +25,11 @@ import {
   canOrder,
   canViewSession,
   money,
-  needsCleaning,
+  pendingChange,
   serviceLabel,
   sessionBill,
+  sessionDrafts,
   sessionItems,
-  pendingChange,
   sharedBillSessions,
 } from "../selectors";
 import type { TableSession, WaiterCommand } from "../types";
@@ -100,60 +102,10 @@ export function MissingSession() {
 export const openTable = (session: TableSession) =>
   router.push({ pathname: "/waiter/tables/[id]", params: { id: session.id } });
 export function openServiceScreen(
-  screen: "menu" | "cart" | "progress" | "payment" | "finish",
+  screen: "menu" | "cart" | "progress",
   session: TableSession,
 ) {
   router.push({ pathname: `/waiter/${screen}`, params: { sessionId: session.id } });
-}
-export function StatusTag({
-  label,
-  tone = "neutral",
-  icon,
-}: {
-  label: string;
-  tone?: "neutral" | "success" | "warning" | "info" | "danger";
-  icon?: IconName;
-}) {
-  const [bg, ink] =
-    tone === "success"
-      ? [colors.successSoft, colors.success]
-      : tone === "warning"
-        ? [colors.warningSoft, colors.warning]
-        : tone === "info"
-          ? [colors.infoSoft, colors.info]
-          : tone === "danger"
-            ? [colors.dangerSoft, colors.danger]
-            : [colors.surface, colors.muted];
-  return (
-    <View
-      style={{
-        alignSelf: "flex-start",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 5,
-        borderRadius: radius.badge,
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-        backgroundColor: bg,
-      }}
-    >
-      <AppIcon
-        name={
-          icon ??
-          (tone === "success"
-            ? "checkmark-circle-outline"
-            : tone === "warning"
-              ? "time-outline"
-              : tone === "info"
-                ? "information-circle-outline"
-                : "ellipse-outline")
-        }
-        size={15}
-        color={ink}
-      />
-      <Text style={[ui.caption, { color: ink, fontWeight: "600", flexShrink: 1 }]}>{label}</Text>
-    </View>
-  );
 }
 export function MergeBadge({ codes }: { codes: string[] }) {
   return (
@@ -166,178 +118,158 @@ export function MergeBadge({ codes }: { codes: string[] }) {
         backgroundColor: colors.primary,
       }}
     >
-      <Text style={[ui.caption, { color: colors.white, fontWeight: "600" }]}>
+      <Text style={[ui.caption, { color: colors.white, fontFamily: fonts.medium }]}>
         Ghép {codes.join(", ")}
       </Text>
     </View>
   );
 }
-export function SessionHeading({ session }: { session: TableSession }) {
+export function SessionHeading({
+  session,
+  detail = false,
+}: {
+  session: TableSession;
+  detail?: boolean;
+}) {
   const { state } = useApp();
   const mergedCodes = sharedBillSessions(state, session).map((m) => m.code);
-  const table = state.tables.find((t) => t.id === session.tableId)!;
+  const table = state.tables.find((t) => t.id === session.tableId);
   const reservation = state.reservations.find((r) => r.id === session.reservationId);
-  const bill = sessionBill(state, session.id);
-  const cleaning = needsCleaning(state, session);
-  const tone = cleaning
-    ? "warning"
-    : session.closedAt
-      ? "neutral"
-      : !session.acceptedAt || bill?.status === "PAYMENT_REQUESTED"
-        ? "warning"
-        : bill?.status === "PAID"
-          ? "success"
-          : "info";
-  const icon: IconName = cleaning
-    ? "sparkles-outline"
-    : session.closedAt
-      ? "checkmark-done-outline"
-      : !session.acceptedAt
-        ? "hand-left-outline"
-        : bill?.status === "PAYMENT_REQUESTED"
-          ? "receipt-outline"
-          : bill?.status === "PAID"
-            ? "checkmark-circle-outline"
-            : "people-outline";
+  const { status, ink, icon, pending } = sessionAppearance(state, session);
   return (
-    <View style={{ gap: 8 }}>
-      <Text accessibilityRole="header" style={ui.title}>
-        Bàn {table.code}
-      </Text>
-      <Text style={ui.muted}>
-        {state.areas.find((a) => a.id === table.areaId)?.name} ·{" "}
-        {session.guests ?? reservation?.actualGuests ?? reservation?.guests ?? "—"} khách · Vào{" "}
-        {timeLabel(reservation?.arrivedAt ?? session.handedOverAt)}
-      </Text>
-      <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-        <StatusTag label={serviceLabel(state, session)} tone={tone} icon={icon} />
+    <View style={{ gap: 3 }}>
+      <View style={ui.row}>
+        <Text accessibilityRole="header" style={detail ? ui.title : ui.heading}>
+          Bàn {table?.code ?? session.tableId}
+        </Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1 }}>
+          <AppIcon name={icon} size={16} color={ink} />
+          <Text style={[ui.label, { color: ink, flexShrink: 1 }]}>
+            {detail && pending ? `${status} · ${pending}` : status}
+          </Text>
+        </View>
         {!!mergedCodes.length && <MergeBadge codes={mergedCodes} />}
       </View>
+      <Text style={ui.muted}>
+        {[
+          state.areas.find((a) => a.id === table?.areaId)?.name,
+          `${session.guests ?? reservation?.actualGuests ?? reservation?.guests ?? "—"} khách`,
+          `Vào ${timeLabel(reservation?.arrivedAt ?? session.handedOverAt)}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </Text>
     </View>
   );
 }
-export function SessionCard({ session }: { session: TableSession }) {
+const tableStatuses = {
+  "Chờ tiếp nhận": { ink: colors.warning, surface: colors.warningSoft, icon: "hand-left-outline" },
+  "Đang phục vụ": { ink: colors.primary, surface: colors.primarySoft, icon: "people-outline" },
+  "Chờ thanh toán": { ink: colors.info, surface: colors.infoSoft, icon: "receipt-outline" },
+  "Đã thanh toán": { ink: colors.success, surface: colors.successSoft, icon: "checkmark-circle-outline" },
+  "Cần dọn bàn": { ink: colors.warning, surface: colors.warningSoft, icon: "sparkles-outline" },
+  "Đã hoàn tất": { ink: colors.muted, surface: colors.surface, icon: "checkmark-done-outline" },
+} satisfies Record<string, { ink: string; surface: string; icon: IconName }>;
+
+export function sessionAppearance(state: ReceptionState, session: TableSession) {
+  const status = serviceLabel(state, session);
+  const serving = status === "Đang phục vụ";
+  const ready = serving && sessionItems(state, session.id).some((item) => item.status === "READY");
+  const change = serving ? pendingChange(state, session) : undefined;
+  const pending = change
+    ? (change.request.type === "MERGE_TABLE" ? "Chờ duyệt ghép" : "Chờ duyệt tách")
+    : undefined;
+  const appearance = pending
+    ? { ink: "#82435B", surface: "#F5E9EE", icon: "git-merge-outline" as const }
+    : ready
+      ? { ink: colors.success, surface: colors.successSoft, icon: "restaurant-outline" as const }
+      : tableStatuses[status];
+  return { ...appearance, status, serving, ready, pending };
+}
+
+export function SessionCard({
+  session,
+  onPress = () => openTable(session),
+}: {
+  session: TableSession;
+  onPress?(): void;
+}) {
   const { state } = useApp();
-  const table = state.tables.find((t) => t.id === session.tableId)!;
-  const r = state.reservations.find((r) => r.id === session.reservationId);
-  const items = sessionItems(state, session.id);
-  const remaining = items
-    .filter((i) => !["SERVED", "REJECTED", "CANCELLED", "VOIDED"].includes(i.status))
-    .reduce((n, i) => n + i.quantity, 0);
-  const ready = items.filter((i) => i.status === "READY").reduce((n, i) => n + i.quantity, 0);
-  const bill = sessionBill(state, session.id);
-  const mergedCodes = sharedBillSessions(state, session).map((m) => m.code);
-  const waitingApproval = !!pendingChange(state, session);
-  const cleaning = needsCleaning(state, session);
-  const tone = cleaning
-    ? colors.warning
-    : session.closedAt
-      ? colors.muted
-      : !session.acceptedAt || bill?.status === "PAYMENT_REQUESTED"
-        ? colors.warning
-        : ready || bill?.status === "PAID"
-          ? colors.success
-          : colors.primary;
-  const icon: IconName = cleaning
-    ? "sparkles-outline"
-    : session.closedAt
-      ? "checkmark-done-outline"
-      : !session.acceptedAt
-        ? "hand-left-outline"
-        : bill?.status === "PAYMENT_REQUESTED"
-          ? "receipt-outline"
-          : bill?.status === "PAID"
-            ? "checkmark-circle-outline"
-            : ready
-              ? "restaurant-outline"
-              : "people-outline";
-  const action = cleaning
-    ? "Bàn chờ dọn · bấm Đã dọn"
-    : session.closedAt
-      ? "Lượt phục vụ đã hoàn tất"
-      : !session.acceptedAt
-        ? `Bàn giao ${timeLabel(session.handedOverAt)} · Nhận bàn`
-        : ready
-          ? `${ready} phần sẵn sàng${remaining > ready ? ` · ${remaining - ready} phần chờ bếp` : ""}`
-          : bill?.status === "PAYMENT_REQUESTED"
-            ? "Theo dõi phản hồi từ thu ngân"
-            : bill?.status === "PAID"
-              ? "Khách vẫn đang tại bàn"
-              : remaining
-                ? `${remaining} phần đang chờ bếp`
-                : items.length
-                  ? "Đã phục vụ đủ món"
-                  : "Chưa gọi món · Mở thực đơn";
+  const code = state.tables.find((t) => t.id === session.tableId)?.code ?? session.tableId;
+  const { status, serving, ready, pending, ink, icon } = sessionAppearance(state, session);
+  const details: string[] = [];
+  if (ready) details.push("Có món sẵn sàng");
+  if (pending) details.push(pending);
+  if (status === "Chờ thanh toán") {
+    const requestedAt = sessionBill(state, session.id)?.requestedAt;
+    if (requestedAt) details.push("Gửi lúc " + timeLabel(requestedAt));
+  } else if (status === "Cần dọn bàn") {
+    details.push("Xác nhận sau khi dọn");
+  } else if (serving && !details.length && sessionDrafts(state, session.id).length) {
+    details.push("Có món trong giỏ");
+  }
+
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Mở bàn ${table.code}, ${serviceLabel(state, session)}`}
-      onPress={() => openTable(session)}
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-        paddingVertical: 12,
-        paddingHorizontal: 12,
-        backgroundColor: mergedCodes.length
-          ? pressed
-            ? colors.primaryBorder
-            : colors.primarySoft
-          : pressed
-            ? colors.surface
-            : colors.white,
-        borderRadius: radius.control,
-        borderCurve: "continuous",
-        borderLeftWidth: 3,
-        borderLeftColor: tone,
-      })}
+      accessibilityLabel={["Mở bàn " + code, status, ...details].join(", ")}
+      onPress={onPress}
+      style={({ pressed }) => [
+        tableCardStyles.card,
+        { borderLeftColor: ink, backgroundColor: pressed ? colors.surface : colors.white },
+      ]}
     >
-      <View style={{ width: 54, alignItems: "center", gap: 3 }}>
-        <AppIcon name={icon} size={20} color={tone} />
-        <Text selectable style={[ui.heading, { fontVariant: ["tabular-nums"] }]}>
-          {table.code}
-        </Text>
+      <View style={tableCardStyles.identity}>
+        <Text style={tableCardStyles.code}>{code}</Text>
+        <AppIcon name={icon} size={18} color={ink} />
       </View>
-      <View style={{ flex: 1, gap: 4 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-          <Text style={[ui.label, { color: tone, fontWeight: "600" }]}>
-            {serviceLabel(state, session)}
-          </Text>
-          {!!mergedCodes.length && <MergeBadge codes={mergedCodes} />}
-          {waitingApproval && <StatusTag label="Chờ duyệt" tone="warning" />}
+      <Text style={[tableCardStyles.status, { color: ink }]}>{status}</Text>
+      {!!details.length && (
+        <View style={tableCardStyles.details}>
+          {details.map((detail) => (
+            <Text key={detail} style={[ui.caption, { color: ink }]}>
+              {detail}
+            </Text>
+          ))}
         </View>
-        {!!mergedCodes.length && (
-          <Text style={[ui.caption, { color: colors.primaryDark }]}>
-            Chung hóa đơn với {mergedCodes.join(", ")}
-          </Text>
-        )}
-        <Text style={ui.muted}>
-          {state.areas.find((a) => a.id === table.areaId)?.name} · {session.guests ?? r?.actualGuests ?? r?.guests ?? "—"}{" "}
-          khách
-        </Text>
-        <Text style={ui.caption}>
-          {r?.customer.name ?? "Khách tách bàn"} ·{" "}
-          {session.acceptedAt ? timeLabel(session.acceptedAt) : timeLabel(session.handedOverAt)}
-        </Text>
-        <Text
-          style={[
-            ui.caption,
-            { color: ready ? colors.success : colors.ink, fontWeight: ready ? "600" : "400" },
-          ]}
-        >
-          {action}
-        </Text>
-      </View>
-      <AppIcon name="chevron-forward" size={17} color={colors.muted} />
+      )}
     </Pressable>
   );
 }
+
+const tableCardStyles = StyleSheet.create({
+  card: {
+    flex: 1,
+    minHeight: 96,
+    padding: spacing.compact,
+    gap: spacing.xs,
+    borderRadius: radius.control,
+    borderCurve: "continuous",
+    borderLeftWidth: 3,
+  },
+  identity: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  code: { ...ui.heading, fontFamily: fonts.bold, flexShrink: 1, fontVariant: ["tabular-nums"] },
+  status: { ...ui.label, fontFamily: fonts.bold },
+  details: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    paddingTop: spacing.xs,
+    gap: spacing.xs,
+  },
+});
+
 export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => void }) {
   const { state } = useApp();
   const { act, error } = useWaiterAction();
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState("");
   const [serving, setServing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const order = state.orders.find((o) => o.id === item.orderId);
   const session = state.tableSessions.find((s) => s.id === order?.sessionId);
   const request = state.requests.find((r) => r.type === "CANCEL_ITEM" && r.itemId === item.id);
@@ -346,109 +278,120 @@ export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => vo
     canOrder(state, session) &&
     ["SUBMITTED", "PREPARING", "READY"].includes(item.status) &&
     request?.status !== "PENDING";
-  const icon: IconName =
-    item.status === "READY"
-      ? "restaurant-outline"
+  const statusColor =
+    item.status === "READY" || item.status === "SERVED"
+      ? colors.success
       : item.status === "PREPARING"
-        ? "flame-outline"
-        : item.status === "SERVED"
-          ? "checkmark-done-outline"
-          : item.status === "CANCELLED"
-            ? "close-circle-outline"
-            : "send-outline";
+        ? colors.warning
+        : item.status === "REJECTED" || item.status === "CANCELLED" || item.status === "VOIDED"
+          ? colors.danger
+          : colors.info;
+  const readyToServe = item.status === "READY" && !!onServe;
+  const amount = money(item.unitPrice * item.quantity);
   return (
     <View
       style={{
-        gap: 9,
-        paddingVertical: 12,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.border,
+        gap: 8,
+        padding: 8,
+        backgroundColor: colors.white,
+        borderRadius: radius.control,
+        borderCurve: "continuous",
+        borderLeftWidth: 3,
+        borderLeftColor: statusColor,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
-        <FoodThumbnail itemId={item.menuItemId} name={item.name} size={56} />
-        <View style={{ flex: 1, gap: 5 }}>
-          <Text style={[ui.text, { fontWeight: "600" }]}>
-            {item.quantity} × {item.name}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Chi tiết ${item.quantity} phần ${item.name}`}
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded(!expanded)}
+          style={({ pressed }) => ({
+            flex: 1,
+            minWidth: 0,
+            minHeight: 44,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            opacity: pressed ? 0.65 : 1,
+          })}
+        >
+          <FoodThumbnail itemId={item.menuItemId} name={item.name} size={36} />
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={[ui.label, { fontFamily: fonts.medium }]}>
+              {item.quantity} × {item.name}
+            </Text>
+            <Text style={[ui.caption, { color: statusColor }]}>{ITEM_LABELS[item.status]}</Text>
+            {!!item.note && <Text style={ui.caption}>{item.note}</Text>}
+          </View>
+          <AppIcon name={expanded ? "chevron-up" : "chevron-down"} size={14} color={colors.muted} />
+        </Pressable>
+        {readyToServe ? (
+          <Button title="Đã mang" size="sm" onPress={() => setServing(true)} />
+        ) : (
+          <Text selectable style={[ui.caption, { maxWidth: "35%", textAlign: "right" }]}>
+            {amount}
           </Text>
-          <Text selectable style={[ui.label, { fontVariant: ["tabular-nums"] }]}>
-            {money(item.unitPrice * item.quantity)}
-          </Text>
-          <StatusTag
-            label={ITEM_LABELS[item.status]}
-            icon={icon}
-            tone={
-              item.status === "READY" || item.status === "SERVED"
-                ? "success"
-                : item.status === "PREPARING"
-                  ? "warning"
-                  : item.status === "CANCELLED"
-                    ? "danger"
-                    : "info"
-            }
-          />
-        </View>
+        )}
       </View>
-      {!!item.note && <Text style={ui.label}>Ghi chú: {item.note}</Text>}
-      {!!item.rejectionReason && <Message>Bếp từ chối vì {item.rejectionReason}</Message>}
-      {request && (
-        <Text style={ui.caption}>
-          Yêu cầu hủy ·{" "}
-          {request.status === "PENDING"
-            ? "Chờ duyệt"
-            : request.status === "APPROVED"
-              ? "Đã duyệt"
-              : "Từ chối"}
-          {request.decisionNote ? ` · ${request.decisionNote}` : ""}
-        </Text>
+      {expanded && (
+        <View style={{ gap: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.border }}>
+          {readyToServe && <Text style={ui.label}>{amount}</Text>}
+          {!!item.rejectionReason && <Message>Bếp từ chối vì {item.rejectionReason}</Message>}
+          {request && (
+            <Text style={ui.caption}>
+              Yêu cầu hủy ·{" "}
+              {request.status === "PENDING"
+                ? "Chờ duyệt"
+                : request.status === "APPROVED"
+                  ? "Đã duyệt"
+                  : "Từ chối"}
+              {request.decisionNote ? ` · ${request.decisionNote}` : ""}
+            </Text>
+          )}
+          {canCancel &&
+            (cancelling ? (
+              <View style={{ gap: 8 }}>
+                <Field
+                  label="Lý do hủy"
+                  multiline
+                  maxLength={200}
+                  value={reason}
+                  onChangeText={setReason}
+                />
+                <Button
+                  title={item.status === "SUBMITTED" ? "Hủy món ngay" : "Gửi yêu cầu hủy"}
+                  onPress={() =>
+                    act(
+                      { type: "request-cancel", sessionId: session.id, itemId: item.id, reason },
+                      () => {
+                        setCancelling(false);
+                        setReason("");
+                      },
+                    )
+                  }
+                />
+                <Button title="Quay lại" variant="secondary" onPress={() => setCancelling(false)} />
+              </View>
+            ) : (
+              <Button
+                title={item.status === "SUBMITTED" ? "Hủy món" : "Yêu cầu hủy"}
+                size="sm"
+                variant="secondary"
+                onPress={() => setCancelling(true)}
+              />
+            ))}
+          {!!item.cancellationReason && !item.rejectionReason && (
+            <Message>{item.cancellationReason}</Message>
+          )}
+          <Text style={ui.caption}>
+            Gửi {timeLabel(item.submittedAt)}
+            {item.readyAt ? ` · Xong ${timeLabel(item.readyAt)}` : ""}
+            {item.servedAt ? ` · Phục vụ ${timeLabel(item.servedAt)}` : ""}
+          </Text>
+        </View>
       )}
       {!!error && <Message>{error}</Message>}
-      {canCancel &&
-        (cancelling ? (
-          <View style={{ gap: 8 }}>
-            <Field
-              label="Lý do hủy"
-              multiline
-              maxLength={200}
-              value={reason}
-              onChangeText={setReason}
-            />
-            <Button
-              title={item.status === "SUBMITTED" ? "Hủy món ngay" : "Gửi yêu cầu hủy"}
-              onPress={() =>
-                act(
-                  { type: "request-cancel", sessionId: session.id, itemId: item.id, reason },
-                  () => {
-                    setCancelling(false);
-                    setReason("");
-                  },
-                )
-              }
-            />
-            <Button title="Quay lại" variant="secondary" onPress={() => setCancelling(false)} />
-          </View>
-        ) : (
-          <Button
-            title={item.status === "SUBMITTED" ? "Hủy món" : "Yêu cầu hủy"}
-            variant="secondary"
-            onPress={() => setCancelling(true)}
-          />
-        ))}
-      {!!item.cancellationReason && !item.rejectionReason && (
-        <Message>{item.cancellationReason}</Message>
-      )}
-      <Text style={ui.caption}>
-        Gửi {timeLabel(item.submittedAt)}
-        {item.readyAt ? ` · Xong ${timeLabel(item.readyAt)}` : ""}
-        {item.servedAt ? ` · Phục vụ ${timeLabel(item.servedAt)}` : ""}
-      </Text>
-      {item.status === "READY" && onServe && (
-        <Button
-          title="Xác nhận đã phục vụ"
-          icon="checkmark-outline"
-          onPress={() => setServing(true)}
-        />
-      )}
       {serving && onServe && (
         <ConfirmDialog
           title="Xác nhận đã phục vụ"

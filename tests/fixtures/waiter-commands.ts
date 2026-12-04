@@ -11,7 +11,7 @@ import {
 } from "../../src/features/waiter/selectors";
 
 const permissions: Record<WaiterCommand["type"], WaiterPermission> = {
-  accept: "table.accept_handover",
+  accept: "table.accept",
   "add-draft": "order.create",
   "edit-draft": "order.create",
   "remove-draft": "order.create",

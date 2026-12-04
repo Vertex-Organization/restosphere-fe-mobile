@@ -2,15 +2,32 @@ import type { Staff } from "../auth/types";
 import type { Bill } from "../billing/types";
 import type { MenuCategory, MenuItem } from "../menu/types";
 import type { DraftItem, Order, OrderItem } from "../orders/types";
+import type { RestaurantTable } from "../tables/types";
+
+export interface WaiterTable extends RestaurantTable {
+  area: string;
+  openable: boolean;
+  blockCode: string | null;
+  blockReason: string | null;
+  reservation: { startsAt: string } | null;
+}
+
+export interface OpenTablesInput {
+  tableIds: string[];
+  guests: number;
+  guestName?: string;
+}
 
 export interface TableSession {
   id: string;
   tableId: string;
   reservationId: string;
   billId?: string;
+  guestName?: string | null;
   guests?: number;
   paymentRequested?: boolean;
   waiterId?: string;
+  startedAt?: string;
   handedOverAt: string;
   acceptedAt?: string;
   guestLeftAt?: string;
@@ -22,6 +39,7 @@ export interface WaiterNotification {
   waiterId?: string;
   kind:
     | "HANDOVER"
+    | "RESERVATION_ARRIVED"
     | "READY"
     | "TABLE_REASSIGNED"
     | "MENU_AVAILABILITY"

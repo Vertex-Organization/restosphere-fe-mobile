@@ -52,7 +52,7 @@ export function sessionSearchText(state: ReceptionState, session: TableSession) 
   const table = state.tables.find((t) => t.id === session.tableId);
   const area = state.areas.find((a) => a.id === table?.areaId);
   const reservation = state.reservations.find((r) => r.id === session.reservationId);
-  return `${table?.code ?? session.tableId} ${area?.name ?? ""} ${reservation?.customer.name ?? ""}`;
+  return `${table?.code ?? session.tableId} ${area?.name ?? ""} ${reservation?.customer.name || session.guestName || ""}`;
 }
 const isChangeRequest = (r: { type: string }): r is SessionChangeRequest =>
   r.type === "MERGE_TABLE" || r.type === "SPLIT_TABLE";

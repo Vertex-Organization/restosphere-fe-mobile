@@ -1,7 +1,19 @@
 import { WorkspaceTabs, type WorkspaceTab } from "@/components/layout/workspace-tabs";
 const tabs: WorkspaceTab[] = [
-  { name: "overview", title: "Tổng quan", icon: "grid-outline", activeIcon: "grid" },
-  { name: "tables", title: "Bàn", icon: "restaurant-outline", activeIcon: "restaurant" },
+  {
+    name: "overview",
+    title: "Tổng quan",
+    icon: "grid-outline",
+    activeIcon: "grid",
+    compactHeader: true,
+  },
+  {
+    name: "tables",
+    title: "Bàn",
+    icon: "restaurant-outline",
+    activeIcon: "restaurant",
+    compactHeader: true,
+  },
   {
     name: "ready",
     title: "Món sẵn sàng",

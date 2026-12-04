@@ -1,7 +1,8 @@
 import { useLocalSearchParams } from "expo-router";
-import { Text, View } from "react-native";
+import { View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
-import { DetailRow, EmptyState, Message, Section, ui } from "@/components/ui";
+import { EmptyState, Section, ui } from "@/components/ui";
 import { ReservationListItem } from "@/features/reservations/components/reservation-list-item";
 import { StatusBadge } from "@/features/reservations/components/status-badge";
 import { endsAt, heldRange, holdsTable, reservationTableIds } from "@/features/reservations/rules";
@@ -30,43 +31,41 @@ export default function TableDetailScreen() {
     );
   const heldIds = new Set(holds.map((r) => r.id));
   const otherRelated = related.filter((r) => !heldIds.has(r.id));
+  const areaName = state.areas.find((a) => a.id === table.areaId)?.name;
   return (
-    <Screen>
-      <View style={ui.row}>
-        <Text style={ui.title}>Bàn {table.code}</Text>
-        <StatusBadge status={table.status} />
+    <Screen contentContainerStyle={{ gap: 10, paddingTop: 10 }}>
+      <View style={[ui.panel, { gap: 6 }]}>
+        <View style={ui.row}>
+          <Text accessibilityRole="header" style={ui.heading}>
+            Bàn {table.code}
+          </Text>
+          <StatusBadge status={table.status} />
+        </View>
+        <Text style={ui.caption}>
+          {[areaName, `${table.capacity} chỗ`].filter(Boolean).join(" · ")}
+        </Text>
+        {current && (
+          <Text style={ui.label}>
+            {current.customer.name} · {current.actualGuests ?? current.guests} khách
+          </Text>
+        )}
       </View>
-      <View style={ui.panel}>
-        <DetailRow label="Khu vực" value={state.areas.find((a) => a.id === table.areaId)?.name} />
-        <DetailRow label="Sức chứa" value={`${table.capacity} khách`} />
-        <DetailRow
-          label="Khách đang sử dụng"
-          value={
-            current
-              ? `${current.customer.name} · ${current.actualGuests ?? current.guests} khách`
-              : "Không có lượt đang sử dụng"
-          }
-        />
-      </View>
-      <Message kind="info">
-        Màn hình này chỉ để xem. Việc khách rời bàn và dọn bàn do phục vụ cập nhật.
-      </Message>
       <Section title="Khung giờ giữ bàn">
+        {!!holds.length && state.settings.bufferMinutes > 0 && (
+          <Text style={ui.caption}>
+            Chừa {state.settings.bufferMinutes} phút dọn bàn giữa hai lượt.
+          </Text>
+        )}
         {holds.length ? (
           holds.map((r) => (
             <ReservationListItem
               key={r.id}
               reservation={r}
               trailing={
-                <View style={{ gap: 4 }}>
-                  <Text style={ui.caption}>
-                    {r.status === "SEATED" ? "Sử dụng bàn" : "Giữ chỗ"}:{" "}
-                    {dateTimeLabel(heldRange(r).startsAt)} – {dateTimeLabel(endsAt(heldRange(r)))}
-                  </Text>
-                  <Text style={ui.caption}>
-                    Có {state.settings.bufferMinutes} phút dọn bàn giữa các lượt khách.
-                  </Text>
-                </View>
+                <Text style={ui.caption}>
+                  {r.status === "SEATED" ? "Sử dụng bàn" : "Giữ chỗ"} ·{" "}
+                  {dateTimeLabel(heldRange(r).startsAt)} – {dateTimeLabel(endsAt(heldRange(r)))}
+                </Text>
               }
             />
           ))
@@ -74,13 +73,13 @@ export default function TableDetailScreen() {
           <Text style={ui.muted}>Chưa có khung giờ giữ bàn.</Text>
         )}
       </Section>
-      <Section title="Các lịch khác liên quan">
-        {otherRelated.length ? (
-          otherRelated.map((r) => <ReservationListItem key={r.id} reservation={r} />)
-        ) : (
-          <Text style={ui.muted}>Không có lịch khác liên quan.</Text>
-        )}
-      </Section>
+      {!!otherRelated.length && (
+        <Section title={`Lịch khác (${otherRelated.length})`} collapsible>
+          {otherRelated.map((r) => (
+            <ReservationListItem key={r.id} reservation={r} />
+          ))}
+        </Section>
+      )}
     </Screen>
   );
 }

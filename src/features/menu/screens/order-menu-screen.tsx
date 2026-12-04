@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
+import { FlatList, Pressable, ScrollView, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
 import { AppIcon, Button, EmptyState, FilterChip, Message, SearchInput, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
-import { colors, layout, radius, spacing } from "@/theme";
+import { colors, fonts, layout, radius, spacing } from "@/theme";
 import { normalizeSearch } from "@/utils/search";
 import { canOrder, money, sessionDrafts } from "@/features/waiter/selectors";
 import {
@@ -11,15 +12,14 @@ import {
   SessionHeading,
   openServiceScreen,
   useServiceSession,
-  useWaiterAction,
 } from "@/features/waiter/components/service-ui";
 import { FoodThumbnail } from "../components/food-thumbnail";
 
 /** The consultation catalog and ordering screen share the same live menu and availability. */
 export default function OrderMenuScreen({ browse = false }: { browse?: boolean }) {
-  const { state } = useApp();
+  const { state, addDraft, adjustDraft, draftError } = useApp();
   const session = useServiceSession();
-  const { act, error } = useWaiterAction();
+  const error = !browse && draftError?.sessionId === session?.id ? draftError?.message : undefined;
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -31,11 +31,6 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
         <Message kind="info">
           Bàn chưa tiếp nhận, đã kết thúc hoặc đang khóa gọi thêm món để thanh toán.
         </Message>
-        <Button
-          title="Xem thông tin thanh toán"
-          variant="secondary"
-          onPress={() => openServiceScreen("payment", session)}
-        />
       </Screen>
     );
   const drafts = !browse && session ? sessionDrafts(state, session.id) : [];
@@ -52,14 +47,15 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
   );
   return (
     <Screen scroll={false}>
+      {!!error && <Message>{error}</Message>}
       <FlatList
         data={data}
         keyExtractor={(m) => m.id}
-        contentContainerStyle={[ui.content, { gap: 0 }]}
+        contentContainerStyle={[ui.content, { gap: 8, paddingTop: 10 }]}
         keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="automatic"
         ListHeaderComponent={
-          <View style={{ gap: spacing.compact, paddingBottom: spacing.sm }}>
+          <View style={{ gap: spacing.sm, paddingBottom: spacing.sm }}>
             {browse ? (
               <View style={{ gap: spacing.xs }}>
                 <View style={[ui.row, { gap: spacing.sm }]}>
@@ -68,12 +64,12 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
                     Thực đơn hải sản
                   </Text>
                 </View>
-                <Text style={ui.muted}>Xem giá, thành phần và tình trạng món để tư vấn khách.</Text>
               </View>
             ) : (
               session && <SessionHeading session={session} />
             )}
             <SearchInput
+              compact
               value={query}
               onChangeText={setQuery}
               placeholder="Tìm tên món hoặc thành phần…"
@@ -99,7 +95,6 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
                 ? ` · ${state.menuCategories.find((c) => c.id === category)?.name}`
                 : " trong thực đơn"}
             </Text>
-            {!!error && <Message>{error}</Message>}
           </View>
         }
         renderItem={({ item }) => {
@@ -108,70 +103,95 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
           const rows = all.filter((d) => !d.preorder);
           const available = item.status === "AVAILABLE";
           const detail = expanded === item.id;
-          const decrease = () => {
-            const last = rows[rows.length - 1];
-            if (!last || !session) return;
-            act(
-              last.quantity === 1
-                ? { type: "remove-draft", sessionId: session.id, draftId: last.id }
-                : {
-                    type: "edit-draft",
-                    sessionId: session.id,
-                    draftId: last.id,
-                    quantity: last.quantity - 1,
-                    note: last.note,
-                  },
-            );
-          };
+          const last = rows[rows.length - 1];
           return (
             <View
               style={{
-                paddingVertical: spacing.md,
+                padding: spacing.sm,
                 gap: spacing.sm,
-                borderBottomWidth: 1,
-                borderBottomColor: colors.border,
+                backgroundColor: colors.white,
+                borderRadius: radius.control,
               }}
             >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Thông tin món ${item.name}`}
-                accessibilityState={{ expanded: detail }}
-                onPress={() => setExpanded(detail ? null : item.id)}
-                style={({ pressed }) => ({
-                  flexDirection: "row",
-                  gap: spacing.compact,
-                  alignItems: "flex-start",
-                  opacity: pressed ? 0.7 : 1,
-                })}
-              >
-                <View style={{ opacity: available ? 1 : 0.6 }}>
-                  <FoodThumbnail itemId={item.id} name={item.name} size={72} />
-                </View>
-                <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
-                  <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}>
-                    <Text style={[ui.text, { flex: 1, fontWeight: "600" }]}>{item.name}</Text>
-                    <AppIcon
-                      name={detail ? "chevron-up-outline" : "chevron-down-outline"}
-                      size={16}
-                      color={colors.muted}
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Thông tin món ${item.name}`}
+                  accessibilityState={{ expanded: detail }}
+                  onPress={() => setExpanded(detail ? null : item.id)}
+                  style={({ pressed }) => ({
+                    flexDirection: "row",
+                    flex: 1,
+                    minWidth: 0,
+                    minHeight: 44,
+                    gap: spacing.sm,
+                    alignItems: "center",
+                    opacity: pressed ? 0.7 : 1,
+                  })}
+                >
+                  <View style={{ opacity: available ? 1 : 0.6 }}>
+                    <FoodThumbnail itemId={item.id} name={item.name} size={36} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
+                    <View
+                      style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}
+                    >
+                      <Text style={[ui.label, { flex: 1, fontFamily: fonts.medium }]}>{item.name}</Text>
+                      <AppIcon
+                        name={detail ? "chevron-up-outline" : "chevron-down-outline"}
+                        size={16}
+                        color={colors.muted}
+                      />
+                    </View>
+                    <Text
+                      selectable
+                      style={[
+                        ui.label,
+                        { color: colors.primary, fontFamily: fonts.bold, fontVariant: ["tabular-nums"] },
+                      ]}
+                    >
+                      {money(item.price)}
+                    </Text>
+                    {!available && (
+                      <Text style={[ui.caption, { color: colors.warning }]}>
+                        {item.status === "SOLD_OUT" ? "Tạm hết món" : "Ngừng bán"}
+                      </Text>
+                    )}
+                  </View>
+                </Pressable>
+                {!browse && session && (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+                    {quantity > 0 && (
+                      <Text
+                        accessibilityLabel={`${quantity} phần ${item.name} trong giỏ`}
+                        style={[
+                          ui.label,
+                          {
+                            color: colors.primary,
+                            backgroundColor: colors.primarySoft,
+                            borderRadius: radius.badge,
+                            paddingHorizontal: spacing.xs,
+                            paddingVertical: spacing.xs,
+                            minWidth: 24,
+                            textAlign: "center",
+                            fontVariant: ["tabular-nums"],
+                          },
+                        ]}
+                      >
+                        {quantity}
+                      </Text>
+                    )}
+                    <Button
+                      title="Thêm"
+                      accessibilityLabel={`Thêm ${item.name}`}
+                      disabled={!available || quantity >= 99}
+                      size="sm"
+                      variant="secondary"
+                      onPress={() => addDraft(session.id, item.id)}
                     />
                   </View>
-                  <Text
-                    selectable
-                    style={[
-                      ui.label,
-                      { color: colors.primary, fontWeight: "700", fontVariant: ["tabular-nums"] },
-                    ]}
-                  >
-                    {money(item.price)}
-                  </Text>
-                  {!detail && (
-                    <Text style={ui.caption} numberOfLines={2}>
-                      {item.notes}
-                    </Text>
-                  )}
-                </View>
-              </Pressable>
+                )}
+              </View>
               {detail && (
                 <View
                   style={{
@@ -187,67 +207,15 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
                   <Text style={ui.text}>{item.notes}</Text>
                 </View>
               )}
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: spacing.sm,
-                  flexWrap: "wrap",
-                }}
-              >
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: spacing.xs,
-                    minHeight: browse ? 24 : 44,
-                  }}
-                >
-                  <AppIcon
-                    name={available ? "checkmark-circle-outline" : "remove-circle-outline"}
-                    size={16}
-                    color={available ? colors.success : colors.warning}
-                  />
-                  <Text
-                    style={[
-                      ui.caption,
-                      {
-                        color: available ? colors.success : colors.warning,
-                        fontWeight: available ? "400" : "600",
-                      },
-                    ]}
-                  >
-                    {available
-                      ? "Còn bán"
-                      : item.status === "SOLD_OUT"
-                        ? "Tạm hết món"
-                        : "Ngừng bán"}
-                  </Text>
-                </View>
-                {!browse && session && (
-                  <Button
-                    title={quantity ? `Thêm · ${quantity}` : "Thêm món"}
-                    accessibilityLabel={`Thêm ${item.name}, ${quantity} phần trong giỏ`}
-                    icon="add-outline"
-                    disabled={!available || quantity >= 99}
-                    size="sm"
-                    variant={quantity ? "primary" : "secondary"}
-                    onPress={() =>
-                      act({ type: "add-draft", sessionId: session.id, menuItemId: item.id })
-                    }
-                  />
-                )}
-              </View>
-              {!!quantity && session && (
+              {detail && !!quantity && session && (
                 <View style={[ui.row, { gap: spacing.sm }]}>
-                  {!!rows.length && (
+                  {last && (
                     <Button
                       title="Giảm một phần"
                       accessibilityLabel={`Giảm một phần ${item.name}`}
                       size="sm"
                       variant="secondary"
-                      onPress={decrease}
+                      onPress={() => adjustDraft(last, -1)}
                     />
                   )}
                   <Button
@@ -293,7 +261,7 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
               style={{ flexDirection: "row", justifyContent: "space-between", gap: spacing.sm }}
             >
               <Text style={ui.label}>{count} phần trong giỏ</Text>
-              <Text style={[ui.label, { color: colors.primary, fontWeight: "700" }]}>
+              <Text style={[ui.label, { color: colors.primary, fontFamily: fonts.bold }]}>
                 {money(total)}
               </Text>
             </View>

@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { FlatList, Pressable, Text, View } from "react-native";
+import { FlatList, Pressable, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
 import { AppIcon, EmptyState, SearchInput, ui } from "@/components/ui";
-import { colors, radius } from "@/theme";
+import { colors, fonts, radius } from "@/theme";
 import { useApp } from "@/store/app-store";
 import { tableCode } from "@/features/tables/labels";
 import { dateLabel, dateTimeLabel } from "@/utils/dates";
@@ -61,7 +62,7 @@ export default function HistoryScreen() {
               <Text style={ui.label}>Bàn {tableCode(state.tables, session.tableId)}</Text>
             </View>
             <View style={{ flex: 1, gap: 4 }}>
-              <Text style={[ui.label, { fontWeight: "600" }]}>
+              <Text style={[ui.label, { fontFamily: fonts.medium }]}>
                 {dateLabel(session.closedAt!)} · Đã hoàn tất
               </Text>
               <Text style={ui.caption}>

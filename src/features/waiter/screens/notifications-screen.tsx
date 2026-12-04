@@ -17,6 +17,7 @@ const notificationKinds: Record<
   { category: string; icon: IconName; tone: "primary" | "success" | "danger" | "warning" }
 > = {
   HANDOVER: { category: "Tiếp nhận bàn", icon: "swap-horizontal-outline", tone: "warning" },
+  RESERVATION_ARRIVED: { category: "Tiếp nhận bàn", icon: "person-add-outline", tone: "warning" },
   READY: { category: "Món sẵn sàng", icon: "restaurant-outline", tone: "success" },
   TABLE_REASSIGNED: { category: "Đổi bàn", icon: "swap-horizontal-outline", tone: "warning" },
   MENU_AVAILABILITY: { category: "Tình trạng món", icon: "fast-food-outline", tone: "warning" },
@@ -94,7 +95,7 @@ export default function WaiterNotificationsScreen() {
             description={
               onlyUnread
                 ? "Bạn đã xem tất cả thông báo trong ca."
-                : "Bàn giao, món hoàn thành và thanh toán sẽ xuất hiện tại đây."
+                : "Khách đặt đã đến, món hoàn thành và thanh toán sẽ xuất hiện tại đây."
             }
           />
         }

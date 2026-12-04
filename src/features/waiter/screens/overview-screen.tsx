@@ -1,257 +1,280 @@
 import { router } from "expo-router";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
-import { AppIcon, Button, EmptyState, Section, ui } from "@/components/ui";
-import { useApp } from "@/store/app-store";
+import { AppIcon, Button, EmptyState, Message, SectionHeader, ui } from "@/components/ui";
+import { TableGrid } from "@/features/tables/components/table-grid";
 import { tableCode } from "@/features/tables/labels";
-import { colors, radius } from "@/theme";
-import { timeLabel } from "@/utils/dates";
-import { FoodThumbnail } from "@/features/menu/components/food-thumbnail";
-import { sessionBill, sessionItems, visibleSessions } from "../selectors";
-import { SessionCard, openServiceScreen } from "../components/service-ui";
+import { useApp } from "@/store/app-store";
+import { colors, fonts, radius, spacing } from "@/theme";
+import { dateLabel, dayKey, timeLabel } from "@/utils/dates";
+import {
+  needsCleaning,
+  pendingChange,
+  serviceLabel,
+  sessionItems,
+  visibleNotifications,
+  visibleSessions,
+} from "../selectors";
+import { SessionCard, useWaiterAction } from "../components/service-ui";
 
 export default function WaiterOverviewScreen() {
-  const { state } = useApp();
-  const all = visibleSessions(state).filter((s) => !s.closedAt);
-  const pending = all.filter((s) => !s.acceptedAt);
-  const mine = all.filter((s) => s.waiterId === state.session?.id && !s.guestLeftAt);
-  const items = mine.flatMap((s) => sessionItems(state, s.id));
-  const ready = items
-    .filter((i) => i.status === "READY")
-    .sort((a, b) => (a.readyAt ?? "").localeCompare(b.readyAt ?? ""));
-  const readyCount = ready.reduce((n, i) => n + i.quantity, 0);
-  const preparing = items
-    .filter((i) => ["SUBMITTED", "PREPARING"].includes(i.status))
-    .reduce((n, i) => n + i.quantity, 0);
-  const payment = mine.filter((s) => sessionBill(state, s.id)?.status === "PAYMENT_REQUESTED");
-  const serving = mine.filter(
-    (s) => s.acceptedAt && sessionBill(state, s.id)?.status !== "PAYMENT_REQUESTED",
+  const { state, now } = useApp();
+  const { act, error } = useWaiterAction();
+  const visible = visibleSessions(state);
+  const pending = visible.filter((session) => !session.closedAt && !session.acceptedAt);
+  const mine = visible.filter((session) => session.waiterId === state.session?.id);
+  const cleaning = mine.filter((session) => needsCleaning(state, session));
+  const active = mine.filter((session) => !session.closedAt);
+  const serving = active.filter((session) => serviceLabel(state, session) === "Đang phục vụ");
+  const work = active
+    .filter((session) => !!session.acceptedAt && !session.guestLeftAt)
+    .map((session) => ({ session, items: sessionItems(state, session.id) }));
+  const ready = work.flatMap(({ session, items }) => {
+    const count = items.reduce(
+      (total, item) => total + (item.status === "READY" ? item.quantity : 0),
+      0,
+    );
+    return count ? [{ session, count }] : [];
+  });
+  const kitchen = work.reduce(
+    (total, { items }) =>
+      total +
+      items.reduce(
+        (count, item) =>
+          count + (item.status === "SUBMITTED" || item.status === "PREPARING" ? item.quantity : 0),
+        0,
+      ),
+    0,
   );
-  const metrics = [
+  const waitingPayment = active.filter(
+    (session) => serviceLabel(state, session) === "Chờ thanh toán",
+  );
+  const waitingApproval = active.filter((session) => !!pendingChange(state, session));
+  const latestNotifications = visibleNotifications(state)
+    .map((notification) => ({
+      ...notification,
+      unread: !notification.readBy.includes(state.session?.id ?? ""),
+    }))
+    .sort((a, b) => Number(b.unread) - Number(a.unread) || b.at.localeCompare(a.at))
+    .slice(0, 2);
+  const summary = [
+    { label: "Bàn đang phục vụ", count: serving.length, color: colors.primary },
+    { label: "Phần chờ bếp", count: kitchen, color: colors.info },
+    { label: "Bàn chờ thanh toán", count: waitingPayment.length, color: colors.warning },
+    { label: "Bàn chờ duyệt", count: waitingApproval.length, color: colors.warning },
+  ];
+  const queue = [
+    ...pending.map((session) => ({ session, task: "receive" as const })),
+    ...ready.map(({ session }) => ({ session, task: "serve" as const })),
+    ...cleaning.map((session) => ({ session, task: "clean" as const })),
+  ];
+  const shortcuts = [
     {
+      caption: "Của tôi",
       label: "Bàn phụ trách",
-      count: mine.length,
+      count: active.length + cleaning.length,
       color: colors.ink,
       onPress: () => router.navigate({ pathname: "/waiter/tables", params: { filter: "mine" } }),
     },
     {
+      caption: "Chờ nhận",
       label: "Chờ nhận bàn",
       count: pending.length,
       color: colors.warning,
       onPress: () => router.navigate({ pathname: "/waiter/tables", params: { filter: "pending" } }),
     },
     {
+      caption: "Món sẵn",
       label: "Phần sẵn sàng",
-      count: readyCount,
+      count: ready.reduce((total, dish) => total + dish.count, 0),
       color: colors.success,
       onPress: () => router.navigate("/waiter/ready"),
+    },
+    {
+      caption: "Thực đơn",
+      label: "Tra cứu thực đơn",
+      color: colors.primary,
+      onPress: () => router.push("/waiter/catalog"),
     },
   ];
 
   return (
-    <Screen tabbed>
-      <View style={[ui.row, { justifyContent: "space-between" }]}>
-        <View style={{ flex: 1, gap: 3 }}>
-          <Text style={ui.heading}>{state.session?.name}</Text>
-          <Text style={ui.caption}>{state.session?.shift}</Text>
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-          <AppIcon name="restaurant-outline" size={17} />
-          <Text style={[ui.caption, { color: colors.primary }]}>Phục vụ bàn</Text>
-        </View>
-      </View>
-
-      <View
-        style={{
-          backgroundColor: colors.white,
-          borderRadius: radius.control,
-          borderCurve: "continuous",
-          flexDirection: "row",
-        }}
-      >
-        {metrics.map((metric, index) => (
+    <Screen tabbed contentContainerStyle={styles.content}>
+      <View style={styles.shortcuts}>
+        {shortcuts.map(({ caption, label, count, color, onPress }, index) => (
           <Pressable
-            key={metric.label}
+            key={label}
             accessibilityRole="button"
-            accessibilityLabel={`${metric.label}: ${metric.count}`}
-            onPress={metric.onPress}
-            style={({ pressed }) => ({
-              flex: 1,
-              paddingHorizontal: 10,
-              paddingVertical: 14,
-              gap: 4,
-              borderLeftWidth: index ? 1 : 0,
-              borderLeftColor: colors.border,
-              backgroundColor: pressed ? colors.surface : "transparent",
-            })}
+            accessibilityLabel={count === undefined ? label : `${label}: ${count}`}
+            onPress={onPress}
+            style={({ pressed }) => [
+              styles.shortcut,
+              index > 0 && styles.divider,
+              {
+                backgroundColor: pressed
+                  ? colors.surface
+                  : count === undefined
+                    ? colors.primarySoft
+                    : colors.white,
+              },
+            ]}
           >
-            <Text
-              selectable
-              style={[ui.title, { color: metric.color, fontVariant: ["tabular-nums"] }]}
-            >
-              {metric.count.toString().padStart(2, "0")}
-            </Text>
-            <Text style={ui.caption}>{metric.label}</Text>
+            {count === undefined ? (
+              <AppIcon name="fish-outline" size={18} color={color} />
+            ) : (
+              <Text style={[styles.count, { color }]}>{count}</Text>
+            )}
+            <Text style={styles.caption}>{caption}</Text>
           </Pressable>
         ))}
       </View>
-      <View style={[ui.row, { gap: 6 }]}>
-        <AppIcon name="time-outline" size={16} color={colors.muted} />
-        <Text style={ui.caption}>{preparing} phần chờ bếp</Text>
-        <Text style={ui.caption}>·</Text>
-        <Text style={ui.caption}>{payment.length} bàn chờ thanh toán</Text>
-      </View>
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Tra cứu thực đơn"
-        onPress={() => router.push("/waiter/catalog")}
-        style={({ pressed }) => ({
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 12,
-          minHeight: 60,
-          padding: 12,
-          borderRadius: radius.control,
-          borderCurve: "continuous",
-          backgroundColor: pressed ? colors.surface : colors.primarySoft,
-        })}
-      >
-        <AppIcon name="fish-outline" size={25} />
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={[ui.label, { color: colors.primary, fontWeight: "600" }]}>
-            Tra cứu thực đơn
-          </Text>
-          <Text style={ui.caption}>Ảnh, giá và thông tin tư vấn món</Text>
-        </View>
-        <AppIcon name="arrow-forward-outline" size={19} />
-      </Pressable>
-
-      <Section title={`Món cần mang ra (${readyCount} phần)`}>
-        {!!ready.length && (
-          <View
-            style={{
-              backgroundColor: colors.white,
-              borderRadius: radius.control,
-              borderCurve: "continuous",
-              overflow: "hidden",
-            }}
-          >
-            {ready.slice(0, 3).map((item, index) => {
-              const order = state.orders.find((o) => o.id === item.orderId)!;
-              const session = mine.find((s) => s.id === order.sessionId)!;
-              return (
-                <Pressable
-                  key={item.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Mở món sẵn sàng, ${item.quantity} ${item.name}, bàn ${tableCode(state.tables, session.tableId)}`}
-                  onPress={() => router.navigate("/waiter/ready")}
-                  style={({ pressed }) => ({
-                    flexDirection: "row",
-                    alignItems: "center",
-                    padding: 12,
-                    gap: 12,
-                    borderTopWidth: index ? 1 : 0,
-                    borderTopColor: colors.border,
-                    backgroundColor: pressed ? colors.surface : colors.white,
-                  })}
-                >
-                  <FoodThumbnail itemId={item.menuItemId} name={item.name} size={48} />
-                  <View style={{ flex: 1, gap: 3 }}>
-                    <Text style={[ui.label, { fontWeight: "600" }]}>
-                      {item.quantity} × {item.name}
-                    </Text>
-                    <Text style={[ui.caption, { color: colors.success }]}>
-                      Bàn {tableCode(state.tables, session.tableId)} · Bếp xong{" "}
-                      {item.readyAt ? timeLabel(item.readyAt) : ""}
-                    </Text>
+      {!!error && <Message>{error}</Message>}
+      {queue.length ? (
+        <View style={styles.tasks}>
+          <SectionHeader title="Bàn cần xử lý" count={queue.length} />
+          <TableGrid
+            data={queue}
+            keyExtractor={({ session }) => session.id}
+            renderCard={({ session, task }) => {
+              if (task === "receive") {
+                return (
+                  <View style={styles.tasks}>
+                    <SessionCard session={session} />
+                    <Button
+                      title="Nhận bàn"
+                      accessibilityLabel={`Nhận bàn · Bàn ${tableCode(state.tables, session.tableId)}`}
+                      size="sm"
+                      variant="secondary"
+                      onPress={() => act({ type: "accept", sessionId: session.id })}
+                    />
                   </View>
-                  <AppIcon name="chevron-forward" size={17} color={colors.muted} />
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
-        {!ready.length && <Text style={ui.muted}>Chưa có món đang chờ mang ra.</Text>}
-        {!!ready.length && (
-          <Button
-            title="Mở món sẵn sàng"
-            variant="secondary"
-            onPress={() => router.navigate("/waiter/ready")}
-          />
-        )}
-      </Section>
-
-      <Section title={`Bàn cần tiếp nhận (${pending.length})`}>
-        {pending.length ? (
-          <View style={{ gap: 6 }}>
-            {pending.map((session) => (
-              <SessionCard key={session.id} session={session} />
-            ))}
-          </View>
-        ) : (
-          <Text style={ui.muted}>Đã tiếp nhận hết bàn được bàn giao.</Text>
-        )}
-      </Section>
-
-      {!!payment.length && (
-        <Section title={`Bàn chờ thanh toán (${payment.length})`}>
-          <View
-            style={{
-              backgroundColor: colors.white,
-              borderRadius: radius.control,
-              borderCurve: "continuous",
-              overflow: "hidden",
+                );
+              }
+              return <SessionCard session={session} />;
             }}
-          >
-            {payment.map((session, index) => (
-              <Pressable
-                key={session.id}
-                accessibilityRole="button"
-                accessibilityLabel={`Xem thanh toán bàn ${tableCode(state.tables, session.tableId)}`}
-                onPress={() => openServiceScreen("payment", session)}
-                style={({ pressed }) => ({
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 12,
-                  padding: 12,
-                  minHeight: 64,
-                  borderTopWidth: index ? 1 : 0,
-                  borderTopColor: colors.border,
-                  backgroundColor: pressed ? colors.surface : colors.white,
-                })}
-              >
-                <AppIcon name="receipt-outline" size={22} color={colors.warning} />
-                <View style={{ flex: 1, gap: 3 }}>
-                  <Text style={ui.label}>Bàn {tableCode(state.tables, session.tableId)}</Text>
-                  <Text style={ui.caption}>Đang chờ thu ngân xử lý</Text>
-                </View>
-                <AppIcon name="chevron-forward" size={17} color={colors.muted} />
-              </Pressable>
-            ))}
-          </View>
-        </Section>
-      )}
-
-      <Section title={`Bàn đang phục vụ (${serving.length})`}>
-        {serving.length ? (
-          <View style={{ gap: 6 }}>
-            {serving.map((session) => (
-              <SessionCard key={session.id} session={session} />
-            ))}
-          </View>
-        ) : (
-          <EmptyState
-            title="Chưa có bàn đang phục vụ"
-            description="Tiếp nhận bàn khi lễ tân bàn giao cho bạn."
           />
-        )}
-      </Section>
-      <Button
-        title="Xem tất cả bàn"
-        variant="secondary"
-        onPress={() => router.navigate({ pathname: "/waiter/tables", params: { filter: "all" } })}
-      />
+        </View>
+      ) : (
+        <EmptyState
+          title="Chưa có việc cần làm ngay"
+          description="Bàn mới, món chờ mang và bàn cần dọn sẽ xuất hiện tại đây."
+        />
+      )}
+      <View style={styles.tasks}>
+        <SectionHeader title="Tình hình phục vụ" />
+        <View style={styles.summary}>
+          {summary.map(({ label, count, color }) => (
+            <View key={label} style={styles.metric}>
+              <Text style={[styles.metricValue, { color }]}>{count}</Text>
+              <Text style={styles.metricLabel}>{label}</Text>
+            </View>
+          ))}
+        </View>
+      </View>
+      <View>
+        <SectionHeader
+          title="Thông báo nhanh"
+          action="Xem tất cả"
+          onPress={() => router.push("/waiter/notifications")}
+        />
+        <View style={styles.notificationList}>
+          {latestNotifications.length ? (
+            latestNotifications.map((notification, index) => (
+              <View
+                key={notification.id}
+                style={[styles.notification, index > 0 && styles.notificationDivider]}
+                accessible
+                accessibilityLabel={`${notification.title}, ${notification.body}, ${notification.unread ? "chưa đọc" : "đã đọc"}`}
+              >
+                <AppIcon
+                  name={notification.unread ? "ellipse" : "ellipse-outline"}
+                  size={10}
+                  color={notification.unread ? colors.primary : colors.muted}
+                />
+                <View style={styles.notificationText}>
+                  <Text
+                    style={[ui.label, notification.unread && styles.unreadTitle]}
+                    numberOfLines={2}
+                  >
+                    {notification.title}
+                  </Text>
+                  {!!notification.body && (
+                    <Text style={ui.caption} numberOfLines={1}>
+                      {notification.body}
+                    </Text>
+                  )}
+                </View>
+                <Text style={ui.caption}>
+                  {dayKey(notification.at) === dayKey(now)
+                    ? timeLabel(notification.at)
+                    : dateLabel(notification.at)}
+                </Text>
+              </View>
+            ))
+          ) : (
+            <Text style={styles.notificationEmpty}>Chưa có thông báo.</Text>
+          )}
+        </View>
+      </View>
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  content: { paddingTop: spacing.sm, gap: spacing.compact },
+  shortcuts: {
+    flexDirection: "row",
+    backgroundColor: colors.white,
+    borderRadius: radius.control,
+    borderCurve: "continuous",
+    overflow: "hidden",
+  },
+  shortcut: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 48,
+    justifyContent: "center",
+    alignItems: "center",
+    gap: spacing.xs,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.xs,
+  },
+  divider: { borderLeftWidth: 1, borderLeftColor: colors.border },
+  count: { ...ui.label, fontFamily: fonts.bold, fontVariant: ["tabular-nums"] },
+  caption: { ...ui.caption, textAlign: "center" },
+  tasks: { gap: spacing.sm },
+  summary: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    padding: spacing.xs,
+    backgroundColor: colors.white,
+    borderRadius: radius.control,
+    borderCurve: "continuous",
+  },
+  metric: {
+    width: "50%",
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  metricValue: { ...ui.label, fontFamily: fonts.bold, fontVariant: ["tabular-nums"] },
+  metricLabel: { ...ui.caption, flex: 1, minWidth: 0 },
+  notificationList: {
+    backgroundColor: colors.white,
+    borderRadius: radius.control,
+    borderCurve: "continuous",
+  },
+  notification: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: spacing.sm,
+    gap: spacing.sm,
+  },
+  notificationDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  notificationText: { flex: 1, minWidth: 0 },
+  unreadTitle: { fontFamily: fonts.bold },
+  notificationEmpty: { ...ui.caption, padding: spacing.sm },
+});

@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { router } from "expo-router";
 import { Screen } from "@/components/layout/screen";
-import { Button, ConfirmDialog, EmptyState, Field, Message, ui } from "@/components/ui";
+import { AppIcon, Button, ConfirmDialog, EmptyState, Field, Message, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { tableCode } from "@/features/tables/labels";
 import { FoodThumbnail } from "@/features/menu/components/food-thumbnail";
-import { colors, radius } from "@/theme";
+import { colors, fonts, radius } from "@/theme";
 import { canOrder, money, sessionDrafts } from "@/features/waiter/selectors";
 import {
   AmountRow,
@@ -26,7 +27,7 @@ function DraftNote({
   note: string;
   name: string;
   editable: boolean;
-  save(note: string): Promise<void>;
+  save(note: string): void;
 }) {
   const [text, setText] = useState(note);
   return (
@@ -48,13 +49,15 @@ function DraftNote({
 }
 
 export default function CartScreen() {
-  const { state } = useApp();
+  const { state, adjustDraft, saveDraftNote, draftError } = useApp();
   const session = useServiceSession();
   const { act, error } = useWaiterAction();
   const [confirm, setConfirm] = useState(false);
+  const [expandedDraft, setExpandedDraft] = useState<string>();
   if (!session) return <MissingSession />;
   const drafts = sessionDrafts(state, session.id);
   const editable = canOrder(state, session);
+  const syncError = draftError?.sessionId === session.id ? draftError.message : undefined;
   const total = drafts.reduce(
     (n, d) => n + d.quantity * (state.menuItems.find((m) => m.id === d.menuItemId)?.price ?? 0),
     0,
@@ -63,12 +66,9 @@ export default function CartScreen() {
     (d) => state.menuItems.find((m) => m.id === d.menuItemId)?.status !== "AVAILABLE",
   );
   return (
-    <Screen>
+    <Screen contentContainerStyle={{ gap: 8, paddingTop: 10 }}>
       <SessionHeading session={session} />
-      <Text style={ui.muted}>
-        Món trong giỏ chưa gửi xuống bếp. Các lượt đã gửi được giữ nguyên.
-      </Text>
-      {!!error && <Message>{error}</Message>}
+      {!!(error || syncError) && <Message>{error || syncError}</Message>}
       {!editable && <Message kind="info">Lượt phục vụ đang khóa chỉnh sửa giỏ.</Message>}
       {!drafts.length && (
         <EmptyState
@@ -78,8 +78,7 @@ export default function CartScreen() {
       )}
       {drafts.map((draft) => {
         const menu = state.menuItems.find((m) => m.id === draft.menuItemId)!;
-        const edit = (quantity: number, note = draft.note) =>
-          act({ type: "edit-draft", sessionId: session.id, draftId: draft.id, quantity, note });
+        const expanded = expandedDraft === draft.id;
         return (
           <View
             key={draft.id}
@@ -87,92 +86,100 @@ export default function CartScreen() {
               backgroundColor: colors.white,
               borderRadius: radius.control,
               borderCurve: "continuous",
-              padding: 12,
-              gap: 12,
+              padding: 8,
+              gap: 4,
             }}
           >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <FoodThumbnail itemId={menu.id} name={menu.name} size={56} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded }}
+              accessibilityLabel={`Số lượng và ghi chú ${menu.name}`}
+              onPress={() => setExpandedDraft(expanded ? undefined : draft.id)}
+              style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}
+            >
+              <FoodThumbnail itemId={menu.id} name={menu.name} size={36} />
               <View style={{ flex: 1, gap: 4 }}>
-                <Text style={[ui.text, { fontWeight: "600" }]}>{menu.name}</Text>
-                <Text style={ui.caption}>{money(menu.price)} / phần</Text>
-                <Text
-                  selectable
-                  style={[ui.label, { color: colors.primary, fontVariant: ["tabular-nums"] }]}
-                >
-                  {money(menu.price * draft.quantity)}
+                <Text style={[ui.label, { fontFamily: fonts.medium }]}>
+                  {draft.quantity} × {menu.name}
                 </Text>
+                {!!draft.note && <Text style={ui.caption}>{draft.note}</Text>}
               </View>
-            </View>
-            {menu.status !== "AVAILABLE" && (
-              <Message>Món đã hết hoặc ngừng bán. Xóa khỏi giỏ để gửi những món còn lại.</Message>
-            )}
-            <View style={ui.row}>
-              <Button
-                title="−"
-                accessibilityLabel={`Giảm số lượng ${menu.name}`}
-                variant="secondary"
-                disabled={!editable || draft.quantity <= 1}
-                onPress={() => edit(draft.quantity - 1)}
-              />
-              <Text accessibilityLabel={`Số lượng ${menu.name}`} style={ui.heading}>
-                {draft.quantity}
+              <Text style={[ui.caption, { color: colors.primary, maxWidth: "34%" }]}>
+                {money(menu.price * draft.quantity)}
               </Text>
-              <Button
-                title="+"
-                accessibilityLabel={`Tăng số lượng ${menu.name}`}
-                variant="secondary"
-                disabled={!editable || draft.quantity >= 99 || menu.status !== "AVAILABLE"}
-                onPress={() => edit(draft.quantity + 1)}
-              />
-              {!draft.preorder && (
-                <Button
-                  title="Xóa món"
-                  accessibilityLabel={`Xóa ${menu.name} khỏi giỏ`}
-                  variant="danger"
-                  disabled={!editable}
-                  onPress={() =>
-                    act({ type: "remove-draft", sessionId: session.id, draftId: draft.id })
-                  }
-                />
-              )}
-            </View>
-            {draft.preorder && (
+              <AppIcon name={expanded ? "chevron-up" : "chevron-down"} size={14} />
+            </Pressable>
+            {menu.status !== "AVAILABLE" && (
+              <Message>Món hết hoặc ngừng bán. Xóa món để gửi bếp.</Message>
+            )}
+            {expanded && (
               <View style={{ gap: 8 }}>
-                <Text style={ui.caption}>Món đặt trước · bỏ món cần chọn lý do</Text>
                 <View style={ui.row}>
-                  {(
-                    [
-                      ["CUSTOMER_DROPPED", "Khách bỏ"],
-                      ["SOLD_OUT", "Hết món"],
-                    ] as const
-                  ).map(([reason, label]) => (
+                  <Button
+                    title="−"
+                    accessibilityLabel={`Giảm số lượng ${menu.name}`}
+                    variant="secondary"
+                    disabled={!editable || draft.quantity <= 1}
+                    onPress={() => adjustDraft(draft, -1)}
+                  />
+                  <Text accessibilityLabel={`Số lượng ${menu.name}`} style={ui.heading}>
+                    {draft.quantity}
+                  </Text>
+                  <Button
+                    title="+"
+                    accessibilityLabel={`Tăng số lượng ${menu.name}`}
+                    variant="secondary"
+                    disabled={!editable || draft.quantity >= 99 || menu.status !== "AVAILABLE"}
+                    onPress={() => adjustDraft(draft, 1)}
+                  />
+                  {!draft.preorder && (
                     <Button
-                      key={reason}
-                      title={`Bỏ · ${label}`}
-                      accessibilityLabel={`Bỏ ${menu.name}, lý do ${label}`}
+                      title="Xóa món"
+                      accessibilityLabel={`Xóa ${menu.name} khỏi giỏ`}
                       variant="danger"
                       disabled={!editable}
-                      onPress={() =>
-                        act({
-                          type: "remove-draft",
-                          sessionId: session.id,
-                          draftId: draft.id,
-                          reason,
-                        })
-                      }
+                      onPress={() => adjustDraft(draft, "remove")}
                     />
-                  ))}
+                  )}
                 </View>
+                {draft.preorder && (
+                  <View style={{ gap: 8 }}>
+                    <Text style={ui.caption}>Món đặt trước · bỏ món cần chọn lý do</Text>
+                    <View style={ui.row}>
+                      {(
+                        [
+                          ["CUSTOMER_DROPPED", "Khách bỏ"],
+                          ["SOLD_OUT", "Hết món"],
+                        ] as const
+                      ).map(([reason, label]) => (
+                        <Button
+                          key={reason}
+                          title={`Bỏ · ${label}`}
+                          accessibilityLabel={`Bỏ ${menu.name}, lý do ${label}`}
+                          variant="danger"
+                          disabled={!editable}
+                          onPress={() =>
+                            act({
+                              type: "remove-draft",
+                              sessionId: session.id,
+                              draftId: draft.id,
+                              reason,
+                            })
+                          }
+                        />
+                      ))}
+                    </View>
+                  </View>
+                )}
+                <DraftNote
+                  key={draft.id}
+                  name={menu.name}
+                  note={draft.note}
+                  editable={editable}
+                  save={(note) => saveDraftNote(draft, note)}
+                />
               </View>
             )}
-            <DraftNote
-              key={`${draft.id}:${draft.note}`}
-              name={menu.name}
-              note={draft.note}
-              editable={editable}
-              save={(note) => edit(draft.quantity, note)}
-            />
           </View>
         );
       })}

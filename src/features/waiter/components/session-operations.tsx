@@ -1,16 +1,9 @@
 import { useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
-import {
-  AppIcon,
-  Button,
-  ConfirmDialog,
-  Message,
-  Section,
-  Select,
-  ui,
-} from "@/components/ui";
+import { Pressable, TextInput, View } from "react-native";
+import { Text } from "@/components/ui/text";
+import { AppIcon, Button, ConfirmDialog, Message, Section, Select, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
-import { colors, radius } from "@/theme";
+import { colors, fonts, radius } from "@/theme";
 import {
   canChangeSession,
   lastRejectedChange,
@@ -163,7 +156,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
     (s) => s.id !== session.id && allowed(s) && !shared.some((m) => m.session.id === s.id),
   );
   return (
-    <Section title="Ghép / tách bàn">
+    <Section title="Ghép, tách và đổi bàn">
       {!!shared.length && (
         <View
           style={{
@@ -172,7 +165,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
             backgroundColor: colors.primarySoft,
           }}
         >
-          <Text style={[ui.label, { color: colors.primaryDark, fontWeight: "600" }]}>
+          <Text style={[ui.label, { color: colors.primaryDark, fontFamily: fonts.medium }]}>
             Đang dùng chung hóa đơn với: {shared.map((m) => m.code).join(", ")}
           </Text>
         </View>
@@ -186,7 +179,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
             backgroundColor: colors.warningSoft,
           }}
         >
-          <Text style={[ui.label, { color: colors.warning, fontWeight: "600" }]}>
+          <Text style={[ui.label, { color: colors.warning, fontFamily: fonts.medium }]}>
             {pending.text}
           </Text>
           {pending.canWithdraw && (
@@ -208,8 +201,8 @@ export function SessionOperations({ session }: { session: TableSession }) {
       {!!error && <Message>{error}</Message>}
       {!mode && !pending && (
         <>
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            <View style={{ flex: 1 }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <View style={{ flexGrow: 1, flexBasis: 132 }}>
               <Button
                 title="Ghép hóa đơn"
                 variant="secondary"
@@ -219,7 +212,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
                 }}
               />
             </View>
-            <View style={{ flex: 1 }}>
+            <View style={{ flexGrow: 1, flexBasis: 132 }}>
               <Button
                 title="Tách bàn"
                 variant="secondary"
@@ -233,7 +226,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
                 }}
               />
             </View>
-            <View style={{ flex: 1 }}>
+            <View style={{ flexGrow: 1, flexBasis: 132 }}>
               <Button
                 title="Đổi bàn"
                 variant="secondary"
@@ -244,9 +237,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
               />
             </View>
           </View>
-          {!!splitBlock && (
-            <Text style={[ui.caption, { color: colors.danger }]}>{splitBlock}</Text>
-          )}
+          {!!splitBlock && <Text style={[ui.caption, { color: colors.danger }]}>{splitBlock}</Text>}
         </>
       )}
       {!!mode && mode !== "move" && (
@@ -312,7 +303,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
             }}
           >
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={[ui.label, { fontWeight: "600" }]}>Khách sang bàn mới</Text>
+              <Text style={[ui.label, { fontFamily: fonts.medium }]}>Khách sang bàn mới</Text>
               <Text style={ui.caption}>
                 Từ 1 đến {maxGuests} · bàn này còn {session.guests}
               </Text>
@@ -326,12 +317,10 @@ export function SessionOperations({ session }: { session: TableSession }) {
             />
           </View>
           {!!target && !splitRows.length && (
-            <Text style={ui.muted}>
-              Bàn chưa gọi món, bàn mới sẽ có hóa đơn riêng trống.
-            </Text>
+            <Text style={ui.muted}>Bàn chưa gọi món, bàn mới sẽ có hóa đơn riêng trống.</Text>
           )}
           {!!target && !!splitRows.length && (
-            <Text style={[ui.label, { fontWeight: "600" }]}>Món chuyển sang (không bắt buộc)</Text>
+            <Text style={[ui.label, { fontFamily: fonts.medium }]}>Món chuyển sang (không bắt buộc)</Text>
           )}
           {!!target && !!splitRows.length && (
             <View
@@ -419,11 +408,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
               <Button
                 title="Gửi yêu cầu tách"
                 disabled={
-                  busy ||
-                  !target ||
-                  session.guests == null ||
-                  count < 1 ||
-                  count >= session.guests
+                  busy || !target || session.guests == null || count < 1 || count >= session.guests
                 }
                 onPress={() => setConfirm("split")}
               />
@@ -462,7 +447,11 @@ export function SessionOperations({ session }: { session: TableSession }) {
       {confirm && (
         <ConfirmDialog
           title={
-            confirm === "merge" ? "Gửi yêu cầu ghép" : confirm === "split" ? "Gửi yêu cầu tách" : "Đổi bàn"
+            confirm === "merge"
+              ? "Gửi yêu cầu ghép"
+              : confirm === "split"
+                ? "Gửi yêu cầu tách"
+                : "Đổi bàn"
           }
           message={
             confirm === "merge"
