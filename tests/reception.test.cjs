@@ -5,7 +5,7 @@ const {
   DEMO_STAFF,
   restoreDemoState,
 } = require("../.cache/tests/tests/fixtures/demo-data.js");
-const { executeCommand } = require("../.cache/tests/tests/fixtures/reception-commands.js");
+const { canHandover, executeCommand } = require("../.cache/tests/tests/fixtures/reception-commands.js");
 const rules = require("../.cache/tests/src/features/reservations/rules.js");
 const { dayKey, addMinutes } = require("../.cache/tests/src/utils/dates.js");
 const {
@@ -48,11 +48,14 @@ test("multi-table handover validates total capacity and every selected table", (
     tableId: "a",
     tableIds: ["a", "b"],
   };
-  assert.equal(rules.canAssignTables(state, reservation, ["a", "b"], now).ok, true);
-  assert.equal(rules.canAssignTables(state, reservation, ["a"], now).ok, false);
-  assert.equal(rules.canHandover(state, reservation, now).ok, true);
+  const confirmed = { ...reservation, status: "CONFIRMED", arrivedAt: undefined };
+  assert.equal(rules.canAssignTables(state, confirmed, ["a", "b"], now).ok, true);
+  assert.equal(rules.canAssignTables(state, confirmed, ["a"], now).ok, false);
+  assert.equal(rules.canAssignTables(state, reservation, ["a", "b"], now).ok, false);
+  assert.deepEqual(rules.getReservationActions(reservation, now), []);
+  assert.equal(canHandover(state, reservation, now).ok, true);
   state.tables[1].status = "OCCUPIED";
-  assert.equal(rules.canHandover(state, reservation, now).ok, false);
+  assert.equal(canHandover(state, reservation, now).ok, false);
 });
 
 test("suggestTables prefers the smallest single table, else fewest tables of one area", () => {
@@ -269,8 +272,18 @@ test("không gán bàn thiếu chỗ hoặc đang tạm ngưng / dọn", () => {
 });
 test("bàn AVAILABLE vẫn bị chặn bởi giữ chỗ trùng giờ", () => {
   const s = seed();
-  assert.equal(s.tables.find((t) => t.id === "A02").status, "AVAILABLE");
-  assert.throws(() => run(s, { type: "assign", id: "r6", tableId: "A02" }), /trùng khung giờ/);
+  const table = s.tables.find((t) => t.id === "A02");
+  const reservation = get(s, "r6");
+  assert.equal(table.status, "AVAILABLE");
+  const result = rules.isTableAvailableForTimeRange(
+    s,
+    table,
+    { ...reservation, startsAt: reservation.arrivedAt },
+    reservation.id,
+    now,
+  );
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /trùng khung giờ/);
 });
 test("bàn có lịch tương lai vẫn dùng được ở giờ khác", () => {
   const s = seed();
@@ -327,7 +340,7 @@ test("check-in mở phiên và chiếm bàn, chặn quá sức chứa và check-
   assert.ok(s.tableSessions.some((t) => t.reservationId === r.id));
   assert.equal(s.tables.find((t) => t.id === "A02").status, "OCCUPIED");
   assert.throws(() => run(s, { type: "check-in", id: "r3", actualGuests: 4 }), /trước đó/);
-  assert.equal(rules.canHandover(s, r, now).ok, false);
+  assert.equal(canHandover(s, r, now).ok, false);
 });
 test("chặn check-in sai trạng thái hoặc số khách sai", () => {
   assert.throws(() => run(seed(), { type: "check-in", id: "r1", actualGuests: 2 }), /đã xác nhận/);

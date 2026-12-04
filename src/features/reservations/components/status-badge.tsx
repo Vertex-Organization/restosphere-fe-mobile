@@ -1,8 +1,9 @@
-import { Text, View } from "react-native";
+import { View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { AppIcon, ui, type IconName } from "@/components/ui";
 import { TABLE_LABELS } from "@/features/tables/labels";
 import type { TableStatus } from "@/features/tables/types";
-import { colors, radius } from "@/theme";
+import { colors, fonts, radius } from "@/theme";
 import { STATUS_LABELS } from "../labels";
 import type { ReservationStatus } from "../types";
 
@@ -48,7 +49,7 @@ export function StatusBadge({ status }: { status: ReservationStatus | TableStatu
       }}
     >
       <AppIcon name={icon} size={14} color={tone.ink} />
-      <Text style={[ui.caption, { fontWeight: "500", color: tone.ink, flexShrink: 1 }]}>
+      <Text style={[ui.caption, { fontFamily: fonts.medium, color: tone.ink, flexShrink: 1 }]}>
         {label}
       </Text>
     </View>

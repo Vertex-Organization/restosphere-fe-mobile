@@ -101,21 +101,11 @@ export function canAssignTable(
   tableId: string,
   now = new Date(),
 ): RuleResult {
-  if (!["CONFIRMED", "ARRIVED"].includes(r.status))
-    return no("Chỉ gán hoặc đổi bàn khi đã xác nhận hoặc khách đã đến, trước bàn giao.");
+  if (r.status !== "CONFIRMED" || r.arrivedAt)
+    return no("Chỉ gán hoặc đổi bàn cho lịch đã xác nhận khi khách chưa đến.");
   const table = state.tables.find((t) => t.id === tableId);
   if (!table) return no("Không tìm thấy bàn.");
-  return isTableAvailableForTimeRange(
-    state,
-    table,
-    {
-      ...r,
-      guests: r.actualGuests ?? r.guests,
-      startsAt: r.status === "ARRIVED" ? r.arrivedAt! : r.startsAt,
-    },
-    r.id,
-    now,
-  );
+  return isTableAvailableForTimeRange(state, table, r, r.id, now);
 }
 export function canAssignTables(
   state: ReceptionState,
@@ -123,13 +113,13 @@ export function canAssignTables(
   ids: string[],
   now = new Date(),
 ): RuleResult {
-  const guests = r.actualGuests ?? r.guests;
+  const guests = r.guests;
   if (!ids.length) return no("Chọn ít nhất một bàn.");
   if (new Set(ids).size !== ids.length || ids.length > guests)
     return no("Mỗi bàn cần ít nhất một khách.");
   let capacity = 0;
   for (const id of ids) {
-    const check = canAssignTable(state, { ...r, guests: 1, actualGuests: 1 }, id, now);
+    const check = canAssignTable(state, { ...r, guests: 1 }, id, now);
     if (!check.ok) return check;
     capacity += state.tables.find((t) => t.id === id)!.capacity;
   }
@@ -195,10 +185,10 @@ export function canConfirmReservation(
   return yes;
 }
 export function canCheckIn(r: Reservation, now = new Date(), earlyMinutes = 60): RuleResult {
-  if (r.status !== "CONFIRMED")
-    return no(r.arrivedAt ? "Khách đã được check-in trước đó." : "Chỉ check-in lịch đã xác nhận.");
+  if (r.status !== "CONFIRMED" || r.arrivedAt)
+    return no(r.arrivedAt ? "Đã ghi nhận khách đến trước đó." : "Chỉ đón khách với lịch đã xác nhận.");
   return now < addMinutes(r.startsAt, -earlyMinutes)
-    ? no(`Chỉ check-in sớm tối đa ${earlyMinutes} phút trước giờ hẹn.`)
+    ? no(`Chỉ đón khách sớm tối đa ${earlyMinutes} phút trước giờ hẹn.`)
     : yes;
 }
 const hhmm = (m: number) =>
@@ -219,21 +209,13 @@ export function openingHoursError(
   if (m < open || (walkIn ? m + 1 : m + duration) > close)
     return `Nhà hàng mở ${hhmm(open)}–${hhmm(close)}; giờ đến + thời lượng phải nằm trong giờ mở cửa.`;
 }
-export function canHandover(state: ReceptionState, r: Reservation, now = new Date()): RuleResult {
-  if (r.status !== "ARRIVED") return no("Khách phải check-in trước khi bàn giao.");
-  const ids = reservationTableIds(r);
-  if (!ids.length) return no("Cần gán bàn trước khi bàn giao.");
-  if (ids.some((id) => state.tables.find((t) => t.id === id)?.status !== "AVAILABLE"))
-    return no("Chưa thể bàn giao vì bàn chưa sẵn sàng.");
-  return canAssignTables(state, { ...r, arrivedAt: now.toISOString() }, ids, now);
-}
 export function canMarkNoShow(
   r: Reservation,
   now = new Date(),
   noShowMinutes = DEFAULT_SETTINGS.noShowMinutes,
 ): RuleResult {
-  if (r.status !== "CONFIRMED")
-    return no("Chỉ đánh dấu không đến cho lịch đã xác nhận và chưa check-in.");
+  if (r.status !== "CONFIRMED" || r.arrivedAt)
+    return no("Chỉ đánh dấu không đến khi lịch đã xác nhận và khách chưa đến.");
   return lateMinutes(r, now) >= noShowMinutes
     ? yes
     : no(`Cần chờ ít nhất ${noShowMinutes} phút sau giờ hẹn.`);
@@ -252,6 +234,7 @@ export function getReservationActions(
         ? ["confirm", "edit", "cancel"]
         : ["confirm", "reject", "edit", "cancel"];
     case "CONFIRMED":
+      if (r.arrivedAt) return [];
       return [
         "assign",
         "check-in",
@@ -259,8 +242,6 @@ export function getReservationActions(
         "cancel",
         ...(canMarkNoShow(r, now, noShowMinutes).ok ? ["no-show" as const] : []),
       ];
-    case "ARRIVED":
-      return ["assign", "handover"];
     default:
       return [];
   }

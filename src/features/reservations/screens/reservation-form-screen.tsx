@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Text } from "react-native";
+import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
 import {
   Button,
@@ -14,15 +14,15 @@ import {
   ui,
 } from "@/components/ui";
 import { errorField } from "@/features/auth/api";
+import { TableGrid } from "@/features/tables/components/table-grid";
 import { TableItem } from "@/features/tables/components/table-item";
 import { useApp } from "@/store/app-store";
-import { addMinutes } from "@/utils/dates";
+import { addMinutes, dayKey } from "@/utils/dates";
 import {
   bookingDay,
   closedDayMessage,
   closedDayOn,
   dayMonthYear,
-  getAvailableTables,
   lastBookableDay,
   getReservationActions,
   isTableAvailableForTimeRange,
@@ -46,7 +46,7 @@ const FIELDS = [
 ];
 
 export default function ReservationFormScreen() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, day } = useLocalSearchParams<{ id?: string; day?: string }>();
   const { state, now } = useApp();
   const r = state.reservations.find((item) => item.id === id);
   if (
@@ -64,28 +64,38 @@ export default function ReservationFormScreen() {
         />
       </Screen>
     );
-  return <ReservationForm key={id ?? "new"} reservation={r} />;
+  return <ReservationForm key={id ?? day ?? "new"} reservation={r} bookingDate={day} />;
 }
-export function WalkInScreen() {
-  return <ReservationForm walkIn />;
-}
-
 function ReservationForm({
   reservation: r,
-  walkIn = false,
+  bookingDate,
 }: {
   reservation?: Reservation;
-  walkIn?: boolean;
+  bookingDate?: string;
 }) {
   const { state, now, run } = useApp();
   const [counter, setCounter] = useState(false);
   const [name, setName] = useState(r?.customer.name ?? "");
   const [phone, setPhone] = useState(r?.customer.phone ?? "");
-  const [date, setDate] = useState(r ? new Date(r.startsAt) : addMinutes(now, 60));
+  const [date, setDate] = useState(() => {
+    if (r) return new Date(r.startsAt);
+    const fallback = addMinutes(now, 60);
+    if (!bookingDate || !/^\d{4}-\d{2}-\d{2}$/.test(bookingDate)) return fallback;
+    const picked = new Date(`${bookingDate}T12:00:00`);
+    picked.setHours(fallback.getHours(), fallback.getMinutes());
+    const last = lastBookableDay(state.settings);
+    return Number.isFinite(picked.getTime()) &&
+      dayKey(picked) === bookingDate &&
+      picked >= now &&
+      (!last || bookingDate <= dayKey(last))
+      ? picked
+      : fallback;
+  });
   const [guests, setGuests] = useState(String(r?.guests ?? 2));
   const [duration, setDuration] = useState(String(r?.duration ?? 90));
   const [areaId, setArea] = useState(r?.areaId ?? "");
   const [tableIds, setTables] = useState<string[]>(r ? reservationTableIds(r) : []);
+  const [showUnavailable, setShowUnavailable] = useState(false);
   const [notes, setNotes] = useState(r?.notes ?? "");
   const [specialRequests, setSpecial] = useState(r?.specialRequests ?? "");
   const [error, setError] = useState("");
@@ -95,7 +105,7 @@ function ReservationForm({
   const input: ReservationInput = {
     customer: { name, phone },
     counter,
-    startsAt: (walkIn ? now : date).toISOString(),
+    startsAt: date.toISOString(),
     guests: Number(guests),
     duration: Number(duration),
     areaId: areaId || undefined,
@@ -106,21 +116,29 @@ function ReservationForm({
     occasion: r?.occasion,
     preorder: r?.preorder,
   };
-  const available = getAvailableTables(state, { ...input, guests: 1 }, r?.id, now).filter(
-    (t) => !walkIn || t.status === "AVAILABLE",
+  const tableOptions = state.tables
+    .filter((table) => !areaId || table.areaId === areaId)
+    .map((table) => {
+      const check = isTableAvailableForTimeRange(state, table, { ...input, guests: 1 }, r?.id, now);
+      return {
+        table,
+        selected: tableIds.includes(table.id),
+        reason: check.ok ? undefined : check.reason,
+      };
+    });
+  const unavailableCount = tableOptions.filter(({ reason }) => !!reason).length;
+  const selectedCapacity = state.tables.reduce(
+    (total, table) => total + (tableIds.includes(table.id) ? table.capacity : 0),
+    0,
   );
   const duplicates = isValidPhone(phone) ? samePhoneOverlaps(state, input, r?.id) : [];
   async function save() {
-    const actualInput = {
-      ...input,
-      startsAt: walkIn ? new Date().toISOString() : input.startsAt,
-    };
     setError("");
     setField("");
     try {
       const id = r
-        ? (await run({ type: "edit", id: r.id, input: actualInput }), r.id)
-        : await run({ type: "create", input: actualInput, walkIn });
+        ? (await run({ type: "edit", id: r.id, input }), r.id)
+        : await run({ type: "create", input });
       if (id) router.replace(`/reception/reservations/${id}`);
     } catch (e) {
       setError((e as Error).message);
@@ -140,22 +158,10 @@ function ReservationForm({
     <Screen>
       <Stack.Screen
         options={{
-          title: walkIn ? "Khách trực tiếp" : r ? `Sửa ${r.code}` : "Tạo đặt bàn",
+          title: r ? `Sửa ${r.code}` : "Tạo đặt bàn",
         }}
       />
-      <Text style={ui.heading}>
-        {walkIn
-          ? "Tiếp nhận ngay tại nhà hàng"
-          : r
-            ? "Cập nhật thông tin lịch đặt"
-            : "Đặt bàn qua điện thoại"}
-      </Text>
-      <Text style={ui.muted}>
-        {walkIn
-          ? "Chọn bàn sẵn sàng. Khách được ghi nhận đã đến, sau đó bàn giao cho phục vụ."
-          : "Lịch mới ở trạng thái chờ xác nhận và chưa giữ bàn."}
-      </Text>
-      {!walkIn && !r && (
+      {!r && (
         <Select
           label="Nguồn đặt bàn"
           value={counter ? "counter" : "phone"}
@@ -196,23 +202,21 @@ function ReservationForm({
           error={fieldError("guests")}
         />
       </Section>
-      {!walkIn && (
-        <Section title="Thời gian">
-          <DateField
-            label="Ngày đặt *"
-            value={date}
-            onChange={changeDate}
-            minimumDate={now}
-            maximumDate={lastBookableDay(state.settings)}
-            hint={
-              state.settings.lastBookableDate
-                ? `Nhận đặt bàn đến hết ngày ${dayMonthYear(state.settings.lastBookableDate)}.`
-                : undefined
-            }
-          />
-          <DateField label="Giờ đến *" mode="time" value={date} onChange={changeDate} />
-        </Section>
-      )}
+      <Section title="Thời gian">
+        <DateField
+          label="Ngày đặt *"
+          value={date}
+          onChange={changeDate}
+          minimumDate={now}
+          maximumDate={lastBookableDay(state.settings)}
+          hint={
+            state.settings.lastBookableDate
+              ? `Nhận đặt bàn đến hết ngày ${dayMonthYear(state.settings.lastBookableDate)}.`
+              : undefined
+          }
+        />
+        <DateField label="Giờ đến *" mode="time" value={date} onChange={changeDate} />
+      </Section>
       {closedDayOn(bookingDay(date, state.settings), state.settings) && !fieldError("startsAt") && (
         <Message kind="info">
           {closedDayMessage(
@@ -244,67 +248,72 @@ function ReservationForm({
         ]}
       />
       {!!fieldError("areaId") && <Message>{fieldError("areaId")}</Message>}
-      <Field
-        label="Ghi chú"
-        value={notes}
-        onChangeText={setNotes}
-        multiline
-        error={fieldError("notes")}
-      />
-      <Field
-        label="Yêu cầu đặc biệt"
-        value={specialRequests}
-        onChangeText={setSpecial}
-        multiline
-        error={fieldError("specialRequests")}
-      />
-      <Section title="Chọn bàn · có thể chọn nhiều bàn">
-        {!available.length && (
-          <Message>
-            Không có bàn sẵn sàng đủ sức chứa và không trùng lịch. Chưa thể tiếp nhận khách.
-          </Message>
+      <Section
+        title="Ghi chú và yêu cầu đặc biệt"
+        collapsible={!fieldError("notes", "specialRequests")}
+      >
+        <Field
+          label="Ghi chú"
+          value={notes}
+          onChangeText={setNotes}
+          multiline
+          error={fieldError("notes")}
+        />
+        <Field
+          label="Yêu cầu đặc biệt"
+          value={specialRequests}
+          onChangeText={setSpecial}
+          multiline
+          error={fieldError("specialRequests")}
+        />
+      </Section>
+      <Section
+        title={
+          tableIds.length ? `Đã chọn ${tableIds.length} bàn · ${selectedCapacity} chỗ` : "Chọn bàn"
+        }
+      >
+        <Text style={ui.caption}>
+          Có thể chọn bàn ngay hoặc xếp bàn sau khi xác nhận lịch.
+        </Text>
+        {tableOptions.length === unavailableCount && (
+          <Message kind="info">Không có bàn phù hợp với khu vực và khung giờ đã chọn.</Message>
         )}
-        {state.tables
-          .filter((t) => !areaId || t.areaId === areaId)
-          .map((t) => {
-            const check = isTableAvailableForTimeRange(
-              state,
-              t,
-              { ...input, guests: 1 },
-              r?.id,
-              now,
-            );
-            return (
-              <TableItem
-                key={t.id}
-                table={t}
-                selected={tableIds.includes(t.id)}
-                reason={
-                  !check.ok
-                    ? check.reason
-                    : walkIn && t.status !== "AVAILABLE"
-                      ? "Bàn chưa sẵn sàng để tiếp nhận ngay."
-                      : undefined
-                }
-                onPress={() =>
-                  setTables(
-                    tableIds.includes(t.id)
-                      ? tableIds.filter((id) => id !== t.id)
-                      : [...tableIds, t.id],
-                  )
-                }
-              />
-            );
-          })}
+        <TableGrid
+          data={
+            showUnavailable
+              ? tableOptions
+              : tableOptions.filter(({ reason, selected }) => !reason || selected)
+          }
+          keyExtractor={({ table }) => table.id}
+          renderCard={({ table, selected, reason }) => (
+            <TableItem
+              table={table}
+              selected={selected}
+              reason={reason}
+              onPress={() =>
+                setTables((ids) =>
+                  selected ? ids.filter((id) => id !== table.id) : [...ids, table.id],
+                )
+              }
+            />
+          )}
+        />
+        {!!unavailableCount && (
+          <Button
+            title={
+              showUnavailable ? "Ẩn bàn không phù hợp" : `Xem ${unavailableCount} bàn không phù hợp`
+            }
+            variant="secondary"
+            size="sm"
+            onPress={() => setShowUnavailable((visible) => !visible)}
+          />
+        )}
       </Section>
       {!!fieldError("tableId") && <Message>{fieldError("tableId")}</Message>}
-      {!available.length && !walkIn && (
-        <Message>
-          Không có bàn phù hợp khung giờ và số khách hiện tại. Hãy điều chỉnh thông tin trước khi
-          lưu.
-        </Message>
-      )}
-      <Button title={walkIn ? "Xác nhận khách đã đến · Tiếp tục" : "Lưu đặt bàn"} onPress={save} />
+      <Button
+        title={r ? "Lưu thay đổi" : "Lưu đặt bàn"}
+        onPress={save}
+      />
       <Button title="Hủy thao tác" variant="secondary" onPress={() => setDiscard(true)} />
       {discard && (
         <ConfirmDialog

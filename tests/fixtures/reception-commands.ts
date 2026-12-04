@@ -6,7 +6,6 @@ import {
   canAssignTables,
   canCheckIn,
   canConfirmReservation,
-  canHandover,
   canMarkNoShow,
   getReservationActions,
   isTableAvailableForTimeRange,
@@ -19,15 +18,43 @@ import type {
   ReceptionCommand,
   ReceptionState,
   Reservation,
+  ReservationInput,
   RuleResult,
 } from "../../src/features/reservations/types";
+
+type FixtureCommand =
+  | Exclude<ReceptionCommand, { type: "create" }>
+  | { type: "create"; input: ReservationInput; walkIn?: boolean }
+  | { type: "handover"; id: string };
+
+// The fixture still exercises snapshots from the old check-in workflow.
+export function canHandover(state: ReceptionState, r: Reservation, now: Date): RuleResult {
+  if (r.status !== "ARRIVED")
+    return { ok: false, reason: "Khách phải được ghi nhận đã đến trước khi bàn giao." };
+  const ids = reservationTableIds(r);
+  if (!ids.length) return { ok: false, reason: "Cần gán bàn trước khi bàn giao." };
+  if (ids.some((id) => state.tables.find((t) => t.id === id)?.status !== "AVAILABLE"))
+    return { ok: false, reason: "Chưa thể bàn giao vì bàn chưa sẵn sàng." };
+  return canAssignTables(
+    state,
+    {
+      ...r,
+      status: "CONFIRMED",
+      arrivedAt: undefined,
+      startsAt: now.toISOString(),
+      guests: r.actualGuests ?? r.guests,
+    },
+    ids,
+    now,
+  );
+}
 
 function assertRule(result: RuleResult): void {
   if (!result.ok) throw new Error(result.reason);
 }
 export function executeCommand(
   current: ReceptionState,
-  command: ReceptionCommand,
+  command: FixtureCommand,
   now = new Date(),
 ): { state: ReceptionState; reservationId?: string } {
   if (!isReceptionist(current.session?.role))
@@ -142,11 +169,10 @@ export function executeCommand(
     throw new Error("Thu cọc payOS cần máy chủ; fixture không mô phỏng thanh toán.");
   }
   if (command.type === "handover" && r.status === "SEATED") return { state, reservationId: r.id };
-  const action = command.type === "edit" ? "edit" : command.type;
+  const action = command.type;
   if (
-    !getReservationActions(r, now, state.session!.role, state.settings.noShowMinutes).includes(
-      action,
-    )
+    action !== "handover" &&
+    !getReservationActions(r, now, state.session!.role, state.settings.noShowMinutes).includes(action)
   ) {
     if (command.type === "check-in") assertRule(canCheckIn(r));
     if (command.type === "no-show") assertRule(canMarkNoShow(r, now, state.settings.noShowMinutes));

@@ -1,8 +1,9 @@
 import { router } from "expo-router";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { AppIcon, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
-import { colors, radius, typography } from "@/theme";
+import { colors, fonts, radius, typography } from "@/theme";
 import { lateMinutes, timeLabel } from "@/utils/dates";
 import { STATUS_LABELS } from "../labels";
 import { reservationTableIds, samePhoneOverlaps, tableCodes } from "../rules";
@@ -13,10 +14,12 @@ export function ReservationListItem({
   reservation: r,
   onPress,
   trailing,
+  compact = false,
 }: {
   reservation: Reservation;
   onPress?(): void;
   trailing?: React.ReactNode;
+  compact?: boolean;
 }) {
   const { now, state } = useApp();
   const late = r.status === "CONFIRMED" ? lateMinutes(r, now) : 0;
@@ -28,6 +31,10 @@ export function ReservationListItem({
   return (
     <View
       style={{
+        flexDirection: compact ? "row" : "column",
+        alignItems: compact ? "center" : "stretch",
+        gap: compact ? 8 : 0,
+        paddingRight: compact ? 8 : 0,
         backgroundColor: colors.white,
         borderRadius: radius.control,
         borderCurve: "continuous",
@@ -43,56 +50,77 @@ export function ReservationListItem({
         accessibilityLabel={`${r.code}, ${r.customer.name}, ${STATUS_LABELS[r.status]}`}
         onPress={onPress ?? (() => router.push(`/reception/reservations/${r.id}`))}
         style={({ pressed }) => ({
-          padding: 12,
-          gap: 10,
+          flex: compact ? 1 : undefined,
+          minWidth: 0,
+          minHeight: compact ? 44 : undefined,
+          padding: compact ? 8 : 12,
+          paddingRight: compact ? 0 : 12,
+          gap: compact ? 3 : 10,
           backgroundColor: pressed ? colors.surface : colors.white,
         })}
       >
-        <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}>
-          <View style={{ minWidth: 50, paddingVertical: 2, gap: 2 }}>
-            <Text
-              style={{
-                ...typography.heading,
-                color: late > 0 ? colors.warning : colors.ink,
-                fontVariant: ["tabular-nums"],
-              }}
-            >
-              {timeLabel(r.startsAt)}
+        {compact ? (
+          <>
+            <Text style={[ui.label, { fontFamily: fonts.medium }]} numberOfLines={2}>
+              {r.customer.name}
             </Text>
-            <Text style={ui.caption}>{r.duration} phút</Text>
-          </View>
-          <View style={{ width: 1, alignSelf: "stretch", backgroundColor: colors.border }} />
-          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-            <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-              <Text style={[ui.text, { fontWeight: "600", flex: 1 }]}>{r.customer.name}</Text>
-              <AppIcon name="chevron-forward" size={16} color={colors.subtle} />
-            </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <AppIcon name="people-outline" size={14} color={colors.muted} />
-              <Text style={ui.caption}>{r.actualGuests ?? r.guests} khách</Text>
-              <Text style={ui.caption}>·</Text>
-              <Text style={ui.caption}>
-                {tableIds.length ? `Bàn ${tableCodes(state.tables, tableIds)}` : "Chưa gán bàn"}
+            <Text style={ui.caption}>
+              {timeLabel(r.startsAt)} · {r.actualGuests ?? r.guests} khách
+              {tableIds.length ? ` · Bàn ${tableCodes(state.tables, tableIds)}` : ""}
+            </Text>
+            <Text style={[ui.caption, { color: tone.ink }]}>{STATUS_LABELS[r.status]}</Text>
+          </>
+        ) : (
+          <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}>
+            <View style={{ minWidth: 50, paddingVertical: 2, gap: 2 }}>
+              <Text
+                style={{
+                  ...typography.heading,
+                  color: late > 0 ? colors.warning : colors.ink,
+                  fontVariant: ["tabular-nums"],
+                }}
+              >
+                {timeLabel(r.startsAt)}
               </Text>
+              <Text style={ui.caption}>{r.duration} phút</Text>
+            </View>
+            <View style={{ width: 1, alignSelf: "stretch", backgroundColor: colors.border }} />
+            <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+              <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+                <Text style={[ui.text, { fontFamily: fonts.medium, flex: 1 }]}>{r.customer.name}</Text>
+                <AppIcon name="chevron-forward" size={16} color={colors.subtle} />
+              </View>
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}
+              >
+                <AppIcon name="people-outline" size={14} color={colors.muted} />
+                <Text style={ui.caption}>{r.actualGuests ?? r.guests} khách</Text>
+                <Text style={ui.caption}>·</Text>
+                <Text style={ui.caption}>
+                  {tableIds.length ? `Bàn ${tableCodes(state.tables, tableIds)}` : "Chưa gán bàn"}
+                </Text>
+              </View>
             </View>
           </View>
-        </View>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: 8,
-          }}
-        >
-          <StatusBadge status={r.status} />
-          <Text style={[ui.caption, { fontVariant: ["tabular-nums"] }]}>{r.code}</Text>
-        </View>
+        )}
+        {!compact && (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 8,
+            }}
+          >
+            <StatusBadge status={r.status} />
+            <Text style={[ui.caption, { fontVariant: ["tabular-nums"] }]}>{r.code}</Text>
+          </View>
+        )}
         {r.status === "PENDING" && r.deposit && !r.deposit.paidAt && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
             <AppIcon name="cash-outline" size={14} color={colors.warning} />
-            <Text style={[ui.caption, { color: colors.warning }]}>
+            <Text style={[ui.caption, { color: colors.warning, flexShrink: 1 }]}>
               Chờ cọc {r.deposit.amount.toLocaleString("vi-VN")}đ
             </Text>
           </View>
@@ -100,7 +128,7 @@ export function ReservationListItem({
         {r.deposit?.paidAt && ["PENDING", "CONFIRMED", "ARRIVED"].includes(r.status) && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
             <AppIcon name="checkmark-circle-outline" size={14} color={colors.success} />
-            <Text style={[ui.caption, { color: colors.success }]}>
+            <Text style={[ui.caption, { color: colors.success, flexShrink: 1 }]}>
               Đã cọc {r.deposit.amount.toLocaleString("vi-VN")}đ
             </Text>
           </View>
@@ -122,7 +150,11 @@ export function ReservationListItem({
           </View>
         )}
       </Pressable>
-      {trailing && <View style={{ paddingHorizontal: 12, paddingBottom: 12 }}>{trailing}</View>}
+      {trailing && (
+        <View style={compact ? { maxWidth: "42%" } : { paddingHorizontal: 12, paddingBottom: 12 }}>
+          {trailing}
+        </View>
+      )}
     </View>
   );
 }

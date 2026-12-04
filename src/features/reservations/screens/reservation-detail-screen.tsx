@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Linking, Share, Text, View } from "react-native";
+import { Linking, Share, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { PaymentQr } from "@/components/ui/payment-qr";
 import { Screen } from "@/components/layout/screen";
 import {
@@ -13,7 +14,7 @@ import {
   ui,
 } from "@/components/ui";
 import { useApp } from "@/store/app-store";
-import { colors } from "@/theme";
+import { colors, fonts } from "@/theme";
 import { dateTimeLabel, timeLabel } from "@/utils/dates";
 import { StatusBadge } from "../components/status-badge";
 import { SOURCE_LABELS } from "../labels";
@@ -30,8 +31,7 @@ const ACTION_LABELS: Record<ReservationAction, string> = {
   cancel: "Hủy lịch",
   edit: "Chỉnh sửa",
   assign: "Gán / đổi bàn",
-  "check-in": "Nhận khách",
-  handover: "Bàn giao cho phục vụ",
+  "check-in": "Đón khách",
   "no-show": "Đánh dấu không đến",
 };
 export default function ReservationDetailScreen() {
@@ -64,11 +64,7 @@ export default function ReservationDetailScreen() {
       ? "confirm"
       : r.status === "CONFIRMED"
         ? "check-in"
-        : r.status === "ARRIVED"
-          ? table
-            ? "handover"
-            : "assign"
-          : undefined;
+        : undefined;
   const awaitingDeposit = r.status === "PENDING" && !!r.deposit && !r.deposit.paidAt;
   const primaryAction =
     !awaitingDeposit && nextAction && actions.includes(nextAction) ? nextAction : undefined;
@@ -101,33 +97,33 @@ export default function ReservationDetailScreen() {
     else if (action === "edit") router.push(`/reception/reservations/form?id=${id}`);
     else if (action === "assign") router.push(`/reception/reservations/assign?id=${id}`);
     else if (action === "check-in") router.push(`/reception/check-in?id=${id}`);
-    else if (action === "handover") router.push(`/reception/handover?id=${id}`);
   }
   const topError = error?.at === "top" && <Message>{error.text}</Message>;
   const bottomError = error?.at === "bottom" && <Message>{error.text}</Message>;
   return (
-    <Screen>
-      <View style={ui.row}>
-        <Text style={ui.title}>{r.code}</Text>
-        <StatusBadge status={r.status} />
-      </View>
-      <View style={{ gap: 4 }}>
-        <Text style={ui.heading}>{r.customer.name}</Text>
-        <Text style={ui.muted}>
-          {dateTimeLabel(r.startsAt)} · {r.actualGuests ?? r.guests} khách
+    <Screen contentContainerStyle={{ gap: 10, paddingTop: 10 }}>
+      <View style={[ui.panel, { gap: 6 }]}>
+        <View style={ui.row}>
+          <Text accessibilityRole="header" style={[ui.heading, { flexShrink: 1 }]}>
+            {r.customer.name}
+          </Text>
+          <StatusBadge status={r.status} />
+        </View>
+        <Text style={ui.caption}>{r.code}</Text>
+        <Text style={ui.label}>
+          {dateTimeLabel(r.startsAt)} · {r.actualGuests ?? r.guests} khách ·{" "}
+          {tableLabel ? `Bàn ${tableLabel}` : "Chưa gán bàn"}
         </Text>
         {r.customer.phone ? (
           <Text
             accessibilityRole="link"
             accessibilityLabel={`Gọi ${r.customer.phone}`}
             onPress={() => Linking.openURL(`tel:${r.customer.phone}`)}
-            style={[ui.text, { color: colors.primary, fontWeight: "600" }]}
+            style={[ui.text, { color: colors.primary, fontFamily: fonts.medium }]}
           >
             Gọi {r.customer.phone}
           </Text>
-        ) : (
-          <Text style={ui.muted}>Không có số điện thoại</Text>
-        )}
+        ) : null}
       </View>
       {(r.deposit || !!preorderText) && (
         <View style={ui.panel}>
@@ -146,18 +142,8 @@ export default function ReservationDetailScreen() {
       )}
       {awaitingDeposit && (
         <Message kind="info">
-          Thu cọc trước {dateTimeLabel(r.deposit!.dueAt)}. Không hoàn cọc khi hủy hoặc không đến. Lễ
-          tân không nhận tiền mặt; chuyển khách đến thu ngân. Trạng thái tự cập nhật sau khi máy chủ
-          nhận thanh toán.
-        </Message>
-      )}
-      {r.status === "PENDING" && !awaitingDeposit && (
-        <Message kind="info">
-          Lịch chưa được giữ bàn. Khi xác nhận, hệ thống sẽ tự giữ một bàn phù hợp
-          {suggested.length > 1
-            ? `, hoặc ghép ${suggested.length} bàn cùng khu nếu không có bàn đủ lớn`
-            : ""}
-          .
+          Hạn thu cọc {dateTimeLabel(r.deposit!.dueAt)}. Thu tiền mặt tại quầy thu ngân. Cọc không
+          hoàn khi hủy hoặc không đến.
         </Message>
       )}
       {duplicates.length > 0 && (
@@ -181,12 +167,16 @@ export default function ReservationDetailScreen() {
           không; nếu không, dùng “Gán / đổi bàn” để chọn lại.
         </Message>
       )}
-      {r.status === "CONFIRMED" && (
-        <Text style={ui.muted}>
-          Nếu khách trễ quá {state.settings.noShowMinutes} phút, lịch sẽ tự chuyển sang “Không đến”.
-        </Text>
-      )}
       {topError}
+      {primaryAction && (
+        <Button title={ACTION_LABELS[primaryAction]} onPress={() => act(primaryAction, "top")} />
+      )}
+      {(!!r.notes || !!r.specialRequests) && (
+        <View style={[ui.panel, { gap: 4, backgroundColor: colors.warningSoft }]}>
+          <Text style={[ui.label, { color: colors.warning }]}>Lưu ý của khách</Text>
+          <Text style={ui.text}>{[r.notes, r.specialRequests].filter(Boolean).join("\n")}</Text>
+        </View>
+      )}
       {awaitingDeposit && actions.length > 0 && (
         <Section title="Thu cọc">
           {r.deposit?.cashRequestedAt && (
@@ -258,10 +248,7 @@ export default function ReservationDetailScreen() {
           />
         </Section>
       )}
-      {primaryAction && (
-        <Button title={ACTION_LABELS[primaryAction]} onPress={() => act(primaryAction, "top")} />
-      )}
-      <View style={ui.panel}>
+      <Section title="Chi tiết lịch đặt" collapsible>
         <DetailRow
           label="Khách dự kiến / thực tế"
           value={`${r.guests} / ${r.actualGuests ?? "Chưa đến"}`}
@@ -286,12 +273,10 @@ export default function ReservationDetailScreen() {
         {r.email && <DetailRow label="Email" value={r.email} />}
         {r.occasion && <DetailRow label="Dịp đặc biệt" value={r.occasion} />}
         <DetailRow label="Nguồn đặt bàn" value={SOURCE_LABELS[r.source]} />
-        <DetailRow label="Ghi chú" value={r.notes || "Không có"} />
-        <DetailRow label="Yêu cầu đặc biệt" value={r.specialRequests || "Không có"} />
+
         {r.arrivedAt && <DetailRow label="Khách đến lúc" value={dateTimeLabel(r.arrivedAt)} />}
-        {r.handedOverAt && <DetailRow label="Bàn giao lúc" value={dateTimeLabel(r.handedOverAt)} />}
         {r.reason && <DetailRow label="Lý do" value={r.reason} />}
-      </View>
+      </Section>
       {depositOpen && r.deposit && (
         <ConfirmDialog
           title="Chuyển thu ngân thu cọc"
@@ -307,13 +292,8 @@ export default function ReservationDetailScreen() {
           }}
         />
       )}
-      {!actions.length && (
-        <Message kind="info">
-          Lịch này chỉ để xem. Thanh toán và dọn bàn do phục vụ và thu ngân xử lý.
-        </Message>
-      )}
       {(!!otherActions.length || canRequestException) && (
-        <Section title="Thao tác khác">
+        <Section title="Thao tác khác" collapsible>
           {bottomError}
           {otherActions.map((action) => (
             <Button
@@ -336,7 +316,7 @@ export default function ReservationDetailScreen() {
           )}
         </Section>
       )}
-      <Section title="Lịch sử">
+      <Section title="Lịch sử" collapsible>
         {r.history
           .slice()
           .reverse()
