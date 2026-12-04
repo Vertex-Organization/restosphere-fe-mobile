@@ -1,5 +1,5 @@
 import { StyleSheet } from "react-native";
-import { colors, layout, radius, shadows, typography } from "@/theme";
+import { colors, fonts, layout, radius, shadows, typography } from "@/theme";
 
 export const ui = StyleSheet.create({
   title: {
@@ -11,7 +11,7 @@ export const ui = StyleSheet.create({
     color: colors.ink,
   },
   text: { ...typography.body, color: colors.ink },
-  muted: { ...typography.label, fontWeight: "400", color: colors.muted },
+  muted: { ...typography.label, fontFamily: fonts.regular, color: colors.muted },
   label: { ...typography.label, color: colors.ink },
   caption: { ...typography.caption, color: colors.muted },
   row: {

@@ -1,5 +1,12 @@
 import type { ReactNode } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  View,
+  type ScrollViewProps,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button, Message, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
@@ -10,11 +17,13 @@ export function Screen({
   scroll = true,
   login = false,
   tabbed = false,
+  contentContainerStyle,
 }: {
   children: ReactNode;
   scroll?: boolean;
   login?: boolean;
   tabbed?: boolean;
+  contentContainerStyle?: ScrollViewProps["contentContainerStyle"];
 }) {
   const { notice, storageError, retrySave, dismissNotice, busy } = useApp();
   return (
@@ -55,7 +64,10 @@ export function Screen({
         style={{ flex: 1 }}
       >
         {scroll ? (
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={ui.content}>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[ui.content, contentContainerStyle]}
+          >
             {children}
           </ScrollView>
         ) : (

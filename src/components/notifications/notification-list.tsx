@@ -1,6 +1,7 @@
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { AppIcon, FilterChip, type IconName, ui } from "@/components/ui";
-import { colors, radius } from "@/theme";
+import { colors, fonts, radius, spacing } from "@/theme";
 import { dateTimeLabel } from "@/utils/dates";
 
 export function NotificationListHeader({
@@ -31,7 +32,7 @@ export function NotificationListHeader({
       >
         <Text style={ui.muted}>
           <Text
-            style={[ui.label, { color: unread ? colors.primary : colors.ink, fontWeight: "700" }]}
+            style={[ui.label, { color: unread ? colors.primary : colors.ink, fontFamily: fonts.bold }]}
           >
             {unread} chưa đọc
           </Text>{" "}
@@ -103,8 +104,9 @@ export function NotificationRow({
       onPress={onPress}
       style={({ pressed }) => ({
         flexDirection: "row",
-        gap: 12,
-        padding: 14,
+        gap: spacing.compact,
+        paddingHorizontal: 14,
+        paddingVertical: spacing.sm,
         borderLeftWidth: 3,
         borderLeftColor: unread ? ink : colors.white,
         borderBottomWidth: 1,
@@ -114,26 +116,26 @@ export function NotificationRow({
     >
       <View
         style={{
-          width: 34,
-          height: 34,
+          width: 30,
+          height: 30,
           borderRadius: radius.control,
           alignItems: "center",
           justifyContent: "center",
           backgroundColor: tint,
         }}
       >
-        <AppIcon name={icon} color={ink} size={19} />
+        <AppIcon name={icon} color={ink} size={17} />
       </View>
-      <View style={{ flex: 1, gap: 4 }}>
+      <View style={{ flex: 1, gap: 2 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text style={[ui.caption, { color: ink, fontWeight: "500", flex: 1 }]}>{category}</Text>
+          <Text style={[ui.caption, { color: ink, fontFamily: fonts.medium, flex: 1 }]}>{category}</Text>
           {unread && (
             <View
               style={{ width: 7, height: 7, borderRadius: radius.full, backgroundColor: ink }}
             />
           )}
         </View>
-        <Text style={[ui.text, { fontWeight: unread ? "700" : "500" }]}>{title}</Text>
+        <Text style={[ui.text, { fontFamily: unread ? fonts.bold : fonts.medium }]}>{title}</Text>
         <Text style={ui.muted}>{body}</Text>
         <View
           style={{
@@ -141,14 +143,13 @@ export function NotificationRow({
             flexWrap: "wrap",
             justifyContent: "space-between",
             gap: 4,
-            paddingTop: 4,
           }}
         >
           <Text style={ui.caption}>{dateTimeLabel(at)}</Text>
           <Text
             style={[
               ui.caption,
-              { color: unread ? colors.primary : colors.muted, fontWeight: unread ? "600" : "400" },
+              { color: unread ? colors.primary : colors.muted, fontFamily: unread ? fonts.medium : fonts.regular },
             ]}
           >
             {unread ? "Chưa đọc" : "Đã đọc"}

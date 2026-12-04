@@ -1,5 +1,6 @@
-import { Pressable, Text, type StyleProp, type ViewStyle } from "react-native";
-import { colors, radius } from "@/theme";
+import { Pressable, type StyleProp, type ViewStyle } from "react-native";
+import { Text } from "@/components/ui/text";
+import { colors, fonts, radius } from "@/theme";
 import { AppIcon, type IconName } from "./app-icon";
 import { useApp } from "@/store/app-store";
 
@@ -85,7 +86,7 @@ export function Button({
                 ? colors.danger
                 : colors.ink,
           fontSize: 15,
-          fontWeight: "600",
+          fontFamily: fonts.medium,
           flexShrink: 1,
           textAlign: "center",
         }}

@@ -1,5 +1,5 @@
 import { Link } from "expo-router";
-import { Text } from "react-native";
+import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
 import { ui } from "@/components/ui";
 export default function NotFound() {

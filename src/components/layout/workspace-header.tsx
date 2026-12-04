@@ -1,22 +1,25 @@
 import { router, type Href } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BrandLogo } from "@/components/brand-logo";
 import { AppIcon } from "@/components/ui";
 import { ROLE_LABELS } from "@/features/auth/roles";
 import { useWideLayout } from "@/hooks/use-wide-layout";
 import { useApp } from "@/store/app-store";
-import { colors, layout, radius, typography } from "@/theme";
+import { colors, fonts, layout, radius, typography } from "@/theme";
 import { visibleNotifications } from "@/features/waiter/selectors";
 
 export function WorkspaceHeader({
   title,
   notificationsHref,
   profileHref,
+  compact = false,
 }: {
   title: string;
   notificationsHref: Href;
   profileHref: Href;
+  compact?: boolean;
 }) {
   const { state } = useApp();
   const insets = useSafeAreaInsets();
@@ -71,8 +74,8 @@ export function WorkspaceHeader({
       </View>
     );
   return (
-    <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-      <View style={styles.inner}>
+    <View style={[styles.header, { paddingTop: insets.top + (compact ? 4 : 8) }]}>
+      <View style={[styles.inner, compact && { gap: 2 }]}>
         <View style={styles.topRow}>
           <View style={styles.brand}>
             <BrandLogo width={148} />
@@ -80,7 +83,7 @@ export function WorkspaceHeader({
           {actions}
         </View>
         <View style={styles.bottomRow}>
-          <Text accessibilityRole="header" style={styles.title}>
+          <Text accessibilityRole="header" style={[styles.title, compact && typography.heading]}>
             {title}
           </Text>
           {state.session && (
@@ -128,7 +131,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.primaryBorder,
   },
-  initials: { color: colors.primary, fontSize: 14, fontWeight: "600" },
+  initials: { color: colors.primary, fontSize: 14, fontFamily: fonts.medium },
   bottomRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -151,5 +154,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  badgeText: { color: colors.white, fontSize: 10, fontWeight: "700" },
+  badgeText: { color: colors.white, fontSize: 10, fontFamily: fonts.bold },
 });
