@@ -89,31 +89,6 @@ export default function LoginScreen() {
             disabled={busy}
             onPress={submit}
           />
-          {__DEV__ && (
-            <View style={{ gap: 12 }}>
-              <Text style={ui.muted}>Tài khoản demo · Mật khẩu: 123456</Text>
-              {(
-                [
-                  ["receptionist", "Lễ tân"],
-                  ["waiter", "Phục vụ"],
-                ] as const
-              ).map(([name, label]) => (
-                <View key={name} style={{ gap: 4 }}>
-                  <Button
-                    title={`Điền tài khoản ${label}`}
-                    disabled={busy}
-                    onPress={() => {
-                      setUsername(`${name}@restosphere.test`);
-                      setPassword("123456");
-                      setError("");
-                      setSubmitted(false);
-                    }}
-                  />
-                  <Text style={ui.muted}>{name}@restosphere.test</Text>
-                </View>
-              ))}
-            </View>
-          )}
         </View>
       </View>
     </Screen>
