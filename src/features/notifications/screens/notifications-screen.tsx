@@ -76,12 +76,14 @@ export default function NotificationsScreen() {
                       ? "grid-outline"
                       : "notifications-outline"
             }
-            onPress={() =>
-              read(n.id, () => {
+            onPress={() => {
+              const openTarget = () => {
                 if (n.reservationId) router.push(`/reception/reservations/${n.reservationId}`);
                 else if (n.tableId) router.push(`/reception/tables/${n.tableId}`);
-              })
-            }
+              };
+              if (n.read) openTarget();
+              else void read(n.id, openTarget);
+            }}
           />
         )}
         ListEmptyComponent={

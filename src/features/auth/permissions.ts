@@ -2,7 +2,7 @@ import type { Staff } from "./types";
 
 export const WAITER_PERMISSIONS = [
   "table.read_assigned",
-  "table.accept_handover",
+  "table.accept",
   "order.create",
   "order.submit",
   "order.read",

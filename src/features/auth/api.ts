@@ -1,9 +1,13 @@
 import type { Staff } from "./types";
 
+const defaultMissingBaseUrlMessage =
+  "Chưa cấu hình địa chỉ máy chủ. Kiểm tra EXPO_PUBLIC_API_URL.";
 let detectedBaseUrl = "";
+let missingBaseUrlMessage = defaultMissingBaseUrlMessage;
 
-export function setDetectedApiBaseUrl(url: string) {
+export function setDetectedApiBaseUrl(url: string, missingMessage = defaultMissingBaseUrlMessage) {
   detectedBaseUrl = url.replace(/\/+$/, "");
+  missingBaseUrlMessage = missingMessage;
 }
 
 export function apiBaseUrl() {
@@ -27,6 +31,8 @@ export class ServerError extends Error {
   constructor(
     message: string,
     readonly field?: string,
+    readonly code?: string,
+    readonly status?: number,
   ) {
     super(message);
   }
@@ -37,7 +43,7 @@ export async function authenticatedRequest<T>(path: string, body?: unknown): Pro
   if (!tokens) throw new Error("Vui lòng đăng nhập lại.");
   const generation = sessionGeneration;
   const base = apiBaseUrl();
-  if (!base) throw new Error("Chưa cấu hình EXPO_PUBLIC_API_URL.");
+  if (!base) throw new Error(missingBaseUrlMessage);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   try {
@@ -71,6 +77,8 @@ export async function authenticatedRequest<T>(path: string, body?: unknown): Pro
       response = await send();
     } else if (response.status === 401 && tokens) response = await send();
     if (generation !== sessionGeneration) throw new Error("Phiên đăng nhập đã thay đổi.");
+    if (__DEV__)
+      console.log(`[api] ${base}/${path} -> ${response.status}${response.ok ? "" : await debugDetail(response)}`);
     if (!response.ok) {
       const error = await response.json().catch(() => null);
       throw new ServerError(
@@ -80,6 +88,8 @@ export async function authenticatedRequest<T>(path: string, body?: unknown): Pro
             ? "Phiên đã hết hạn. Vui lòng đăng nhập lại."
             : "Không thể hoàn tất yêu cầu máy chủ."),
         typeof error?.field === "string" ? error.field : undefined,
+        typeof error?.code === "string" ? error.code : undefined,
+        response.status,
       );
     }
     return (await response.json()) as T;
@@ -89,16 +99,27 @@ export async function authenticatedRequest<T>(path: string, body?: unknown): Pro
 }
 export const authenticatedGet = <T>(path: string) => authenticatedRequest<T>(path);
 
+async function debugDetail(response: Response) {
+  const e = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  const msg = e?.detail || e?.message || e?.title;
+  return msg ? ` ${String(msg).slice(0, 200)}` : "";
+}
+
 async function request<T>(path: string, body?: unknown, accessToken?: string): Promise<T> {
   const base = apiBaseUrl();
-  if (!base) throw new Error("Chưa cấu hình EXPO_PUBLIC_API_URL cho máy chủ API.");
+  if (!base) throw new Error(missingBaseUrlMessage);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   try {
     let response: Response;
+    const url = `${base}/auth/${path}`;
+    const method = body ? "POST" : "GET";
     try {
-      response = await fetch(`${base}/auth/${path}`, {
-        method: body ? "POST" : "GET",
+      response = await fetch(url, {
+        method,
         headers: {
           "Content-Type": "application/json",
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
@@ -106,7 +127,12 @@ async function request<T>(path: string, body?: unknown, accessToken?: string): P
         body: body ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       });
-    } catch {
+      if (__DEV__) {
+        const detail = response.ok ? "" : await debugDetail(response);
+        console.log(`[auth] ${method} ${url} -> ${response.status}${detail}`);
+      }
+    } catch (e) {
+      if (__DEV__) console.warn(`[auth] ${method} ${url} failed: ${(e as Error)?.message}`);
       throw new Error(
         `Không thể kết nối máy chủ (${base}). Kiểm tra backend và EXPO_PUBLIC_API_URL.`,
       );

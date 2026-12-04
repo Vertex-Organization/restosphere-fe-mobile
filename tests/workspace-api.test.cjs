@@ -8,7 +8,8 @@ function load(path, dependencies = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const exports = {};
-  new Function("exports", "require", code)(exports, (name) => dependencies[name]);
+  // Expo defines __DEV__ at runtime; the module is evaluated outside Metro here.
+  new Function("exports", "require", "__DEV__", code)(exports, (name) => dependencies[name], false);
   return exports;
 }
 
@@ -39,11 +40,50 @@ test("staff API shares auth, sends commands unchanged, adapts reads and rejects 
   ])
     data[key] = [];
   data.reservations = [{ id: "reservation-uuid", notes: null }];
+  data.tableSessions = [
+    {
+      id: "session-uuid",
+      tableId: "table-a",
+      startedAt: "2026-12-04T11:30:00Z",
+      waiterId: "staff-uuid",
+      guestName: "Khách Lan",
+      billId: "shared-bill",
+    },
+    { id: "session-b", tableId: "table-b", handedOverAt: "2026-12-04T11:30:01Z" },
+  ];
   data.notifications = [
     { id: "notification-uuid", targetId: "reservation-uuid", readBy: ["staff-uuid"] },
   ];
+  data.waiterNotifications = [
+    {
+      id: "arrival-notification-uuid",
+      kind: "HANDOVER",
+      sessionId: "session-uuid",
+      title: "Bàn A02 chờ tiếp nhận",
+      readBy: [],
+    },
+    {
+      id: "current-arrival-notification",
+      kind: "RESERVATION_ARRIVED",
+      sessionId: "session-b",
+      title: "Khách đặt đã đến, chờ nhận bàn B02",
+      readBy: [],
+    },
+  ];
+  const waiterTables = [
+    { id: "table-a", areaId: "area-a", openable: true, reservation: null },
+    { id: "table-b", areaId: "area-a", openable: true, reservation: null },
+    {
+      id: "table-c",
+      areaId: "area-a",
+      openable: false,
+      blockCode: "TABLE_RESERVED",
+      reservation: { startsAt: "2026-12-04T12:30:00Z" },
+    },
+  ];
   const calls = [];
   let status = 200;
+  let problem;
   global.fetch = async (url, options) => {
     calls.push({ url, ...options });
     if (url.endsWith("/login"))
@@ -55,7 +95,23 @@ test("staff API shares auth, sends commands unchanged, adapts reads and rejects 
         fullName: "Staff",
         role: "WAITER",
       });
-    if (status !== 200) return Response.json({ message: "Ownership conflict" }, { status });
+    if (status !== 200)
+      return Response.json(problem ?? { message: "Ownership conflict" }, { status });
+    if (url.endsWith("/waiter/tables")) return Response.json(waiterTables);
+    if (url.endsWith("/waiter/tables/open"))
+      return Response.json(
+        {
+          ...data,
+          opened: {
+            billId: "shared-bill",
+            sessions: [
+              { tableId: "table-b", id: "session-b" },
+              { tableId: "table-a", id: "session-uuid" },
+            ],
+          },
+        },
+        { status: 201 },
+      );
     return Response.json(
       url.endsWith("/commands")
         ? { data, state: data, summary: "Command completed", reservationId: "reservation-uuid" }
@@ -69,7 +125,36 @@ test("staff API shares auth, sends commands unchanged, adapts reads and rejects 
     assert.equal(snapshot.notifications[0].read, true);
     assert.equal(snapshot.notifications[0].reservationId, "reservation-uuid");
     assert.equal(snapshot.reservations[0].notes, "");
+    assert.equal(snapshot.waiterNotifications[0].title, "Khách đặt đã đến, chờ nhận bàn");
+    assert.equal(snapshot.waiterNotifications[0].sessionId, "session-uuid");
+    assert.equal(snapshot.waiterNotifications[1].sessionId, "session-b");
+    assert.match(snapshot.waiterNotifications[1].title, /B02$/);
+    assert.equal(snapshot.tableSessions[0].handedOverAt, data.tableSessions[0].startedAt);
+    assert.equal(snapshot.tableSessions[1].handedOverAt, data.tableSessions[1].handedOverAt);
     assert.deepEqual(snapshot.tables, []);
+    assert.deepEqual(await api.loadWaiterTables(), waiterTables);
+    assert.equal(calls.at(-1).url, "https://api.example/api/v1/waiter/tables");
+    assert.equal(calls.at(-1).method, "GET");
+    const openInput = { tableIds: ["table-a", "table-b"], guests: 5, guestName: "Khách Lan" };
+    const opened = await api.openWaiterTables(openInput);
+    assert.equal(opened.sessionId, "session-uuid");
+    assert.equal(opened.data.tableSessions[0].waiterId, "staff-uuid");
+    assert.equal(opened.data.tableSessions[0].guestName, "Khách Lan");
+    assert.equal(calls.at(-1).url, "https://api.example/api/v1/waiter/tables/open");
+    assert.equal(calls.at(-1).method, "POST");
+    assert.deepEqual(JSON.parse(calls.at(-1).body), openInput);
+    for (const [httpStatus, code, field] of [
+      [409, "TABLE_IN_USE", "tableIds"],
+      [409, "TABLE_RESERVED", "tableIds"],
+      [403, "OTHER_AREA", "tableIds"],
+      [400, "INSUFFICIENT_CAPACITY", "guests"],
+    ]) {
+      status = httpStatus;
+      problem = { code, field, detail: "Máy chủ từ chối mở bàn." };
+      await assert.rejects(api.openWaiterTables(openInput), { code, field, status: httpStatus });
+    }
+    status = 200;
+    problem = undefined;
     const command = { type: "accept", sessionId: "session-uuid" };
     const result = await api.sendCommand(command);
     assert.equal(result.reservationId, "reservation-uuid");

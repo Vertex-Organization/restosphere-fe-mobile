@@ -1,6 +1,6 @@
 import { authenticatedRequest } from "../features/auth/api";
 import type { ReceptionCommand, ReceptionState } from "../features/reservations/types";
-import type { WaiterCommand } from "../features/waiter/types";
+import type { OpenTablesInput, WaiterCommand, WaiterTable } from "../features/waiter/types";
 
 export type Snapshot = Omit<ReceptionState, "session">;
 export function mapSnapshot(data: Snapshot, staffId: string): Snapshot {
@@ -33,6 +33,10 @@ export function mapSnapshot(data: Snapshot, staffId: string): Snapshot {
   }
   return {
     ...data,
+    tableSessions: data.tableSessions.map((session) => ({
+      ...session,
+      handedOverAt: session.startedAt ?? session.handedOverAt,
+    })),
     waiterNotifications: data.waiterNotifications.map((n) => {
       const target = n.sessionId;
       const request = data.requests.find((r) => r.id === target);
@@ -40,6 +44,7 @@ export function mapSnapshot(data: Snapshot, staffId: string): Snapshot {
       const item = data.orderItems.find((i) => i.id === target);
       return {
         ...n,
+        title: n.kind === "HANDOVER" ? "Khách đặt đã đến, chờ nhận bàn" : n.title,
         sessionId:
           request?.sessionId ??
           order?.sessionId ??
@@ -71,6 +76,31 @@ export function mapSnapshot(data: Snapshot, staffId: string): Snapshot {
   };
 }
 export const loadWorkspace = () => authenticatedRequest<Snapshot>("workspaces/staff");
+
+export async function loadWaiterTables() {
+  const tables = await authenticatedRequest<WaiterTable[]>("waiter/tables");
+  if (!Array.isArray(tables) || tables.some((table) => typeof table?.openable !== "boolean")) {
+    throw new Error("Danh sách bàn từ máy chủ không hợp lệ.");
+  }
+  return tables;
+}
+
+export async function openWaiterTables(input: OpenTablesInput) {
+  const snapshot = await authenticatedRequest<
+    Snapshot & { opened: { sessions: { id: string; tableId: string }[] } }
+  >("waiter/tables/open", input);
+  if (!Array.isArray(snapshot?.opened?.sessions) || !Array.isArray(snapshot.tableSessions)) {
+    throw new Error("Phản hồi mở bàn không hợp lệ.");
+  }
+  const sessionId = snapshot.opened.sessions.find(
+    (session) => session.tableId === input.tableIds[0],
+  )?.id;
+  if (!sessionId || !snapshot.tableSessions.some((session) => session.id === sessionId)) {
+    throw new Error("Phản hồi mở bàn không hợp lệ.");
+  }
+  return { data: snapshot, sessionId };
+}
+
 export type SessionChange =
   | { type: "merge-requests"; sessionId: string; otherSessionId: string; reason?: string }
   | {

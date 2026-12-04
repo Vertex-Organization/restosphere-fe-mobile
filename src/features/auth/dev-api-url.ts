@@ -11,4 +11,12 @@ const host =
       : window.location.hostname
     : Constants.expoConfig?.hostUri?.split(":")[0];
 
-if (host) setDetectedApiBaseUrl(`http://${host}:${DEV_API_PORT}/api/v1`);
+if (host && /(?:^|\.)(?:on\.expo\.app|exp\.direct)$/i.test(host)) {
+  const localDevApiUrl = Constants.expoConfig?.extra?.localDevApiUrl;
+  setDetectedApiBaseUrl(
+    typeof localDevApiUrl === "string" ? localDevApiUrl : "",
+    "Expo tunnel chỉ chuyển mã ứng dụng. Hãy mở app qua Wi-Fi cùng máy chạy backend hoặc cấu hình EXPO_PUBLIC_API_URL trỏ đến API.",
+  );
+} else if (host) {
+  setDetectedApiBaseUrl(`http://${host}:${DEV_API_PORT}/api/v1`);
+}

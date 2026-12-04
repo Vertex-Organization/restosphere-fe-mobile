@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { BrandLogo } from "@/components/brand-logo";
 import { Screen } from "@/components/layout/screen";
 import { Button, Field, IconButton, Message, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
-import { colors, radius } from "@/theme";
+import { colors, fonts, radius } from "@/theme";
 
 export default function LoginScreen() {
   const { signIn } = useApp();
@@ -143,7 +144,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 34,
     lineHeight: 43,
-    fontWeight: "600",
+    fontFamily: fonts.medium,
     letterSpacing: -1.2,
     color: colors.ink,
   },

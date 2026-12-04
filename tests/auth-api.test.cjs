@@ -3,13 +3,20 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const ts = require("typescript");
 
-test("API login uses email, loads real identity, rejects web roles and revokes logout", async () => {
-  const code = ts.transpileModule(fs.readFileSync("src/features/auth/api.ts", "utf8"), {
+function loadAuthModule(file, modules = {}) {
+  const code = ts.transpileModule(fs.readFileSync(`src/features/auth/${file}.ts`, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  const api = {};
-  new Function("exports", code)(api);
+  const exports = {};
+  // Expo defines __DEV__ at runtime; the module is evaluated outside Metro here.
+  new Function("exports", "require", "__DEV__", code)(exports, (name) => modules[name], false);
+  return exports;
+}
+
+test("API login uses email, loads real identity, rejects web roles and revokes logout", async () => {
+  const api = loadAuthModule("api");
   const original = global.fetch;
+  const previousUrl = process.env.EXPO_PUBLIC_API_URL;
   process.env.EXPO_PUBLIC_API_URL = "https://api.example/api/v1";
   const calls = [];
   let role = "WAITER";
@@ -39,5 +46,37 @@ test("API login uses email, loads real identity, rejects web roles and revokes l
     await assert.rejects(api.signIn("staff@example.com", "secret"), /kết nối/);
   } finally {
     global.fetch = original;
+    if (previousUrl === undefined) delete process.env.EXPO_PUBLIC_API_URL;
+    else process.env.EXPO_PUBLIC_API_URL = previousUrl;
+  }
+});
+
+test("tunnel hosts require an explicit API URL while LAN hosts still use port 8080", async () => {
+  const api = loadAuthModule("api");
+  const previousUrl = process.env.EXPO_PUBLIC_API_URL;
+  function start(hostUri, extra) {
+    loadAuthModule("dev-api-url", {
+      "expo-constants": { __esModule: true, default: { expoConfig: { hostUri, extra } } },
+      "react-native": { Platform: { OS: "ios" } },
+      "./api": api,
+    });
+  }
+  try {
+    process.env.EXPO_PUBLIC_API_URL = "auto";
+    for (const host of ["dev.on.expo.app", "dev.exp.direct"]) {
+      start(host);
+      assert.equal(api.apiBaseUrl(), "");
+      await assert.rejects(api.signIn("staff@example.com", "demo"), /Expo tunnel/);
+    }
+    start("dev.on.expo.app", { localDevApiUrl: "http://192.168.1.18:8080/api/v1" });
+    assert.equal(api.apiBaseUrl(), "http://192.168.1.18:8080/api/v1");
+    process.env.EXPO_PUBLIC_API_URL = "https://api.example/api/v1/";
+    assert.equal(api.apiBaseUrl(), "https://api.example/api/v1");
+    process.env.EXPO_PUBLIC_API_URL = "auto";
+    start("192.168.1.18:8082");
+    assert.equal(api.apiBaseUrl(), "http://192.168.1.18:8080/api/v1");
+  } finally {
+    if (previousUrl === undefined) delete process.env.EXPO_PUBLIC_API_URL;
+    else process.env.EXPO_PUBLIC_API_URL = previousUrl;
   }
 });

@@ -8,9 +8,20 @@ import {
   type ReactNode,
 } from "react";
 import * as authentication from "@/features/auth/api";
+import type { DraftItem } from "@/features/orders/types";
 import type { ReceptionCommand, ReceptionState } from "@/features/reservations/types";
-import type { WaiterCommand } from "@/features/waiter/types";
-import { changeSession, loadWorkspace, mapSnapshot, sendCommand, type SessionChange, type Snapshot } from "./workspace-api";
+import { canOrder } from "@/features/waiter/selectors";
+import type { OpenTablesInput, WaiterCommand } from "@/features/waiter/types";
+import { draftCommand, projectDrafts, type DraftEdit } from "./draft-edits";
+import {
+  changeSession,
+  loadWorkspace,
+  mapSnapshot,
+  openWaiterTables,
+  sendCommand,
+  type SessionChange,
+  type Snapshot,
+} from "./workspace-api";
 
 const emptyState = (): ReceptionState => ({
   version: 1,
@@ -43,10 +54,15 @@ interface Store {
   storageError: string;
   notice: string;
   busy: boolean;
+  draftError: { sessionId: string; message: string } | null;
+  addDraft(sessionId: string, menuItemId: string): void;
+  adjustDraft(draft: DraftItem, delta: number | "remove"): void;
+  saveDraftNote(draft: DraftItem, note: string): void;
   signIn(username: string, password: string): Promise<void>;
   signOut(): Promise<void>;
   run(command: ReceptionCommand): Promise<string | undefined>;
   runWaiter(command: WaiterCommand): Promise<void>;
+  openTables(input: OpenTablesInput): Promise<string>;
   changeSession(command: SessionChange): Promise<void>;
   dismissNotice(): void;
   retrySave(): void;
@@ -58,6 +74,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const generation = useRef(0);
   const pending = useRef(false);
   const refreshing = useRef(false);
+  const draftEdits = useRef(new Map<string, DraftEdit>());
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const draftSync = useRef<Promise<void> | undefined>(undefined);
+  const nextDraft = useRef(0);
+  const draftNeedsRefresh = useRef(false);
+  const [optimisticEdits, setOptimisticEdits] = useState<DraftEdit[]>([]);
+  const [draftError, setDraftError] = useState<Store["draftError"]>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(new Date());
   const [storageError, setStorageError] = useState("");
@@ -76,14 +99,153 @@ export function AppProvider({ children }: { children: ReactNode }) {
       session: employee ? { ...session, shift: employee.shift, areaId: employee.areaId } : session,
     });
   }
+  function publishDraftEdits() {
+    setOptimisticEdits([...draftEdits.current.values()]);
+  }
+  function clearDraftTimer() {
+    clearTimeout(draftTimer.current);
+    draftTimer.current = undefined;
+  }
+
+  function flushDrafts() {
+    clearDraftTimer();
+    if (draftSync.current) return draftSync.current;
+    if (!draftEdits.current.size) return;
+
+    const attempt = ++generation.current;
+    async function sync() {
+      let sessionId = "";
+      try {
+        while (attempt === generation.current) {
+          const entry = draftEdits.current.entries().next().value;
+          if (!entry) break;
+          const [key, edit] = entry;
+          sessionId = edit.draft.sessionId;
+          const before = current.current.drafts;
+          const value = draftCommand(edit, before);
+          if (value) {
+            const result = await sendCommand(value);
+            if (attempt !== generation.current) throw new Error("Phiên đăng nhập đã thay đổi.");
+            if (edit.temporary) {
+              const createdRows = result.data.drafts.filter(
+                (item) =>
+                  item.sessionId === sessionId &&
+                  item.waiterId === edit.draft.waiterId &&
+                  item.menuItemId === edit.draft.menuItemId &&
+                  !item.preorder &&
+                  !item.note &&
+                  !before.some((saved) => saved.id === item.id),
+              );
+              if (createdRows.length !== 1) throw new Error("Không xác định được món vừa thêm.");
+              const [created] = createdRows;
+              const latest = draftEdits.current.get(key) ?? edit;
+              draftEdits.current.delete(key);
+              draftEdits.current.set(created.id, { ...latest, draft: created, temporary: false });
+            }
+            apply(result.data);
+          }
+          if (draftEdits.current.get(key) === edit) draftEdits.current.delete(key);
+          publishDraftEdits();
+        }
+      } catch (e) {
+        if (attempt === generation.current) {
+          const message = `Chưa lưu hết thay đổi trong giỏ. ${(e as Error).message}`;
+          draftNeedsRefresh.current = true;
+          setDraftError({ sessionId, message });
+          draftEdits.current.clear();
+          publishDraftEdits();
+          try {
+            const data = await loadWorkspace();
+            if (attempt === generation.current) {
+              apply(data);
+              draftNeedsRefresh.current = false;
+              setStorageError("");
+            }
+          } catch {
+            if (attempt === generation.current)
+              setStorageError("Chưa kiểm tra được giỏ trên máy chủ. Hãy tải lại để tiếp tục.");
+          }
+          throw new Error(message);
+        }
+        throw e;
+      }
+    }
+
+    const work = sync().finally(() => {
+      if (draftSync.current === work) draftSync.current = undefined;
+    });
+    draftSync.current = work;
+    return work;
+  }
+
+  function queueDraft(draft: DraftItem, quantity: number, note = draft.note) {
+    if (pending.current || draftNeedsRefresh.current) return;
+    const session = current.current.tableSessions.find((item) => item.id === draft.sessionId);
+    if (!session || !canOrder(current.current, session)) return;
+    const queued = draftEdits.current.get(draft.id);
+    draftEdits.current.set(draft.id, {
+      draft,
+      temporary: queued?.temporary ?? !current.current.drafts.some((item) => item.id === draft.id),
+      quantity,
+      note,
+    });
+    setDraftError(null);
+    setNotice("");
+    publishDraftEdits();
+    if (draftSync.current) return;
+    clearDraftTimer();
+    draftTimer.current = setTimeout(() => {
+      void flushDrafts()?.catch(() => {});
+    }, 250);
+  }
+
+  function visibleDrafts() {
+    return projectDrafts(current.current.drafts, draftEdits.current.values());
+  }
+  function addDraft(sessionId: string, menuItemId: string) {
+    const { session, menuItems } = current.current;
+    if (
+      !session ||
+      !menuItems.some((item) => item.id === menuItemId && item.status === "AVAILABLE")
+    )
+      return;
+    const rows = visibleDrafts().filter(
+      (item) =>
+        item.sessionId === sessionId &&
+        item.waiterId === session.id &&
+        item.menuItemId === menuItemId,
+    );
+    if (rows.reduce((total, item) => total + item.quantity, 0) >= 99) return;
+    const draft = rows.find((item) => !item.preorder && !item.note) ?? {
+      id: `pending-draft-${++nextDraft.current}`,
+      sessionId,
+      waiterId: session.id,
+      menuItemId,
+      quantity: 0,
+      note: "",
+    };
+    queueDraft(draft, draft.quantity + 1);
+  }
+  function adjustDraft(draft: DraftItem, delta: number | "remove") {
+    const latest = visibleDrafts().find((item) => item.id === draft.id);
+    if (!latest) return;
+    const quantity = delta === "remove" ? 0 : latest.quantity + delta;
+    if (quantity >= (latest.preorder ? 1 : 0) && quantity <= 99) queueDraft(latest, quantity);
+  }
+  function saveDraftNote(draft: DraftItem, note: string) {
+    const latest = visibleDrafts().find((item) => item.id === draft.id);
+    if (latest) queueDraft(latest, latest.quantity, note.trim());
+  }
   async function refresh() {
-    if (!current.current.session || pending.current || refreshing.current) return;
+    if (!current.current.session || pending.current || draftSync.current || refreshing.current)
+      return;
     refreshing.current = true;
     const attempt = generation.current;
     try {
       const data = await loadWorkspace();
       if (attempt !== generation.current || pending.current) return;
       apply(data);
+      draftNeedsRefresh.current = false;
       setStorageError("");
     } catch (e) {
       if (attempt === generation.current) setStorageError((e as Error).message);
@@ -97,7 +259,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   });
   useEffect(() => {
     const timer = setInterval(poll, 15000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(draftTimer.current);
+    };
   }, []);
   async function signIn(username: string, password: string) {
     const attempt = ++generation.current;
@@ -119,6 +284,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
   async function signOut() {
     generation.current++;
+    clearDraftTimer();
+    draftSync.current = undefined;
+    draftNeedsRefresh.current = false;
+    draftEdits.current.clear();
+    publishDraftEdits();
+    setDraftError(null);
     commit(emptyState());
     setStorageError("");
     setNotice("");
@@ -134,14 +305,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
     pending.current = true;
     setBusy(true);
     setNotice("");
-    const attempt = ++generation.current;
     try {
+      const syncing = flushDrafts();
+      if (syncing) await syncing;
+      if (value.type === "submit" && draftNeedsRefresh.current)
+        throw new Error("Hãy tải lại giỏ món trước khi gửi bếp.");
+      const attempt = ++generation.current;
       const result = await sendCommand(value);
       if (attempt !== generation.current) throw new Error("Phiên đăng nhập đã thay đổi.");
       apply(result.data);
       setStorageError("");
-      if (!["read", "read-notification"].includes(value.type)) setNotice(result.summary);
+      if (
+        !["read", "read-notification", "add-draft", "edit-draft", "remove-draft"].includes(
+          value.type,
+        )
+      )
+        setNotice(result.summary);
       return result.reservationId;
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  async function updateSession<T>(request: () => Promise<{ data: Snapshot; result: T }>) {
+    if (pending.current) throw new Error("Đang gửi thao tác. Vui lòng chờ.");
+    if (!current.current.session) throw new Error("Vui lòng đăng nhập lại.");
+    pending.current = true;
+    setBusy(true);
+    try {
+      const syncing = flushDrafts();
+      if (syncing) await syncing;
+      const attempt = ++generation.current;
+      const { data, result } = await request();
+      if (attempt !== generation.current) throw new Error("Phiên đăng nhập đã thay đổi.");
+      apply(data);
+      setStorageError("");
+      return result;
     } finally {
       pending.current = false;
       setBusy(false);
@@ -150,32 +349,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
   return (
     <Context.Provider
       value={{
-        state,
+        state: optimisticEdits.length
+          ? { ...state, drafts: projectDrafts(state.drafts, optimisticEdits) }
+          : state,
         ready: true,
         now,
         storageError,
         notice,
         busy,
+        draftError,
+        addDraft,
+        adjustDraft,
+        saveDraftNote,
         signIn,
         signOut,
         run: command,
         runWaiter: async (value) => {
           await command(value);
         },
+        openTables: async (value) => {
+          setNotice("");
+          const id = await updateSession(async () => {
+            const { data, sessionId } = await openWaiterTables(value);
+            return { data, result: sessionId };
+          });
+          setNotice("Đã mở bàn.");
+          return id;
+        },
         changeSession: async (value) => {
-          if (pending.current) throw new Error("Đang gửi thao tác. Vui lòng chờ.");
-          pending.current = true;
-          setBusy(true);
-          const attempt = ++generation.current;
-          try {
-            const data = await changeSession(value);
-            if (attempt !== generation.current) throw new Error("Phiên đăng nhập đã thay đổi.");
-            apply(data);
-            setStorageError("");
-          } finally {
-            pending.current = false;
-            setBusy(false);
-          }
+          await updateSession(async () => ({ data: await changeSession(value), result: undefined }));
         },
         dismissNotice: () => setNotice(""),
         retrySave: () => {
