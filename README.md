@@ -4,10 +4,6 @@
 
 Mỗi vai trò có khu vực làm việc riêng: **Lễ tân** (`/reception`), **Phục vụ/Order** (`/waiter`), **Thu ngân** (`/cashier`), **Bếp** (`/kitchen`) và **Admin** (`/admin`). Đã triển khai module **Lễ tân** và **Phục vụ/Order**. Phục vụ có tiếp nhận bàn, gọi món, gửi bếp, theo dõi và xác nhận phục vụ, yêu cầu thanh toán, kết thúc và dọn bàn, thông báo, lịch sử. Bếp, Thu ngân và Admin chưa có giao diện. Toàn bộ nghiệp vụ sử dụng chung dữ liệu mô phỏng lưu cục bộ; không cần `.env`, API hay cơ sở dữ liệu.
 
-Đăng nhập demo: tài khoản **`receptionist`**, mật khẩu **`123456`**. Xem [hướng dẫn dùng thử, chính sách và kiểm thử](docs/reception-demo.md).
-
-Tài khoản phục vụ: **`waiter`**, mật khẩu **`123456`**. Xem [hướng dẫn module Order / Waiter](docs/waiter-implementation.md). Trong bản development, mở **Cá nhân → Công cụ kiểm thử luồng mô phỏng** để phát sự kiện bếp và thu ngân; công cụ bị khóa trong bản production.
-
 ## 1. Chuẩn bị môi trường
 
 - **Git** để clone repository.
@@ -174,7 +170,6 @@ Ví dụ thu ngân:
 
 Có thể cài cục bộ 23 Expo skill tại `.agents/skills/` (Codex) và `.claude/skills/`
 (Claude Code). Các thư mục này được Git bỏ qua, cần cài riêng sau khi clone.
-Xem [cách gọi skill, danh sách và cài đặt](docs/expo-skills.md).
 
 Trong chat Codex, dùng `$expo-overview <yêu cầu>`; trong Claude Code, dùng
 `/expo-overview <yêu cầu>`. Mở lượt hoặc phiên mới sau khi cài để agent nhận skill.
@@ -182,8 +177,7 @@ Trong chat Codex, dùng `$expo-overview <yêu cầu>`; trong Claude Code, dùng
 ## Taste Skill
 
 Có thể cài cục bộ `design-taste-frontend` cho Codex và Claude Code; file skill
-được Git bỏ qua. Skill này chuyên thiết kế website; xem
-[cách cài, cách gọi và phạm vi dùng với mobile](docs/taste-skill.md).
+được Git bỏ qua.
 
 ## Tài liệu tham khảo
 
