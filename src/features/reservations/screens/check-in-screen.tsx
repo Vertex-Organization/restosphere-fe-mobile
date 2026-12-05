@@ -1,23 +1,14 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { FlatList, Text, View } from "react-native";
+import { FlatList, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
-import {
-  Button,
-  EmptyState,
-  Field,
-  Message,
-  SearchInput,
-  ui,
-} from "@/components/ui";
+import { Button, EmptyState, Field, Message, SearchInput, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { dateTimeLabel } from "@/utils/dates";
 import { ReservationListItem } from "../components/reservation-list-item";
-import {
-  canCheckIn,
-  isTableAvailableForTimeRange,
-  matchesReservation,
-} from "../rules";
+import { errorField } from "@/features/auth/api";
+import { canCheckIn, matchesReservation, reservationTableIds } from "../rules";
 import type { Reservation } from "../types";
 export default function CheckInScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -34,27 +25,25 @@ export default function CheckInScreen() {
     );
   const results = state.reservations
     .filter((r) => r.status === "CONFIRMED" && matchesReservation(r, query))
-    .sort(
-      (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
-    );
+    .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
   return (
     <Screen scroll={false}>
       <FlatList
         data={results}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={ui.content}
+        contentContainerStyle={[ui.content, { gap: 8, paddingTop: 10 }]}
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
-          <View style={{ marginBottom: 12, gap: 10 }}>
-            <SearchInput value={query} onChangeText={setQuery} />
-            <Text style={ui.muted}>
-              Chỉ hiển thị lịch đã xác nhận. Ngày giờ được ghi ở từng lịch.
-            </Text>
-          </View>
+          <SearchInput
+            compact
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Tên, số điện thoại, mã lịch…"
+          />
         }
         renderItem={({ item }) => (
-          <View>
-            <Text style={ui.muted}>{dateTimeLabel(item.startsAt)}</Text>
+          <View style={{ gap: 4 }}>
+            <Text style={ui.caption}>{dateTimeLabel(item.startsAt)}</Text>
             <ReservationListItem
               reservation={item}
               onPress={() => router.push(`/reception/check-in?id=${item.id}`)}
@@ -64,7 +53,7 @@ export default function CheckInScreen() {
         ListEmptyComponent={
           <EmptyState
             title="Không có lịch đã xác nhận phù hợp"
-            description="Kiểm tra thông tin tìm kiếm hoặc xác nhận lịch trước khi check-in."
+            description="Kiểm tra lại từ khóa tìm kiếm, hoặc xác nhận lịch trước khi nhận khách."
           />
         }
       />
@@ -72,80 +61,60 @@ export default function CheckInScreen() {
   );
 }
 function CheckInForm({ reservation: r }: { reservation: Reservation }) {
-  const { state, now, run } = useApp();
-  const [actual, setActual] = useState(String(r.guests));
+  const { state, now, run, busy } = useApp();
+  const [actual, setActual] = useState(String(r.actualGuests ?? r.guests));
   const [error, setError] = useState("");
-  const check = canCheckIn(r);
-  const table = state.tables.find((t) => t.id === r.tableId);
-  const tooMany = table && Number(actual) > table.capacity;
-  const availability = table
-    ? isTableAvailableForTimeRange(
-        state,
-        table,
-        {
-          ...r,
-          startsAt: now.toISOString(),
-          guests: Number(actual),
-        },
-        r.id,
-        now,
-      )
-    : undefined;
-  const needsTable =
-    !table || !availability?.ok || table.status !== "AVAILABLE";
+  const [field, setField] = useState("");
+  const tables = state.tables.filter((t) => reservationTableIds(r).includes(t.id));
+  const actualCount = actual.trim() ? Number(actual) : r.guests;
+  const badCount = !Number.isInteger(actualCount) || actualCount < 1 || actualCount > 200;
+  const eligibility = canCheckIn(r, now, state.settings.earlyCheckInMinutes);
   return (
-    <Screen>
-      <Text style={ui.heading}>
-        {r.customer.name} · {r.code}
-      </Text>
-      <Text style={ui.text}>
-        Hẹn {dateTimeLabel(r.startsAt)} · {r.guests} khách dự kiến
-      </Text>
-      <Text style={ui.text}>
-        Bàn {table ? `${table.code} · ${table.capacity} chỗ` : "chưa gán"}
-      </Text>
-      {!check.ok && <Message>{check.reason}</Message>}
+    <Screen contentContainerStyle={{ gap: 10, paddingTop: 10 }}>
+      <View style={[ui.panel, { gap: 5 }]}>
+        <Text style={ui.heading}>{r.customer.name}</Text>
+        <Text style={ui.caption}>
+          {r.code} · Hẹn {dateTimeLabel(r.startsAt)} · {r.guests} khách dự kiến
+        </Text>
+        {!tables.length && <Text style={ui.label}>Chưa có bàn được gán</Text>}
+        {tables.map((table) => {
+          const area = state.areas.find((a) => a.id === table.areaId);
+          return (
+            <Text key={table.id} style={ui.label}>
+              {[`Bàn ${table.code}`, area?.name].filter(Boolean).join(" · ")}
+            </Text>
+          );
+        })}
+      </View>
       <Field
-        label="Số khách thực tế *"
+        label="Số khách thực tế"
+        placeholder="Số khách đã đặt"
+        accessibilityHint="Để trống để dùng số khách đã đặt."
         keyboardType="number-pad"
         value={actual}
         onChangeText={setActual}
-        editable={check.ok}
+        error={
+          badCount
+            ? "Nhập số khách từ 1 đến 200."
+            : field === "actualGuests"
+              ? error
+              : undefined
+        }
       />
-      {tooMany && (
-        <Message>
-          Số khách vượt sức chứa bàn {table.code}. Có thể ghi nhận khách đã đến,
-          nhưng cần đổi bàn phù hợp trước khi bàn giao.
-        </Message>
-      )}
-      {!table && (
-        <Message kind="info">
-          Cần gán bàn sau check-in, trước khi bàn giao.
-        </Message>
-      )}
-      {!tooMany && availability && !availability.ok && (
-        <Message>
-          {availability.reason} Có thể ghi nhận khách đã đến, sau đó chọn bàn
-          khác trước khi bàn giao.
-        </Message>
-      )}
-      {!!error && <Message>{error}</Message>}
-      <Message kind="info">
-        Check-in chỉ ghi nhận khách đã đến, chưa chuyển bàn sang đang sử dụng.
-      </Message>
+      {!eligibility.ok && <Message kind="info">{eligibility.reason}</Message>}
+      {!!error && field !== "actualGuests" && <Message>{error}</Message>}
       <Button
-        title="Xác nhận khách đã đến"
-        disabled={!check.ok}
-        onPress={() => {
+        title="Khách đã đến"
+        disabled={busy || badCount || !eligibility.ok}
+        onPress={async () => {
+          setError("");
+          setField("");
           try {
-            run({ type: "check-in", id: r.id, actualGuests: Number(actual) });
-            router.replace(
-              needsTable
-                ? `/reception/reservations/assign?id=${r.id}`
-                : `/reception/handover?id=${r.id}`,
-            );
+            await run({ type: "check-in", id: r.id, actualGuests: actualCount });
+            router.replace(`/reception/reservations/${r.id}`);
           } catch (e) {
             setError((e as Error).message);
+            setField(errorField(e) ?? "");
           }
         }}
       />

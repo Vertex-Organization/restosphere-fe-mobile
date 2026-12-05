@@ -6,4 +6,7 @@ export interface Bill {
   requestedAt?: string;
   paidAt?: string;
   amount?: number;
+  requestedAmount?: number;
+  currentAmount?: number;
+  payos?: { paymentId: string; qrCode?: string; checkoutUrl?: string; orderCode: number } | null;
 }

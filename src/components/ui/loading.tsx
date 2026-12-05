@@ -1,4 +1,5 @@
-import { ActivityIndicator, Text, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { colors } from "@/theme";
 import { ui } from "./styles";
 
@@ -14,7 +15,7 @@ export function Loading() {
       }}
     >
       <ActivityIndicator color={colors.primary} />
-      <Text style={ui.text}>Đang tải dữ liệu demo…</Text>
+      <Text style={ui.text}>Đang tải dữ liệu…</Text>
     </View>
   );
 }

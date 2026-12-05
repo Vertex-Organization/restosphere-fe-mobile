@@ -4,20 +4,22 @@ import {
   type BottomTabBarProps,
   type BottomTabNavigationOptions,
 } from "expo-router/tabs";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BrandLogo } from "@/components/brand-logo";
 import { AppIcon, type IconName } from "@/components/ui";
 import { ROLE_LABELS } from "@/features/auth/roles";
 import { useWideLayout } from "@/hooks/use-wide-layout";
 import { useApp } from "@/store/app-store";
-import { colors, layout, radius, typography } from "@/theme";
+import { colors, fonts, layout, radius, typography } from "@/theme";
 import { WorkspaceHeader } from "./workspace-header";
 
 export interface WorkspaceTab {
   name: string;
   title: string;
   tabLabel?: string;
+  compactHeader?: boolean;
   icon: IconName;
   activeIcon: IconName;
 }
@@ -42,13 +44,13 @@ export function WorkspaceTabs({
         tabBarPosition: "left",
         tabBarLabelPosition: "beside-icon",
         tabBarActiveBackgroundColor: colors.primarySoft,
-        tabBarLabelStyle: { fontSize: 15, fontWeight: "600" },
+        tabBarLabelStyle: { fontSize: 15, fontFamily: fonts.medium },
         tabBarIconStyle: { marginStart: 8 },
         tabBarItemStyle: { marginVertical: 2 },
         tabBarStyle: styles.sidebarTabs,
       }
     : {
-        tabBarLabelStyle: { fontSize: 12, fontWeight: "600", paddingBottom: 0, marginTop: 4 },
+        tabBarLabelStyle: { fontSize: 12, fontFamily: fonts.medium, paddingBottom: 0, marginTop: 4 },
         tabBarStyle: {
           backgroundColor: colors.white,
           borderTopColor: colors.border,
@@ -67,6 +69,7 @@ export function WorkspaceTabs({
             title={options.title ?? route.name}
             notificationsHref={notificationsHref}
             profileHref={profileHref}
+            compact={tabs.find((tab) => tab.name === route.name)?.compactHeader}
           />
         ),
         sceneStyle: { backgroundColor: colors.background },
@@ -108,7 +111,11 @@ function Sidebar(props: BottomTabBarProps) {
     <View
       style={[
         styles.sidebar,
-        { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 20, paddingLeft: insets.left + 16 },
+        {
+          paddingTop: insets.top + 28,
+          paddingBottom: insets.bottom + 20,
+          paddingLeft: insets.left + 16,
+        },
       ]}
     >
       <View style={styles.brand}>
@@ -132,7 +139,14 @@ function Sidebar(props: BottomTabBarProps) {
 }
 
 const styles = StyleSheet.create({
-  iconPill: { width: 48, height: 28, borderRadius: 10, justifyContent: "center", alignItems: "center", backgroundColor: "transparent" },
+  iconPill: {
+    width: 48,
+    height: 28,
+    borderRadius: 10,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "transparent",
+  },
   iconPillActive: { backgroundColor: colors.primarySoft },
   sidebar: {
     width: layout.sidebarWidth,
@@ -153,7 +167,14 @@ const styles = StyleSheet.create({
     paddingStart: 0,
     paddingEnd: 0,
   },
-  account: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: radius.control, backgroundColor: colors.background },
+  account: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 12,
+    borderRadius: radius.control,
+    backgroundColor: colors.background,
+  },
   accountText: { flex: 1, minWidth: 0 },
   accountRole: { ...typography.label, color: colors.ink },
   accountName: { ...typography.caption, color: colors.muted },

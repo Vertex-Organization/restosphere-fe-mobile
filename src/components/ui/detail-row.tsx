@@ -1,14 +1,9 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { colors } from "@/theme";
 import { ui } from "./styles";
 
-export function DetailRow({
-  label,
-  value,
-}: {
-  label: string;
-  value?: string | number;
-}) {
+export function DetailRow({ label, value }: { label: string; value?: string | number }) {
   return (
     <View
       style={{

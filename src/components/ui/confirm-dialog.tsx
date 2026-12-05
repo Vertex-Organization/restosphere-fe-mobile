@@ -1,12 +1,6 @@
-import { useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { type ReactNode, useState } from "react";
+import { KeyboardAvoidingView, Modal, Platform, ScrollView, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { colors } from "@/theme";
 import { Button } from "./button";
@@ -18,12 +12,16 @@ export function ConfirmDialog({
   title,
   message,
   requireReason = false,
+  children,
+  validate,
   onConfirm,
   onCancel,
 }: {
   title: string;
   message: string;
   requireReason?: boolean;
+  children?: ReactNode;
+  validate?(): string | undefined;
   onConfirm(reason: string): void;
   onCancel(): void;
 }) {
@@ -39,19 +37,14 @@ export function ConfirmDialog({
           padding: 20,
         }}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-        >
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"}>
           <ScrollView
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}
           >
             <View
               accessibilityViewIsModal
-              style={[
-                ui.panel,
-                { width: "100%", maxWidth: 480, alignSelf: "center", gap: 16 },
-              ]}
+              style={[ui.panel, { width: "100%", maxWidth: 480, alignSelf: "center", gap: 16 }]}
             >
               <Text accessibilityRole="header" style={ui.heading}>
                 {title}
@@ -66,12 +59,14 @@ export function ConfirmDialog({
                   autoFocus
                 />
               )}
+              {children}
               {!!error && <Message>{error}</Message>}
               <Button
                 title="Xác nhận"
                 onPress={() => {
-                  if (requireReason && !reason.trim())
-                    return setError("Vui lòng nhập lý do.");
+                  if (requireReason && !reason.trim()) return setError("Vui lòng nhập lý do.");
+                  const invalid = validate?.();
+                  if (invalid) return setError(invalid);
                   onConfirm(reason);
                 }}
               />

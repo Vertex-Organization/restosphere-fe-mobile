@@ -1,6 +1,7 @@
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
-import { useState } from "react";
-import { Platform, Text, View } from "react-native";
+import { useState, type ReactNode } from "react";
+import { Platform, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { colors } from "@/theme";
 import { dateLabel, timeLabel } from "@/utils/dates";
 import { Button } from "./button";
@@ -10,28 +11,51 @@ export interface DateFieldProps {
   value: Date;
   onChange(value: Date): void;
   mode?: "date" | "time";
+  minimumDate?: Date;
+  maximumDate?: Date;
+  hint?: string;
+  compact?: boolean;
+  leading?: ReactNode;
+  trailing?: ReactNode;
 }
 export function DateField({
   label,
   value,
   onChange,
   mode = "date",
+  minimumDate,
+  maximumDate,
+  hint,
+  compact = false,
+  leading,
+  trailing,
 }: DateFieldProps) {
   const [open, setOpen] = useState(false);
+  const formatted = mode === "date" ? dateLabel(value) : timeLabel(value);
   return (
     <View style={{ gap: 6 }}>
-      <Text style={ui.label}>{label}</Text>
-      <Button
-        title={mode === "date" ? dateLabel(value) : timeLabel(value)}
-        variant="secondary"
-        icon={mode === "date" ? "calendar-outline" : "time-outline"}
-        onPress={() => setOpen(!open)}
-      />
+      {!compact && <Text style={ui.label}>{label}</Text>}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        {leading}
+        <Button
+          title={formatted}
+          accessibilityLabel={compact ? `${label}, ${formatted}` : undefined}
+          variant="secondary"
+          size={compact ? "sm" : "md"}
+          icon={compact ? undefined : mode === "date" ? "calendar-outline" : "time-outline"}
+          style={{ flex: 1 }}
+          onPress={() => setOpen(!open)}
+        />
+        {trailing}
+      </View>
+      {!!hint && <Text style={ui.muted}>{hint}</Text>}
       {open && (
         <View>
           <DateTimePicker
             value={value}
             mode={mode}
+            minimumDate={minimumDate}
+            maximumDate={maximumDate}
             locale="vi-VN"
             is24Hour
             themeVariant="light"
@@ -42,11 +66,7 @@ export function DateField({
             onValueChange={(_event, date) => {
               const next = new Date(value);
               if (mode === "date")
-                next.setFullYear(
-                  date.getFullYear(),
-                  date.getMonth(),
-                  date.getDate(),
-                );
+                next.setFullYear(date.getFullYear(), date.getMonth(), date.getDate());
               else next.setHours(date.getHours(), date.getMinutes(), 0, 0);
               onChange(next);
               if (Platform.OS !== "ios") setOpen(false);
@@ -54,11 +74,7 @@ export function DateField({
             onDismiss={() => setOpen(false)}
           />
           {Platform.OS === "ios" && (
-            <Button
-              title="Xong"
-              variant="secondary"
-              onPress={() => setOpen(false)}
-            />
+            <Button title="Xong" variant="secondary" onPress={() => setOpen(false)} />
           )}
         </View>
       )}

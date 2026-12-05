@@ -4,15 +4,13 @@ const {
   createMockState,
   DEMO_STAFF,
   restoreDemoState,
-} = require("../.cache/tests/mocks/demo-data.js");
-const {
-  executeCommand,
-} = require("../.cache/tests/features/reservations/commands.js");
-const rules = require("../.cache/tests/features/reservations/rules.js");
-const { dayKey, addMinutes } = require("../.cache/tests/utils/dates.js");
+} = require("../.cache/tests/tests/fixtures/demo-data.js");
+const { canHandover, executeCommand } = require("../.cache/tests/tests/fixtures/reception-commands.js");
+const rules = require("../.cache/tests/src/features/reservations/rules.js");
+const { dayKey, addMinutes } = require("../.cache/tests/src/utils/dates.js");
 const {
   mockAuthenticationRepository,
-} = require("../.cache/tests/mocks/auth-repository.js");
+} = require("../.cache/tests/tests/fixtures/auth-repository.js");
 const now = new Date("2026-11-11T12:00:00+07:00");
 function seed() {
   return { ...createMockState(now), session: { ...DEMO_STAFF } };
@@ -35,40 +33,167 @@ function input(overrides = {}) {
   };
 }
 
+test("multi-table handover validates total capacity and every selected table", () => {
+  const state = seed();
+  state.reservations = [];
+  state.tables = [
+    { id: "a", code: "A", areaId: "area", capacity: 4, status: "AVAILABLE" },
+    { id: "b", code: "B", areaId: "area", capacity: 4, status: "AVAILABLE" },
+  ];
+  const reservation = {
+    ...input({ guests: 6 }),
+    id: "multi",
+    status: "ARRIVED",
+    arrivedAt: now.toISOString(),
+    tableId: "a",
+    tableIds: ["a", "b"],
+  };
+  const confirmed = { ...reservation, status: "CONFIRMED", arrivedAt: undefined };
+  assert.equal(rules.canAssignTables(state, confirmed, ["a", "b"], now).ok, true);
+  assert.equal(rules.canAssignTables(state, confirmed, ["a"], now).ok, false);
+  assert.equal(rules.canAssignTables(state, reservation, ["a", "b"], now).ok, false);
+  assert.deepEqual(rules.getReservationActions(reservation, now), []);
+  assert.equal(canHandover(state, reservation, now).ok, true);
+  state.tables[1].status = "OCCUPIED";
+  assert.equal(canHandover(state, reservation, now).ok, false);
+});
+
+test("suggestTables prefers the smallest single table, else fewest tables of one area", () => {
+  const state = seed();
+  state.reservations = [];
+  state.areas = [
+    { id: "x", name: "X", active: true },
+    { id: "y", name: "Y", active: true },
+  ];
+  state.tables = [
+    { id: "x1", code: "X1", areaId: "x", capacity: 4, status: "AVAILABLE" },
+    { id: "x2", code: "X2", areaId: "x", capacity: 4, status: "AVAILABLE" },
+    { id: "x3", code: "X3", areaId: "x", capacity: 4, status: "AVAILABLE" },
+    { id: "y1", code: "Y1", areaId: "y", capacity: 8, status: "AVAILABLE" },
+    { id: "y2", code: "Y2", areaId: "y", capacity: 6, status: "AVAILABLE" },
+    { id: "y3", code: "Y3", areaId: "y", capacity: 10, status: "OUT_OF_SERVICE" },
+  ];
+  const ids = (guests, areaId) =>
+    rules.suggestTables(state, input({ guests, areaId }), undefined, now).map((t) => t.id);
+  assert.deepEqual(ids(5), ["y2"]);
+  assert.deepEqual(ids(12).sort(), ["y1", "y2"]);
+  assert.deepEqual(ids(12, "x").sort(), ["x1", "x2", "x3"]);
+  assert.deepEqual(ids(15), []);
+});
+
+test("confirm combines tables of one area and handover occupies all of them", () => {
+  const state = seed();
+  state.reservations = [];
+  state.areas = [{ id: "x", name: "X", active: true }];
+  state.tables = [
+    { id: "x1", code: "X1", areaId: "x", capacity: 4, status: "AVAILABLE" },
+    { id: "x2", code: "X2", areaId: "x", capacity: 4, status: "AVAILABLE" },
+  ];
+  const created = executeCommand(
+    state,
+    { type: "create", input: input({ guests: 7, startsAt: addMinutes(now, 30).toISOString() }) },
+    now,
+  );
+  const confirmed = run(created.state, { type: "confirm", id: created.reservationId });
+  const r = get(confirmed, created.reservationId);
+  assert.deepEqual([...r.tableIds].sort(), ["x1", "x2"]);
+  assert.equal(rules.tableCodes(confirmed.tables, r.tableIds).split(" + ").length, 2);
+  const seated = run(confirmed, { type: "check-in", id: r.id, actualGuests: 7 });
+  assert.deepEqual(
+    seated.tables.map((t) => t.status),
+    ["OCCUPIED", "OCCUPIED"],
+  );
+});
+
+test("same phone with an overlapping live booking is flagged, never blocked", () => {
+  const at = addMinutes(now, 600).toISOString();
+  const booking = (id, overrides) => ({
+    ...input({ startsAt: at, customer: { name: "A", phone: "0903111222" } }),
+    id,
+    code: id.toUpperCase(),
+    status: "PENDING",
+    source: "WEB",
+    history: [],
+    ...overrides,
+  });
+  const state = {
+    reservations: [
+      booking("a"),
+      booking("b", { customer: { name: "B", phone: "+84 903 111 222" } }),
+      booking("c", { startsAt: addMinutes(now, 900).toISOString() }),
+      booking("d", { status: "CANCELLED" }),
+      booking("e", { customer: { name: "E", phone: "0909999999" } }),
+    ],
+  };
+  const ids = (r) => rules.samePhoneOverlaps(state, r, r.id).map((x) => x.id);
+  assert.deepEqual(ids(state.reservations[0]), ["b"]);
+  assert.deepEqual(ids(state.reservations[2]), []);
+  assert.deepEqual(ids(state.reservations[4]), []);
+  const created = executeCommand(
+    seed(),
+    {
+      type: "create",
+      input: input({ customer: { name: "Khách", phone: get(seed(), "r1").customer.phone } }),
+    },
+    now,
+  );
+  assert.ok(created.reservationId);
+});
+
+test("a booking whose deposit was received cannot be rejected", () => {
+  const r = get(seed(), "r1");
+  assert.ok(rules.getReservationActions(r, now).includes("reject"));
+  const unpaid = { ...r, deposit: { amount: 100000, dueAt: now.toISOString(), reference: "COC" } };
+  assert.ok(rules.getReservationActions(unpaid, now).includes("reject"));
+  const paid = { ...unpaid, deposit: { ...unpaid.deposit, paidAt: now.toISOString() } };
+  assert.deepEqual(rules.getReservationActions(paid, now), ["confirm", "edit", "cancel"]);
+});
+
+test("reservation edits preserve preorder metadata and reject invalid preorder input", () => {
+  const s = seed();
+  const r = get(s, "r1");
+  const updated = run(s, { type: "edit", id: r.id, input: input() });
+  assert.deepEqual(get(updated, r.id).preorder, r.preorder);
+  assert.equal(get(updated, r.id).email, r.email);
+  for (const quantity of [0, -1, 1.5, 100, NaN]) {
+    assert.throws(() =>
+      run(s, { type: "create", input: input({ preorder: [{ menuItemId: "beef", quantity }] }) }),
+    );
+    assert.throws(() =>
+      run(s, {
+        type: "edit",
+        id: r.id,
+        input: input({ preorder: [{ menuItemId: "beef", quantity }] }),
+      }),
+    );
+  }
+  const changed = run(s, {
+    type: "edit",
+    id: r.id,
+    input: input({ preorder: [{ menuItemId: "beef", quantity: 2 }], email: "guest@example.com" }),
+  });
+  assert.equal(get(changed, r.id).preorder[0].menuItemId, "beef");
+  assert.equal(get(changed, r.id).email, "guest@example.com");
+});
+
 test("đăng nhập đúng và sai mật khẩu", async () => {
   assert.equal(
     (await mockAuthenticationRepository.signIn("receptionist", "123456")).role,
     "RECEPTIONIST",
   );
-  await assert.rejects(
-    mockAuthenticationRepository.signIn("receptionist", "wrong"),
-    /không đúng/,
-  );
-  await assert.rejects(
-    mockAuthenticationRepository.signIn("manager", "123456"),
-    /không đúng/,
-  );
+  await assert.rejects(mockAuthenticationRepository.signIn("receptionist", "wrong"), /không đúng/);
+  await assert.rejects(mockAuthenticationRepository.signIn("manager", "123456"), /không đúng/);
 });
 test("chặn mọi command khi chưa đăng nhập hoặc khác vai trò", () => {
   for (const role of [undefined, "WAITER", "KITCHEN", "CASHIER", "MANAGER"]) {
     const s = seed();
     s.session = role ? { ...DEMO_STAFF, role } : null;
-    assert.throws(
-      () => run(s, { type: "confirm", id: "r1" }),
-      /không có quyền/,
-    );
-    assert.deepEqual(
-      rules.getReservationActions(get(s, "r1"), now, role ?? "WAITER"),
-      [],
-    );
+    assert.throws(() => run(s, { type: "confirm", id: "r1" }), /không có quyền/);
+    assert.deepEqual(rules.getReservationActions(get(s, "r1"), now, role ?? "WAITER"), []);
   }
 });
 test("tạo lịch PENDING, không tự xác nhận hoặc chiếm bàn", () => {
-  const result = executeCommand(
-    seed(),
-    { type: "create", input: input() },
-    now,
-  );
+  const result = executeCommand(seed(), { type: "create", input: input() }, now);
   const r = get(result.state, result.reservationId);
   assert.equal(r.status, "PENDING");
   assert.equal(r.tableId, undefined);
@@ -87,6 +212,18 @@ test("validation tên, phone, số khách, thời lượng, ngày quá khứ", (
     assert.throws(() => run(seed(), { type: "create", input: bad }));
   }
 });
+test("số điện thoại nhận 0…, +84… và số quốc tế", () => {
+  for (const ok of [
+    "0706710269",
+    "+84 706 710 269",
+    "(070) 671-0269",
+    "+14155552671",
+    "+44 7700 900123",
+  ])
+    assert.equal(rules.isValidPhone(ok), true, ok);
+  for (const bad of ["123", "abc", "+0123456789", "070671026", "84706710269"])
+    assert.equal(rules.isValidPhone(bad), false, bad);
+});
 test("xác nhận kiểm tra chỗ, giữ bàn; không xác nhận lần hai", () => {
   const before = seed();
   const after = run(before, { type: "confirm", id: "r1" });
@@ -94,8 +231,7 @@ test("xác nhận kiểm tra chỗ, giữ bàn; không xác nhận lần hai", (
   assert.equal(r.status, "CONFIRMED");
   assert.ok(r.tableId);
   assert.equal(
-    after.assignments.filter((a) => a.reservationId === r.id && !a.releasedAt)
-      .length,
+    after.assignments.filter((a) => a.reservationId === r.id && !a.releasedAt).length,
     1,
   );
   assert.equal(get(before, "r1").status, "PENDING");
@@ -136,11 +272,18 @@ test("không gán bàn thiếu chỗ hoặc đang tạm ngưng / dọn", () => {
 });
 test("bàn AVAILABLE vẫn bị chặn bởi giữ chỗ trùng giờ", () => {
   const s = seed();
-  assert.equal(s.tables.find((t) => t.id === "A02").status, "AVAILABLE");
-  assert.throws(
-    () => run(s, { type: "assign", id: "r6", tableId: "A02" }),
-    /trùng khung giờ/,
+  const table = s.tables.find((t) => t.id === "A02");
+  const reservation = get(s, "r6");
+  assert.equal(table.status, "AVAILABLE");
+  const result = rules.isTableAvailableForTimeRange(
+    s,
+    table,
+    { ...reservation, startsAt: reservation.arrivedAt },
+    reservation.id,
+    now,
   );
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /trùng khung giờ/);
 });
 test("bàn có lịch tương lai vẫn dùng được ở giờ khác", () => {
   const s = seed();
@@ -158,15 +301,8 @@ test("bàn có lịch tương lai vẫn dùng được ở giờ khác", () => {
 test("đổi bàn giải phóng assignment cũ và tạo assignment mới", () => {
   const s = run(seed(), { type: "assign", id: "r3", tableId: "G02" });
   assert.equal(get(s, "r3").tableId, "G02");
-  assert.ok(
-    s.assignments.find((a) => a.reservationId === "r3" && a.tableId === "A02")
-      .releasedAt,
-  );
-  assert.equal(
-    s.assignments.filter((a) => a.reservationId === "r3" && !a.releasedAt)
-      .length,
-    1,
-  );
+  assert.ok(s.assignments.find((a) => a.reservationId === "r3" && a.tableId === "A02").releasedAt);
+  assert.equal(s.assignments.filter((a) => a.reservationId === "r3" && !a.releasedAt).length, 1);
 });
 test("sửa thông tin phải kiểm tra lại sức chứa và xung đột", () => {
   const s = seed();
@@ -194,35 +330,29 @@ test("sửa thông tin phải kiểm tra lại sức chứa và xung đột", ()
     /cần giữ một bàn/,
   );
 });
-test("check-in ghi nhận thời điểm và số thực tế, không chiếm bàn hay check-in trùng", () => {
-  const s = run(seed(), { type: "check-in", id: "r3", actualGuests: 5 });
+test("check-in mở phiên và chiếm bàn, chặn quá sức chứa và check-in trùng", () => {
+  assert.throws(() => run(seed(), { type: "check-in", id: "r3", actualGuests: 5 }), /sức chứa/);
+  const s = run(seed(), { type: "check-in", id: "r3", actualGuests: 4 });
   const r = get(s, "r3");
-  assert.equal(r.status, "ARRIVED");
-  assert.equal(r.actualGuests, 5);
+  assert.equal(r.status, "SEATED");
+  assert.equal(r.actualGuests, 4);
   assert.equal(r.arrivedAt, now.toISOString());
-  assert.equal(s.tables.find((t) => t.id === "A02").status, "AVAILABLE");
-  assert.throws(
-    () => run(s, { type: "check-in", id: "r3", actualGuests: 4 }),
-    /trước đó/,
-  );
-  assert.equal(rules.canHandover(s, r, now).ok, false);
+  assert.ok(s.tableSessions.some((t) => t.reservationId === r.id));
+  assert.equal(s.tables.find((t) => t.id === "A02").status, "OCCUPIED");
+  assert.throws(() => run(s, { type: "check-in", id: "r3", actualGuests: 4 }), /trước đó/);
+  assert.equal(canHandover(s, r, now).ok, false);
 });
 test("chặn check-in sai trạng thái hoặc số khách sai", () => {
-  assert.throws(
-    () => run(seed(), { type: "check-in", id: "r1", actualGuests: 2 }),
-    /đã xác nhận/,
-  );
-  assert.throws(
-    () => run(seed(), { type: "check-in", id: "r3", actualGuests: 0 }),
-    /số nguyên/,
-  );
+  assert.throws(() => run(seed(), { type: "check-in", id: "r1", actualGuests: 2 }), /đã xác nhận/);
+  assert.throws(() => run(seed(), { type: "check-in", id: "r3", actualGuests: 0 }), /số nguyên/);
 });
 test("bàn giao chuyển SEATED + OCCUPIED, khóa thao tác của lễ tân", () => {
   const s = run(seed(), { type: "handover", id: "r6" });
   assert.equal(get(s, "r6").status, "SEATED");
   assert.equal(s.tables.find((t) => t.id === "B01").status, "OCCUPIED");
   assert.deepEqual(rules.getReservationActions(get(s, "r6"), now), []);
-  for (const type of ["edit", "assign", "check-in", "cancel", "handover"])
+  assert.equal(run(s, { type: "handover", id: "r6" }).tableSessions.length, s.tableSessions.length);
+  for (const type of ["edit", "assign", "check-in", "cancel"])
     assert.throws(() =>
       run(s, {
         type,
@@ -238,16 +368,27 @@ test("không bàn giao nếu chưa đến, thiếu bàn, bàn không sẵn sàng
   for (const tableStatus of ["OCCUPIED", "CLEANING", "OUT_OF_SERVICE"]) {
     const s = seed();
     s.tables.find((t) => t.id === "B01").status = tableStatus;
-    assert.throws(
-      () => run(s, { type: "handover", id: "r6" }),
-      /chưa sẵn sàng/,
-    );
+    assert.throws(() => run(s, { type: "handover", id: "r6" }), /chưa sẵn sàng/);
   }
   const s = seed();
   get(s, "r6").tableId = undefined;
   assert.throws(() => run(s, { type: "handover", id: "r6" }), /gán bàn/);
   assert.throws(() => run(seed(), { type: "handover", id: "r3" }));
 });
+test("handover chuyển preorder thành draft món cho phục vụ", () => {
+  const s = seed();
+  const r = get(s, "r6");
+  r.preorder = [{ menuItemId: "grilled-shrimp", quantity: 3, note: "Khách dặn làm chín kỹ" }];
+  const after = run(s, { type: "handover", id: r.id });
+  const session = after.tableSessions.find((ts) => ts.reservationId === r.id);
+  assert.ok(session);
+  const drafts = after.drafts.filter((d) => d.sessionId === session.id);
+  assert.equal(drafts.length, 1);
+  assert.equal(drafts[0].menuItemId, "grilled-shrimp");
+  assert.equal(drafts[0].quantity, 3);
+  assert.equal(drafts[0].note, "Khách dặn làm chín kỹ");
+});
+
 test("bàn giao sớm/trễ phải kiểm tra khoảng dùng từ giờ hiện tại", () => {
   const s = seed();
   const arrived = get(s, "r6");
@@ -257,10 +398,7 @@ test("bàn giao sớm/trễ phải kiểm tra khoảng dùng từ giờ hiện t
     tableId: "B01",
     startsAt: addMinutes(now, 100).toISOString(),
   });
-  assert.throws(
-    () => run(s, { type: "handover", id: arrived.id }),
-    /trùng khung giờ/,
-  );
+  assert.throws(() => run(s, { type: "handover", id: arrived.id }), /trùng khung giờ/);
 });
 test("khách đang sử dụng quá giờ vẫn chặn tiếp nhận ngay", () => {
   const s = seed();
@@ -281,14 +419,8 @@ test("khách đang sử dụng quá giờ vẫn chặn tiếp nhận ngay", () =
 test("NO_SHOW cần 30 phút chờ, lý do và giải phóng giữ chỗ", () => {
   const s = seed();
   assert.equal(rules.canMarkNoShow(get(s, "r5"), now).ok, false);
-  assert.throws(
-    () => run(s, { type: "no-show", id: "r5", reason: "Chưa đến" }),
-    /30 phút/,
-  );
-  assert.throws(
-    () => run(s, { type: "no-show", id: "r4", reason: "" }),
-    /lý do/,
-  );
+  assert.throws(() => run(s, { type: "no-show", id: "r5", reason: "Chưa đến" }), /30 phút/);
+  assert.throws(() => run(s, { type: "no-show", id: "r4", reason: "" }), /lý do/);
   const after = run(s, {
     type: "no-show",
     id: "r4",
@@ -296,10 +428,26 @@ test("NO_SHOW cần 30 phút chờ, lý do và giải phóng giữ chỗ", () =>
   });
   assert.equal(get(after, "r4").status, "NO_SHOW");
   assert.equal(
-    after.assignments.filter((a) => a.reservationId === "r4" && !a.releasedAt)
-      .length,
+    after.assignments.filter((a) => a.reservationId === "r4" && !a.releasedAt).length,
     0,
   );
+});
+test("hủy lịch đã cọc không bao giờ hoàn cọc và không hỏi hoàn cọc", () => {
+  const s = seed();
+  get(s, "r3").deposit = {
+    amount: 100000,
+    dueAt: now.toISOString(),
+    paidAt: now.toISOString(),
+    reference: "COC R3",
+  };
+  const after = run(s, { type: "cancel", id: "r3", reason: "Khách báo bận" });
+  assert.equal(get(after, "r3").status, "CANCELLED");
+  assert.equal(get(after, "r3").history.at(-1).text, "Không hoàn cọc");
+  assert.ok(get(after, "r3").deposit.paidAt, "the deposit stays recorded as received");
+});
+test("lễ tân không có lệnh nhận cọc: tiền cọc chỉ vào qua payOS hoặc thu ngân", () => {
+  assert.throws(() => run(seed(), { type: "confirm-deposit", id: "r3" }));
+  assert.throws(() => run(seed(), { type: "deposit-cash", id: "r3" }), /máy chủ/);
 });
 test("hủy / từ chối yêu cầu lý do và không giữ chỗ nữa", () => {
   const s = run(seed(), {
@@ -308,11 +456,7 @@ test("hủy / từ chối yêu cầu lý do và không giữ chỗ nữa", () =>
     reason: "Khách đổi kế hoạch",
   });
   assert.equal(get(s, "r3").status, "CANCELLED");
-  assert.equal(
-    s.assignments.filter((a) => a.reservationId === "r3" && !a.releasedAt)
-      .length,
-    0,
-  );
+  assert.equal(s.assignments.filter((a) => a.reservationId === "r3" && !a.releasedAt).length, 0);
   assert.equal(
     rules.isTableAvailableForTimeRange(
       s,
@@ -341,19 +485,12 @@ test("walk-in không bắt buộc tên/phone, phải chọn bàn, chỉ ARRIVED"
     tableId: "G01",
     startsAt: now.toISOString(),
   });
-  const result = executeCommand(
-    seed(),
-    { type: "create", input: walk, walkIn: true },
-    now,
-  );
+  const result = executeCommand(seed(), { type: "create", input: walk, walkIn: true }, now);
   const r = get(result.state, result.reservationId);
   assert.equal(r.status, "ARRIVED");
   assert.equal(r.actualGuests, 2);
   assert.equal(r.source, "WALK_IN");
-  assert.equal(
-    result.state.tables.find((t) => t.id === "G01").status,
-    "AVAILABLE",
-  );
+  assert.equal(result.state.tables.find((t) => t.id === "G01").status, "AVAILABLE");
   assert.throws(
     () =>
       run(seed(), {
@@ -378,28 +515,16 @@ test("dashboard tính lại từ state sau xác nhận / check-in / bàn giao", 
   let s = seed();
   const before = rules.getReceptionDashboardSummary(s, now);
   s = run(s, { type: "confirm", id: "r1" });
-  assert.equal(
-    rules.getReceptionDashboardSummary(s, now).pending,
-    before.pending - 1,
-  );
+  assert.equal(rules.getReceptionDashboardSummary(s, now).pending, before.pending - 1);
   s = run(s, { type: "check-in", id: "r3", actualGuests: 4 });
-  assert.equal(
-    rules.getReceptionDashboardSummary(s, now).arrived,
-    before.arrived + 1,
-  );
+  assert.equal(rules.getReceptionDashboardSummary(s, now).arrived, before.arrived);
   s = run(s, { type: "handover", id: "r6" });
-  assert.equal(
-    rules.getReceptionDashboardSummary(s, now).available,
-    before.available - 1,
-  );
+  assert.equal(rules.getReceptionDashboardSummary(s, now).available, before.available - 2);
 });
 test("tìm tên không dấu, số điện thoại, mã; lọc ngày và trạng thái", () => {
   const s = seed();
   assert.equal(rules.matchesReservation(get(s, "r3"), "nguyen huong"), true);
-  assert.equal(
-    rules.matchesReservation(get(s, "r3"), get(s, "r3").customer.phone),
-    true,
-  );
+  assert.equal(rules.matchesReservation(get(s, "r3"), get(s, "r3").customer.phone), true);
   assert.equal(rules.matchesReservation(get(s, "r3"), "rs0003"), true);
   const results = rules.selectReservations(s, dayKey(now), "", "PENDING");
   assert.equal(results.length, 2);
@@ -420,8 +545,7 @@ test("khôi phục phiên đúng role, không lưu password; ngày mới reseed"
   assert.equal("password" in restored.session, false);
   assert.equal(Object.values(restored.session).includes("123456"), false);
   assert.equal(
-    restoreDemoState({ ...s, session: { ...DEMO_STAFF, role: "MANAGER" } }, now)
-      .session,
+    restoreDemoState({ ...s, session: { ...DEMO_STAFF, role: "MANAGER" } }, now).session,
     null,
   );
   const tomorrow = addMinutes(now, 1440);
@@ -433,11 +557,7 @@ test("khôi phục phiên đúng role, không lưu password; ngày mới reseed"
 });
 
 test("luồng điện thoại đầy đủ: tạo → xác nhận → check-in → bàn giao", () => {
-  const created = executeCommand(
-    seed(),
-    { type: "create", input: input() },
-    now,
-  );
+  const created = executeCommand(seed(), { type: "create", input: input() }, now);
   const id = created.reservationId;
   let s = run(created.state, { type: "confirm", id });
   const arrival = new Date(get(s, id).startsAt);
@@ -488,4 +608,175 @@ test("dữ liệu lưu bị hỏng bị từ chối trước khi đưa vào UI",
   const s = seed();
   s.reservations[0].customer = null;
   assert.throws(() => restoreDemoState(s, now), /không hợp lệ/);
+});
+
+test("request-exception sends APPROVAL to manager with reason and history", () => {
+  const s = seed();
+  const r = get(s, "r1");
+  assert.throws(() => run(s, { type: "request-exception", id: r.id, reason: "ngan" }));
+  assert.throws(() =>
+    run(s, { type: "request-exception", id: "missing", reason: "Doan khach dong" }),
+  );
+  const next = run(s, {
+    type: "request-exception",
+    id: r.id,
+    reason: "Doan khach dong, can ghep ban",
+  });
+  assert.equal(next.outbox[0].kind, "APPROVAL");
+  assert.equal(next.outbox[0].audience, "MANAGER");
+  assert.equal(next.outbox[0].targetId, r.id);
+  assert.match(get(next, r.id).history.at(-1).text, /Doan khach dong/);
+  assert.equal(get(next, r.id).status, r.status);
+});
+test("buffer and no-show thresholds come from settings and old saved state falls back to defaults", () => {
+  const s = seed();
+  assert.deepEqual(s.settings, { bufferMinutes: 15, noShowMinutes: 30 });
+  const r = get(s, "r3");
+  r.startsAt = addMinutes(now, -20).toISOString();
+  assert.equal(rules.canMarkNoShow(r, now, 30).ok, false);
+  assert.equal(rules.canMarkNoShow(r, now, s.settings.noShowMinutes).ok, false);
+  assert.equal(rules.canMarkNoShow(r, now, 15).ok, true);
+  const a = { startsAt: now.toISOString(), duration: 60 };
+  const b = { startsAt: addMinutes(now, 80).toISOString(), duration: 60 };
+  assert.equal(rules.hasTimeConflict(a, b, 15), false);
+  assert.equal(rules.hasTimeConflict(a, b, 30), true);
+  const old = JSON.parse(JSON.stringify(s));
+  delete old.settings;
+  assert.deepEqual(restoreDemoState(old, now).settings, { bufferMinutes: 15, noShowMinutes: 30 });
+  const bad = {
+    ...JSON.parse(JSON.stringify(s)),
+    settings: { bufferMinutes: -5, noShowMinutes: "x" },
+  };
+  assert.deepEqual(restoreDemoState(bad, now).settings, { bufferMinutes: 15, noShowMinutes: 30 });
+  const custom = {
+    ...JSON.parse(JSON.stringify(s)),
+    settings: { bufferMinutes: 30, noShowMinutes: 45 },
+  };
+  assert.deepEqual(restoreDemoState(custom, now).settings, {
+    bufferMinutes: 30,
+    noShowMinutes: 45,
+  });
+});
+test("assign to a different table emits TABLE_REASSIGNED for reception and waiter when a session exists", () => {
+  const s = seed();
+  const r = get(s, "r3");
+  const old = r.tableId;
+  const target = ["G02", "G03", "A02"].find(
+    (id) => id !== old && rules.canAssignTable(s, r, id, now).ok,
+  );
+  assert.ok(target);
+  const next = run(s, { type: "assign", id: r.id, tableId: target });
+  assert.equal(next.notifications[0].kind, old ? "TABLE_REASSIGNED" : undefined);
+  const withSession = JSON.parse(JSON.stringify(s));
+  withSession.tableSessions.push({
+    id: "ts-x",
+    tableId: old,
+    reservationId: r.id,
+    waiterId: "NV002",
+    handedOverAt: now.toISOString(),
+  });
+  const moved = run(withSession, { type: "assign", id: r.id, tableId: target });
+  if (old) {
+    assert.equal(moved.tableSessions.find((x) => x.id === "ts-x").tableId, target);
+    assert.equal(moved.waiterNotifications[0].kind, "TABLE_REASSIGNED");
+    assert.equal(moved.waiterNotifications[0].waiterId, "NV002");
+  }
+});
+
+test("booking window follows the server's last bookable date, whole last day allowed", () => {
+  const settings = { bufferMinutes: 15, noShowMinutes: 30, lastBookableDate: "2026-12-03" };
+  const base = { customer: { name: "A", phone: "0901234567" }, guests: 2, duration: 90 };
+  const at = (iso) => ({ ...base, startsAt: new Date(iso).toISOString() });
+  const today = new Date("2026-11-26T10:00:00");
+  assert.equal(
+    rules.validateReservationInput(at("2026-12-03T22:00:00"), today, true, false, settings)
+      .startsAt,
+    undefined,
+  );
+  assert.equal(
+    rules.validateReservationInput(at("2026-12-04T00:30:00"), today, true, false, settings)
+      .startsAt,
+    "Chỉ nhận đặt bàn đến hết ngày 03/12/2026.",
+  );
+  assert.equal(
+    rules.validateReservationInput(at("2027-06-01T12:00:00"), today, true, false, {
+      bufferMinutes: 15,
+      noShowMinutes: 30,
+    }).startsAt,
+    undefined,
+    "no window known yet: the server decides",
+  );
+  assert.equal(rules.lastBookableDay(settings).getDate(), 3);
+  assert.equal(rules.lastBookableDay({ bufferMinutes: 0, noShowMinutes: 0 }), undefined);
+});
+
+test("booking dates use the restaurant timezone at midnight", () => {
+  const settings = {
+    timezone: "Asia/Ho_Chi_Minh",
+    bufferMinutes: 0,
+    noShowMinutes: 0,
+    lastBookableDate: "2026-12-01",
+    closedDays: [{ startDate: "2026-12-02", endDate: "2026-12-02", reason: "" }],
+  };
+  assert.equal(rules.bookingDay("2026-12-01T17:00:00Z", settings), "2026-12-02");
+  const input = {
+    customer: { name: "A", phone: "0901234567" },
+    guests: 2,
+    duration: 90,
+    startsAt: "2026-12-01T17:00:00Z",
+  };
+  assert.equal(
+    rules.validateReservationInput(input, new Date("2026-12-01T16:00:00Z"), true, true, settings)
+      .startsAt,
+    "Chỉ nhận đặt bàn đến hết ngày 01/12/2026.",
+  );
+  assert.equal(
+    rules.validateReservationInput(input, new Date("2026-12-01T16:00:00Z"), true, true, {
+      ...settings,
+      lastBookableDate: "2026-12-03",
+    }).startsAt,
+    "Nhà hàng nghỉ ngày 02/12/2026, vui lòng chọn ngày khác.",
+  );
+});
+
+test("closed days block reservations including walk-ins today", () => {
+  const settings = {
+    bufferMinutes: 15,
+    noShowMinutes: 30,
+    lastBookableDate: "2026-12-31",
+    closedDays: [{ startDate: "2026-12-01", endDate: "2026-12-02", reason: "Nghỉ lễ" }],
+  };
+  const base = { customer: { name: "A", phone: "0901234567" }, guests: 2, duration: 90 };
+  const at = (iso) => ({ ...base, startsAt: new Date(iso).toISOString() });
+  const today = new Date("2026-11-26T10:00:00");
+  for (const day of ["2026-12-01T19:00:00", "2026-12-02T11:00:00"])
+    assert.equal(
+      rules.validateReservationInput(at(day), today, true, false, settings).startsAt,
+      `Nhà hàng nghỉ ngày ${day.slice(8, 10)}/12/2026 (Nghỉ lễ), vui lòng chọn ngày khác.`,
+    );
+  assert.equal(
+    rules.validateReservationInput(at("2026-12-03T19:00:00"), today, true, false, settings)
+      .startsAt,
+    undefined,
+  );
+  assert.equal(
+    rules.validateReservationInput(at("2026-11-30T19:00:00"), today, true, false, settings)
+      .startsAt,
+    undefined,
+  );
+  assert.equal(
+    rules.closedDayMessage("2026-12-01", ""),
+    "Nhà hàng nghỉ ngày 01/12/2026, vui lòng chọn ngày khác.",
+  );
+  assert.equal(rules.closedDayOn("2026-12-01", { bufferMinutes: 0, noShowMinutes: 0 }), undefined);
+  assert.equal(
+    rules.validateReservationInput(
+      at("2026-12-01T12:00:00"),
+      new Date("2026-12-01T12:00:00"),
+      true,
+      true,
+      settings,
+    ).startsAt,
+    "Nhà hàng nghỉ ngày 01/12/2026 (Nghỉ lễ), vui lòng chọn ngày khác.",
+  );
 });

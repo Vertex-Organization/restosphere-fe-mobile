@@ -4,10 +4,6 @@
 
 Mỗi vai trò có khu vực làm việc riêng: **Lễ tân** (`/reception`), **Phục vụ/Order** (`/waiter`), **Thu ngân** (`/cashier`), **Bếp** (`/kitchen`) và **Admin** (`/admin`). Đã triển khai module **Lễ tân** và **Phục vụ/Order**. Phục vụ có tiếp nhận bàn, gọi món, gửi bếp, theo dõi và xác nhận phục vụ, yêu cầu thanh toán, kết thúc và dọn bàn, thông báo, lịch sử. Bếp, Thu ngân và Admin chưa có giao diện. Toàn bộ nghiệp vụ sử dụng chung dữ liệu mô phỏng lưu cục bộ; không cần `.env`, API hay cơ sở dữ liệu.
 
-Đăng nhập demo: tài khoản **`receptionist`**, mật khẩu **`123456`**. Xem [hướng dẫn dùng thử, chính sách và kiểm thử](docs/reception-demo.md).
-
-Tài khoản phục vụ: **`waiter`**, mật khẩu **`123456`**. Xem [hướng dẫn module Order / Waiter](docs/waiter-implementation.md). Trong bản development, mở **Cá nhân → Công cụ kiểm thử luồng mô phỏng** để phát sự kiện bếp và thu ngân; công cụ bị khóa trong bản production.
-
 ## 1. Chuẩn bị môi trường
 
 - **Git** để clone repository.
@@ -41,7 +37,7 @@ Sao chép `.env.example` thành `.env` tại thư mục gốc. Trên PowerShell:
 Copy-Item .env.example .env
 ```
 
-`EXPO_PUBLIC_API_URL` đang để trống, dành cho lúc tích hợp backend; ứng dụng demo hiện chưa đọc biến này. `.env` và các biến thể môi trường được Git bỏ qua; `.env.example` được giữ trong repository.
+Với `EXPO_PUBLIC_API_URL=auto`, app dùng địa chỉ máy chạy Expo trên mạng nội bộ và gọi backend ở cổng `8080`. Nếu backend chạy ở địa chỉ khác, đặt URL đầy đủ tới `/api/v1`. `.env` và các biến thể môi trường được Git bỏ qua; `.env.example` được giữ trong repository.
 
 Theo [tài liệu Expo về biến môi trường](https://docs.expo.dev/guides/environment-variables/), các biến có tiền tố `EXPO_PUBLIC_` được đưa vào mã ứng dụng khi sử dụng. Chỉ dùng chúng cho cấu hình công khai, không chứa mật khẩu, token bí mật hoặc khóa riêng tư.
 
@@ -108,7 +104,7 @@ npx expo install TEN_THU_VIEN
 
 ## 5. Xử lý lỗi thường gặp
 
-**Điện thoại không kết nối được:** kiểm tra lại Wi-Fi và quyền truy cập mạng của Node.js trong firewall. Nếu mạng chặn kết nối giữa các thiết bị, thử tunnel:
+**Điện thoại không kết nối được:** kiểm tra Wi-Fi và quyền truy cập mạng của Node.js và Java trong firewall. Khi dùng Expo tunnel, điện thoại vẫn cần truy cập được địa chỉ API. Trong môi trường phát triển, có thể ghi URL API nội bộ vào `.local/expo-api-url` rồi tải lại dự án trong Expo Go. Ví dụ, ghi `http://192.168.1.100:8080/api/v1` nếu đó là IP của máy backend và điện thoại dùng cùng Wi-Fi. `EXPO_PUBLIC_API_URL` vẫn được ưu tiên nếu đặt URL cụ thể.
 
 ```bash
 npm start -- --tunnel
@@ -174,7 +170,6 @@ Ví dụ thu ngân:
 
 Có thể cài cục bộ 23 Expo skill tại `.agents/skills/` (Codex) và `.claude/skills/`
 (Claude Code). Các thư mục này được Git bỏ qua, cần cài riêng sau khi clone.
-Xem [cách gọi skill, danh sách và cài đặt](docs/expo-skills.md).
 
 Trong chat Codex, dùng `$expo-overview <yêu cầu>`; trong Claude Code, dùng
 `/expo-overview <yêu cầu>`. Mở lượt hoặc phiên mới sau khi cài để agent nhận skill.
@@ -182,8 +177,7 @@ Trong chat Codex, dùng `$expo-overview <yêu cầu>`; trong Claude Code, dùng
 ## Taste Skill
 
 Có thể cài cục bộ `design-taste-frontend` cho Codex và Claude Code; file skill
-được Git bỏ qua. Skill này chuyên thiết kế website; xem
-[cách cài, cách gọi và phạm vi dùng với mobile](docs/taste-skill.md).
+được Git bỏ qua.
 
 ## Tài liệu tham khảo
 

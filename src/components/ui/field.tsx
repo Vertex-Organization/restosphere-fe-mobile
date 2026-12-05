@@ -1,22 +1,28 @@
 import { useState, type ReactNode } from "react";
-import { Text, TextInput, View, type TextInputProps } from "react-native";
-import { colors, radius } from "@/theme";
+import { TextInput, View, type TextInputProps } from "react-native";
+import { colors, fonts, radius } from "@/theme";
 import { AppIcon, type IconName } from "./app-icon";
 import { ui } from "./styles";
+import { Text } from "./text";
 
 export function Field({
   label,
+  hideLabel = false,
   error,
   icon,
   trailing,
   ...props
-}: TextInputProps & { label: string; error?: string; icon?: IconName; trailing?: ReactNode }) {
+}: TextInputProps & {
+  label: string;
+  hideLabel?: boolean;
+  error?: string;
+  icon?: IconName;
+  trailing?: ReactNode;
+}) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={{ gap: 6 }}>
-      <Text style={ui.label}>
-        {label}
-      </Text>
+      {!hideLabel && <Text style={ui.label}>{label}</Text>}
       <View
         style={{
           flexDirection: "row",
@@ -33,8 +39,14 @@ export function Field({
           accessibilityLabel={label}
           placeholderTextColor={colors.subtle}
           {...props}
-          onFocus={(e) => { setFocused(true); props.onFocus?.(e); }}
-          onBlur={(e) => { setFocused(false); props.onBlur?.(e); }}
+          onFocus={(e) => {
+            setFocused(true);
+            props.onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            props.onBlur?.(e);
+          }}
           style={[
             {
               minHeight: 48,
@@ -43,6 +55,7 @@ export function Field({
               backgroundColor: colors.white,
               color: colors.ink,
               fontSize: 16,
+              fontFamily: fonts.regular,
               padding: 12,
               borderRadius: radius.control,
               textAlignVertical: props.multiline ? "top" : "center",
@@ -64,14 +77,17 @@ export function SearchInput({
   value,
   onChangeText,
   placeholder = "Tên khách, số điện thoại, mã đặt bàn…",
+  compact = false,
 }: {
   value: string;
   onChangeText(value: string): void;
   placeholder?: string;
+  compact?: boolean;
 }) {
   return (
     <Field
       label="Tìm kiếm"
+      hideLabel={compact}
       icon="search-outline"
       value={value}
       onChangeText={onChangeText}
@@ -79,6 +95,7 @@ export function SearchInput({
       autoCapitalize="none"
       autoCorrect={false}
       returnKeyType="search"
+      style={compact ? { minHeight: 42, paddingVertical: 6, paddingLeft: 8 } : undefined}
     />
   );
 }

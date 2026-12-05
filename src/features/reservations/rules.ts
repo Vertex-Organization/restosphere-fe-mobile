@@ -8,26 +8,46 @@ import type {
   Reservation,
   ReservationAction,
   ReservationInput,
+  ReservationSettings,
   RuleResult,
 } from "./types";
 
-export const BUFFER_MINUTES = 15;
-export const NO_SHOW_MINUTES = 30;
+export const DEFAULT_SETTINGS: ReservationSettings = { bufferMinutes: 15, noShowMinutes: 30 };
 const yes: RuleResult = { ok: true };
 const no = (reason: string): RuleResult => ({ ok: false, reason });
-export const holdsTable = (r: Reservation) =>
-  ["CONFIRMED", "ARRIVED", "SEATED"].includes(r.status);
-export const endsAt = (r: ReservationInput) =>
-  addMinutes(r.startsAt, r.duration);
+export const holdsTable = (r: Reservation) => ["CONFIRMED", "ARRIVED", "SEATED"].includes(r.status);
+export const reservationTableIds = (r: ReservationInput) =>
+  r.tableIds?.length ? r.tableIds : r.tableId ? [r.tableId] : [];
+export const endsAt = (r: ReservationInput) => addMinutes(r.startsAt, r.duration);
 export const heldRange = (r: Reservation) => ({
   ...r,
   startsAt: r.handedOverAt ?? r.arrivedAt ?? r.startsAt,
 });
 
+const phoneKey = (raw: string) => {
+  const phone = raw.replace(/[\s().-]/g, "");
+  return phone.startsWith("+84") ? `0${phone.slice(3)}` : phone;
+};
+/** Other live bookings on the same phone whose time overlaps; a warning only, never a block. */
+export function samePhoneOverlaps(
+  state: Pick<ReceptionState, "reservations">,
+  input: Pick<ReservationInput, "customer" | "startsAt" | "duration">,
+  excludeId?: string,
+): Reservation[] {
+  const key = phoneKey(input.customer.phone);
+  if (!key) return [];
+  return state.reservations.filter(
+    (r) =>
+      r.id !== excludeId &&
+      ["PENDING", "CONFIRMED", "ARRIVED"].includes(r.status) &&
+      phoneKey(r.customer.phone) === key &&
+      hasTimeConflict(r, input, 0),
+  );
+}
 export function hasTimeConflict(
   a: Pick<ReservationInput, "startsAt" | "duration">,
   b: Pick<ReservationInput, "startsAt" | "duration">,
-  buffer = BUFFER_MINUTES,
+  buffer = DEFAULT_SETTINGS.bufferMinutes,
 ): boolean {
   const aStart = new Date(a.startsAt).getTime(),
     bStart = new Date(b.startsAt).getTime();
@@ -44,33 +64,31 @@ export function isTableAvailableForTimeRange(
   excludeId?: string,
   now = new Date(),
 ): RuleResult {
-  if (table.status === "OUT_OF_SERVICE")
-    return no(`Bàn ${table.code} đang tạm ngưng sử dụng.`);
+  const buffer = state.settings.bufferMinutes;
+  if (state.areas.find((a) => a.id === table.areaId)?.active === false)
+    return no("Khu vực đang ngừng nhận bàn mới.");
+  if (table.status === "OUT_OF_SERVICE") return no(`Bàn ${table.code} đang tạm ngưng sử dụng.`);
   if (input.guests > table.capacity)
     return no(`Bàn ${table.code} chỉ phục vụ tối đa ${table.capacity} khách.`);
   if (input.areaId && input.areaId !== table.areaId)
     return no(`Bàn ${table.code} không thuộc khu vực yêu cầu.`);
   const conflicts = state.reservations.filter(
-    (r) => r.id !== excludeId && r.tableId === table.id && holdsTable(r),
+    (r) => r.id !== excludeId && reservationTableIds(r).includes(table.id) && holdsTable(r),
   );
-  if (conflicts.some((r) => hasTimeConflict(heldRange(r), input)))
+  if (conflicts.some((r) => hasTimeConflict(heldRange(r), input, buffer)))
     return no(
-      `Bàn ${table.code} đã có lịch đặt trùng khung giờ (gồm ${BUFFER_MINUTES} phút đệm).`,
+      `Bàn ${table.code} đã có lịch khác trùng khung giờ (tính cả ${buffer} phút dọn bàn).`,
     );
   // Physical state is separate from timed holds. A seated guest still present blocks
   // the table until their expected end + buffer, or at least now + buffer if overdue.
   if (table.status === "OCCUPIED") {
     const seated = conflicts.filter((r) => r.status === "SEATED");
     const release = Math.max(
-      now.getTime() + BUFFER_MINUTES * 60_000,
-      ...seated.map(
-        (r) => endsAt(heldRange(r)).getTime() + BUFFER_MINUTES * 60_000,
-      ),
+      now.getTime() + buffer * 60_000,
+      ...seated.map((r) => endsAt(heldRange(r)).getTime() + buffer * 60_000),
     );
     if (!seated.length || new Date(input.startsAt).getTime() < release)
-      return no(
-        `Bàn ${table.code} đang có khách sử dụng, chưa thể tiếp nhận trong khung giờ này.`,
-      );
+      return no(`Bàn ${table.code} đang có khách sử dụng, chưa thể tiếp nhận trong khung giờ này.`);
   }
   // Cleaning has no known completion time; a receptionist cannot promise its release.
   if (table.status === "CLEANING")
@@ -83,23 +101,29 @@ export function canAssignTable(
   tableId: string,
   now = new Date(),
 ): RuleResult {
-  if (!["CONFIRMED", "ARRIVED"].includes(r.status))
-    return no(
-      "Chỉ gán hoặc đổi bàn khi đã xác nhận hoặc khách đã đến, trước bàn giao.",
-    );
+  if (r.status !== "CONFIRMED" || r.arrivedAt)
+    return no("Chỉ gán hoặc đổi bàn cho lịch đã xác nhận khi khách chưa đến.");
   const table = state.tables.find((t) => t.id === tableId);
   if (!table) return no("Không tìm thấy bàn.");
-  return isTableAvailableForTimeRange(
-    state,
-    table,
-    {
-      ...r,
-      guests: r.actualGuests ?? r.guests,
-      startsAt: r.status === "ARRIVED" ? r.arrivedAt! : r.startsAt,
-    },
-    r.id,
-    now,
-  );
+  return isTableAvailableForTimeRange(state, table, r, r.id, now);
+}
+export function canAssignTables(
+  state: ReceptionState,
+  r: Reservation,
+  ids: string[],
+  now = new Date(),
+): RuleResult {
+  const guests = r.guests;
+  if (!ids.length) return no("Chọn ít nhất một bàn.");
+  if (new Set(ids).size !== ids.length || ids.length > guests)
+    return no("Mỗi bàn cần ít nhất một khách.");
+  let capacity = 0;
+  for (const id of ids) {
+    const check = canAssignTable(state, { ...r, guests: 1 }, id, now);
+    if (!check.ok) return check;
+    capacity += state.tables.find((t) => t.id === id)!.capacity;
+  }
+  return capacity >= guests ? yes : no("Tổng sức chứa chưa đủ cho số khách.");
 }
 export function getAvailableTables(
   state: ReceptionState,
@@ -108,11 +132,44 @@ export function getAvailableTables(
   now = new Date(),
 ) {
   return state.tables
-    .filter(
-      (t) => isTableAvailableForTimeRange(state, t, input, excludeId, now).ok,
-    )
+    .filter((t) => isTableAvailableForTimeRange(state, t, input, excludeId, now).ok)
     .sort((a, b) => a.capacity - b.capacity);
 }
+/** Mirrors the server's auto-assign: smallest fitting table, else fewest free tables of one area. */
+export function suggestTables(
+  state: ReceptionState,
+  input: ReservationInput,
+  excludeId?: string,
+  now = new Date(),
+): RestaurantTable[] {
+  const free = getAvailableTables(state, { ...input, guests: 1 }, excludeId, now);
+  const single = free.find((t) => t.capacity >= input.guests);
+  if (single) return [single];
+  let best: RestaurantTable[] = [];
+  let bestSpare = Infinity;
+  for (const areaId of new Set(free.map((t) => t.areaId))) {
+    const picked: RestaurantTable[] = [];
+    let seats = 0;
+    for (const t of free.filter((t) => t.areaId === areaId).reverse()) {
+      if (seats >= input.guests) break;
+      picked.push(t);
+      seats += t.capacity;
+    }
+    const spare = seats - input.guests;
+    if (spare < 0) continue;
+    if (
+      !best.length ||
+      picked.length < best.length ||
+      (picked.length === best.length && spare < bestSpare)
+    ) {
+      best = picked;
+      bestSpare = spare;
+    }
+  }
+  return best;
+}
+export const tableCodes = (tables: readonly RestaurantTable[], ids: string[]) =>
+  ids.map((id) => tables.find((t) => t.id === id)?.code ?? "—").join(" + ");
 export function canConfirmReservation(
   state: ReceptionState,
   r: Reservation,
@@ -120,120 +177,177 @@ export function canConfirmReservation(
 ): RuleResult {
   if (r.status !== "PENDING") return no("Chỉ xác nhận lịch đang chờ xác nhận.");
   if (endsAt(r).getTime() <= now.getTime())
-    return no(
-      "Khung giờ này đã kết thúc. Hãy chỉnh sửa giờ hẹn hoặc từ chối yêu cầu.",
-    );
-  if (r.tableId) {
-    const table = state.tables.find((t) => t.id === r.tableId);
-    if (!table) return no("Không tìm thấy bàn dự kiến.");
-    return isTableAvailableForTimeRange(state, table, r, r.id, now);
-  }
-  const candidates = getAvailableTables(state, r, r.id, now);
-  if (!candidates.length)
-    return no(
-      "Không có bàn đủ sức chứa và không xung đột trong khung giờ yêu cầu.",
-    );
-  // Unassigned confirmed reservations still consume reception capacity. Demo policy:
-  // reserve one fitting table when confirming so capacity cannot be oversold.
+    return no("Khung giờ này đã kết thúc. Hãy chỉnh sửa giờ hẹn hoặc từ chối yêu cầu.");
+  const ids = reservationTableIds(r);
+  if (ids.length) return canAssignTables(state, { ...r, status: "CONFIRMED" }, ids, now);
+  if (!suggestTables(state, r, r.id, now).length)
+    return no("Không có bàn hoặc nhóm bàn cùng khu đủ chỗ trong khung giờ yêu cầu.");
   return yes;
 }
-export function canCheckIn(r: Reservation): RuleResult {
-  return r.status === "CONFIRMED"
-    ? yes
-    : no(
-        r.arrivedAt
-          ? "Khách đã được check-in trước đó."
-          : "Chỉ check-in lịch đã xác nhận.",
-      );
+export function canCheckIn(r: Reservation, now = new Date(), earlyMinutes = 60): RuleResult {
+  if (r.status !== "CONFIRMED" || r.arrivedAt)
+    return no(r.arrivedAt ? "Đã ghi nhận khách đến trước đó." : "Chỉ đón khách với lịch đã xác nhận.");
+  return now < addMinutes(r.startsAt, -earlyMinutes)
+    ? no(`Chỉ đón khách sớm tối đa ${earlyMinutes} phút trước giờ hẹn.`)
+    : yes;
 }
-export function canHandover(
-  state: ReceptionState,
+const hhmm = (m: number) =>
+  `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+// Uses device local time; the server re-checks with the restaurant timezone.
+export function openingHoursError(
+  startsAt: string,
+  duration: number,
+  settings?: ReservationSettings,
+  walkIn = false,
+): string | undefined {
+  const open = settings?.openMinutes,
+    close = settings?.closeMinutes;
+  if (open == null || close == null) return;
+  const d = new Date(startsAt);
+  let m = d.getHours() * 60 + d.getMinutes();
+  if (m < open && close > 1440) m += 1440;
+  if (m < open || (walkIn ? m + 1 : m + duration) > close)
+    return `Nhà hàng mở ${hhmm(open)}–${hhmm(close)}; giờ đến + thời lượng phải nằm trong giờ mở cửa.`;
+}
+export function canMarkNoShow(
   r: Reservation,
   now = new Date(),
+  noShowMinutes = DEFAULT_SETTINGS.noShowMinutes,
 ): RuleResult {
-  if (r.status !== "ARRIVED")
-    return no("Khách phải check-in trước khi bàn giao.");
-  if (!r.tableId) return no("Cần gán bàn trước khi bàn giao.");
-  const table = state.tables.find((t) => t.id === r.tableId);
-  if (!table || table.status !== "AVAILABLE")
-    return no("Chưa thể bàn giao vì bàn chưa sẵn sàng.");
-  // Service starts now, not at the original booking time (early/late arrivals).
-  return isTableAvailableForTimeRange(
-    state,
-    table,
-    { ...r, startsAt: now.toISOString(), guests: r.actualGuests ?? r.guests },
-    r.id,
-    now,
-  );
-}
-export function canMarkNoShow(r: Reservation, now = new Date()): RuleResult {
-  if (r.status !== "CONFIRMED")
-    return no("Chỉ đánh dấu không đến cho lịch đã xác nhận và chưa check-in.");
-  return lateMinutes(r, now) >= NO_SHOW_MINUTES
+  if (r.status !== "CONFIRMED" || r.arrivedAt)
+    return no("Chỉ đánh dấu không đến khi lịch đã xác nhận và khách chưa đến.");
+  return lateMinutes(r, now) >= noShowMinutes
     ? yes
-    : no(`Cần chờ ít nhất ${NO_SHOW_MINUTES} phút sau giờ hẹn.`);
+    : no(`Cần chờ ít nhất ${noShowMinutes} phút sau giờ hẹn.`);
 }
 export function getReservationActions(
   r: Reservation,
   now = new Date(),
   role: Role = "RECEPTIONIST",
+  noShowMinutes = DEFAULT_SETTINGS.noShowMinutes,
 ): ReservationAction[] {
   if (!isReceptionist(role)) return [];
   switch (r.status) {
     case "PENDING":
-      return ["confirm", "reject", "edit", "cancel"];
+      // A received deposit cannot be refused; reception seats the guest or asks a manager.
+      return r.deposit?.paidAt
+        ? ["confirm", "edit", "cancel"]
+        : ["confirm", "reject", "edit", "cancel"];
     case "CONFIRMED":
+      if (r.arrivedAt) return [];
       return [
         "assign",
         "check-in",
         "edit",
         "cancel",
-        ...(canMarkNoShow(r, now).ok ? ["no-show" as const] : []),
+        ...(canMarkNoShow(r, now, noShowMinutes).ok ? ["no-show" as const] : []),
       ];
-    case "ARRIVED":
-      return ["assign", "handover"];
     default:
       return [];
   }
+}
+// Mirrors the backend: Vietnamese 0…/+84… numbers or any international +… number.
+export function isValidPhone(raw: string): boolean {
+  const phone = raw.replace(/[\s().-]/g, "");
+  return /^(?:\+84|0)\d{9,10}$/.test(phone) || /^\+[1-9]\d{7,14}$/.test(phone);
+}
+export const dayMonthYear = (isoDate: string) => isoDate.split("-").reverse().join("/");
+export const bookingWindowMessage = (lastDate: string) =>
+  `Chỉ nhận đặt bàn đến hết ngày ${dayMonthYear(lastDate)}.`;
+export function bookingDay(value: string | Date, settings?: ReservationSettings): string {
+  if (!settings?.timezone) return dayKey(value);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: settings.timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(value));
+  const get = (type: string) => parts.find((part) => part.type === type)!.value;
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+export const closedDayOn = (day: string, settings?: ReservationSettings) =>
+  settings?.closedDays?.find((d) => d.startDate <= day && day <= d.endDate);
+export const closedDayMessage = (day: string, reason: string) =>
+  `Nhà hàng nghỉ ngày ${dayMonthYear(day)}${reason ? ` (${reason})` : ""}, vui lòng chọn ngày khác.`;
+/** End of the last bookable day, for date pickers; undefined while settings are unknown. */
+export function lastBookableDay(settings?: ReservationSettings): Date | undefined {
+  if (!settings?.lastBookableDate) return undefined;
+  return new Date(`${settings.lastBookableDate}T23:59:59`);
 }
 export function validateReservationInput(
   input: ReservationInput,
   now: Date,
   isNew = true,
   walkIn = false,
+  settings?: ReservationSettings,
 ): Record<string, string> {
   const errors: Record<string, string> = {};
-  if (!walkIn && !input.customer.name.trim()) errors.name = "Nhập tên khách.";
   if (
-    input.customer.phone &&
-    !/^(?:\+84|0)[0-9]{9,10}$/.test(input.customer.phone.replace(/[\s.-]/g, ""))
+    input.email !== undefined &&
+    (typeof input.email !== "string" ||
+      (input.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)))
   )
-    errors.phone = "Nhập số điện thoại Việt Nam hợp lệ (0 hoặc +84).";
+    errors.email = "Email không hợp lệ.";
+  if (
+    input.occasion !== undefined &&
+    (typeof input.occasion !== "string" || input.occasion.length > 200)
+  )
+    errors.occasion = "Dịp đặc biệt không hợp lệ.";
+  if (
+    input.preorder !== undefined &&
+    (!Array.isArray(input.preorder) ||
+      input.preorder.some(
+        (p) =>
+          !p ||
+          typeof p.menuItemId !== "string" ||
+          !p.menuItemId.trim() ||
+          !Number.isInteger(p.quantity) ||
+          p.quantity < 1 ||
+          p.quantity > 99 ||
+          (p.note !== undefined && (typeof p.note !== "string" || p.note.length > 300)),
+      ))
+  )
+    errors.preorder = "Món đặt trước không hợp lệ.";
+  if (!walkIn && !input.customer.name.trim()) errors.name = "Nhập tên khách.";
+  if (input.customer.phone && !isValidPhone(input.customer.phone))
+    errors.phone = "Nhập số điện thoại hợp lệ (0…, +84… hoặc số quốc tế +…).";
   if (!Number.isInteger(input.guests) || input.guests < 1)
     errors.guests = "Số khách phải là số nguyên lớn hơn 0.";
-  if (
-    !Number.isInteger(input.duration) ||
-    input.duration < 15 ||
-    input.duration > 480
-  )
+  else if (input.guests > 200) errors.guests = "Tối đa 200 khách mỗi lịch.";
+  if (!Number.isInteger(input.duration) || input.duration < 15 || input.duration > 480)
     errors.duration = "Thời lượng từ 15 đến 480 phút.";
   if (!Number.isFinite(new Date(input.startsAt).getTime()))
     errors.startsAt = "Ngày giờ không hợp lệ.";
   else if (isNew && !walkIn && new Date(input.startsAt) < now)
     errors.startsAt = "Không tạo lịch mới trong quá khứ.";
+  else if (
+    isNew &&
+    settings?.lastBookableDate &&
+    bookingDay(input.startsAt, settings) > settings.lastBookableDate
+  )
+    errors.startsAt = bookingWindowMessage(settings.lastBookableDate);
+  else if (closedDayOn(bookingDay(input.startsAt, settings), settings))
+    errors.startsAt = closedDayMessage(
+      bookingDay(input.startsAt, settings),
+      closedDayOn(bookingDay(input.startsAt, settings), settings)!.reason,
+    );
+  else {
+    const hours = openingHoursError(
+      input.startsAt,
+      errors.duration ? 0 : input.duration,
+      settings,
+      walkIn,
+    );
+    if (hours) errors.startsAt = hours;
+  }
   return errors;
 }
 export function matchesReservation(r: Reservation, query: string): boolean {
-  return normalizeSearch(
-    `${r.customer.name} ${r.customer.phone} ${r.code}`,
-  ).includes(normalizeSearch(query));
+  return normalizeSearch(`${r.customer.name} ${r.customer.phone} ${r.code}`).includes(
+    normalizeSearch(query),
+  );
 }
-export function selectReservations(
-  state: ReceptionState,
-  day: string,
-  query = "",
-  status = "",
-) {
+export function selectReservations(state: ReceptionState, day: string, query = "", status = "") {
   return state.reservations
     .filter(
       (r) =>
@@ -241,14 +355,9 @@ export function selectReservations(
         (!status || r.status === status) &&
         matchesReservation(r, query),
     )
-    .sort(
-      (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
-    );
+    .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
 }
-export function getReceptionDashboardSummary(
-  state: ReceptionState,
-  now = new Date(),
-) {
+export function getReceptionDashboardSummary(state: ReceptionState, now = new Date()) {
   const today = selectReservations(state, dayKey(now));
   return {
     total: today.length,
@@ -260,9 +369,7 @@ export function getReceptionDashboardSummary(
         new Date(r.startsAt) <= addMinutes(now, 120),
     ).length,
     arrived: today.filter((r) => r.status === "ARRIVED").length,
-    late: today.filter(
-      (r) => r.status === "CONFIRMED" && new Date(r.startsAt) < now,
-    ).length,
+    late: today.filter((r) => r.status === "CONFIRMED" && new Date(r.startsAt) < now).length,
     available: state.tables.filter((t) => t.status === "AVAILABLE").length,
   };
 }

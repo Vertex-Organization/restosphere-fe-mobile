@@ -5,6 +5,7 @@ import {
   Pressable,
   ScrollView,
   View,
+  type ScrollViewProps,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button, Message, ui } from "@/components/ui";
@@ -16,17 +17,23 @@ export function Screen({
   scroll = true,
   login = false,
   tabbed = false,
+  contentContainerStyle,
 }: {
   children: ReactNode;
   scroll?: boolean;
   login?: boolean;
   tabbed?: boolean;
+  contentContainerStyle?: ScrollViewProps["contentContainerStyle"];
 }) {
-  const { notice, storageError, retrySave, dismissNotice } = useApp();
+  const { notice, storageError, retrySave, dismissNotice, busy } = useApp();
   return (
     <SafeAreaView
       edges={
-        login ? ["top", "bottom", "left", "right"] : tabbed ? ["left", "right"] : ["bottom", "left", "right"]
+        login
+          ? ["top", "bottom", "left", "right"]
+          : tabbed
+            ? ["left", "right"]
+            : ["bottom", "left", "right"]
       }
       style={{
         flex: 1,
@@ -37,9 +44,10 @@ export function Screen({
       {!!storageError && (
         <View style={{ padding: 10, gap: 6 }}>
           <Message>{storageError}</Message>
-          <Button title="Thử lưu lại" onPress={retrySave} variant="secondary" />
+          <Button title="Tải lại" onPress={retrySave} variant="secondary" />
         </View>
       )}
+      {busy && <Message kind="info">Đang lưu…</Message>}
       {!!notice && !login && (
         <Pressable
           accessibilityRole="button"
@@ -58,7 +66,7 @@ export function Screen({
         {scroll ? (
           <ScrollView
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={ui.content}
+            contentContainerStyle={[ui.content, contentContainerStyle]}
           >
             {children}
           </ScrollView>

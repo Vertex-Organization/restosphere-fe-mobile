@@ -16,6 +16,11 @@ export interface Customer {
   name: string;
   phone: string;
 }
+export interface PreorderItem {
+  menuItemId: string;
+  quantity: number;
+  note?: string;
+}
 export interface ReservationInput {
   customer: Customer;
   startsAt: string;
@@ -23,6 +28,11 @@ export interface ReservationInput {
   duration: number;
   areaId?: string;
   tableId?: string;
+  tableIds?: string[];
+  counter?: boolean;
+  occasion?: string;
+  email?: string;
+  preorder?: PreorderItem[];
   notes: string;
   specialRequests: string;
 }
@@ -35,7 +45,18 @@ export interface Reservation extends ReservationInput {
   arrivedAt?: string;
   handedOverAt?: string;
   reason?: string;
+  deposit?: Deposit;
   history: { at: string; text: string }[];
+}
+export interface Deposit {
+  /** Whole VND. */
+  amount: number;
+  dueAt: string;
+  paidAt?: string;
+  /** Transfer note the customer was told to use. */
+  reference: string;
+  cashRequestedAt?: string;
+  payos?: { paymentId: string; orderCode: number; checkoutUrl: string; qrCode: string };
 }
 export interface TableAssignment {
   id: string;
@@ -44,8 +65,22 @@ export interface TableAssignment {
   assignedAt: string;
   releasedAt?: string;
 }
+export interface ReservationSettings {
+  bufferMinutes: number;
+  noShowMinutes: number;
+  openMinutes?: number;
+  closeMinutes?: number;
+  earlyCheckInMinutes?: number;
+  timezone?: string;
+  bookingWindowDays?: number;
+  /** yyyy-MM-dd in the restaurant timezone, computed by the server. */
+  lastBookableDate?: string;
+  /** Upcoming closed ranges (inclusive yyyy-MM-dd); no booking may start on them. */
+  closedDays?: { startDate: string; endDate: string; reason: string }[];
+}
 export interface ReceptionState extends ServiceData {
   version: 1;
+  settings: ReservationSettings;
   seedDay: string;
   session: Staff | null;
   areas: RestaurantArea[];
@@ -60,24 +95,18 @@ export interface ReceptionRepository {
   save(state: ReceptionState): Promise<void>;
 }
 export type ReservationAction =
-  | "confirm"
-  | "reject"
-  | "cancel"
-  | "edit"
-  | "assign"
-  | "check-in"
-  | "handover"
-  | "no-show";
+  "confirm" | "reject" | "cancel" | "edit" | "assign" | "check-in" | "no-show";
 export type ReceptionCommand =
-  | { type: "create"; input: ReservationInput; walkIn?: boolean }
+  | { type: "create"; input: ReservationInput }
   | { type: "edit"; id: string; input: ReservationInput }
+  | { type: "request-exception"; id: string; reason: string }
   | {
       type: "confirm" | "reject" | "cancel" | "no-show";
       id: string;
       reason?: string;
     }
-  | { type: "assign"; id: string; tableId: string }
+  | { type: "assign"; id: string; tableId?: string; tableIds?: string[] }
+  | { type: "deposit-link" | "deposit-cash"; id: string }
   | { type: "check-in"; id: string; actualGuests: number }
-  | { type: "handover"; id: string }
   | { type: "read"; id?: string };
 export type RuleResult = { ok: true } | { ok: false; reason: string };

@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "RestoSphere",
-    "slug": "restosphere-fe-staff",
+    "slug": "restosphere",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -31,11 +31,29 @@
           "backgroundColor": "#F7F5F1"
         }
       ],
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "e98edc45-e165-4bc8-a409-07e74148d649"
+      }
+    },
+    "owner": "restosphere",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/e98edc45-e165-4bc8-a409-07e74148d649"
     }
   }
 }

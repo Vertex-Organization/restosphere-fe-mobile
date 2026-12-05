@@ -1,125 +1,217 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { Pressable, SectionList, StyleSheet, Text, View } from "react-native";
+import { FlatList, Pressable, StyleSheet, View } from "react-native";
+import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
-import { AppIcon, Button, ConfirmDialog, EmptyState, Message, SectionHeader, ui, type IconName } from "@/components/ui";
+import {
+  AppIcon,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  Message,
+  SectionHeader,
+  ui,
+  type IconName,
+} from "@/components/ui";
 import { useApp } from "@/store/app-store";
-import { colors, radius, typography } from "@/theme";
+import { colors, fonts, radius } from "@/theme";
 import { dayKey } from "@/utils/dates";
 import { ReservationListItem } from "../components/reservation-list-item";
-import { canConfirmReservation, getAvailableTables, getReceptionDashboardSummary, selectReservations } from "../rules";
+import {
+  canCheckIn,
+  reservationTableIds,
+  selectReservations,
+  suggestTables,
+  tableCodes,
+} from "../rules";
 import type { Reservation } from "../types";
 
 export default function DashboardScreen() {
   const { state, now, run } = useApp();
   const [confirm, setConfirm] = useState<Reservation | null>(null);
   const [error, setError] = useState("");
-  const summary = getReceptionDashboardSummary(state, now);
   const today = selectReservations(state, dayKey(now));
-  const sections = [
-    { title: "Chờ bàn giao", data: today.filter((r) => r.status === "ARRIVED") },
-    { title: "Cần xác nhận", data: today.filter((r) => r.status === "PENDING") },
-    { title: "Khách sắp đến", data: today.filter((r) => r.status === "CONFIRMED" && new Date(r.startsAt) >= now && new Date(r.startsAt).getTime() <= now.getTime() + 120 * 60_000) },
-    { title: "Khách đến trễ", data: today.filter((r) => r.status === "CONFIRMED" && new Date(r.startsAt) < now) },
-  ].filter((section) => section.data.length > 0);
-  const candidate = confirm && (confirm.tableId ?? getAvailableTables(state, confirm, confirm.id, now)[0]?.id);
-  const metrics = [
-    { value: summary.pending, label: "Cần xác nhận", color: colors.warning, icon: "time-outline" as const },
-    { value: summary.upcoming, label: "Sắp đến", color: colors.info, icon: "calendar-outline" as const },
-    { value: summary.arrived, label: "Chờ bàn giao", color: colors.success, icon: "people-outline" as const },
-    { value: summary.late, label: "Đến trễ", color: colors.danger, icon: "alert-circle-outline" as const },
+  const confirmed = today.filter((r) => r.status === "CONFIRMED");
+  const pending = today.filter((r) => r.status === "PENDING");
+  const queue = [
+    ...pending,
+    ...confirmed.filter(
+      (r) =>
+        new Date(r.startsAt) >= now &&
+        new Date(r.startsAt).getTime() <= now.getTime() + 120 * 60_000,
+    ),
+    ...confirmed.filter((r) => new Date(r.startsAt) < now),
   ];
-  const quickActions: { title: string; subtitle: string; icon: IconName; onPress(): void }[] = [
-    { title: "Tạo đặt bàn", subtitle: "Thêm lịch hẹn mới", icon: "add-outline", onPress: () => router.push("/reception/reservations/form") },
-    { title: "Đón khách", subtitle: "Tìm lịch & check-in", icon: "scan-outline", onPress: () => router.push("/reception/check-in") },
-    { title: "Khách trực tiếp", subtitle: "Tiếp nhận tại quầy", icon: "people-outline", onPress: () => router.push("/reception/walk-in") },
-    { title: "Xem bàn trống", subtitle: "Chọn bàn sẵn sàng", icon: "restaurant-outline", onPress: () => router.push("/reception/tables?status=AVAILABLE") },
+  const candidate =
+    confirm &&
+    (reservationTableIds(confirm).length
+      ? tableCodes(state.tables, reservationTableIds(confirm))
+      : suggestTables(state, confirm, confirm.id, now)
+          .map((t) => t.code)
+          .join(" + "));
+  const quickActions: { title: string; caption: string; icon: IconName; onPress(): void }[] = [
+    {
+      title: "Tạo đặt bàn",
+      caption: "Đặt bàn",
+      icon: "add-outline",
+      onPress: () => router.push("/reception/reservations/form"),
+    },
+    {
+      title: "Đón khách",
+      caption: "Đón khách",
+      icon: "scan-outline",
+      onPress: () => router.push("/reception/check-in"),
+    },
+    {
+      title: "Xem bàn trống",
+      caption: "Bàn trống",
+      icon: "restaurant-outline",
+      onPress: () => router.push("/reception/tables?status=AVAILABLE"),
+    },
   ];
   return (
     <Screen tabbed scroll={false}>
-      <SectionList
-        sections={sections}
+      <FlatList
+        data={queue}
+        contentContainerStyle={[ui.content, { paddingTop: 6, gap: 8 }]}
+        contentInsetAdjustmentBehavior="automatic"
         keyExtractor={(r) => r.id}
-        stickySectionHeadersEnabled={false}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={ui.content}
         ListHeaderComponent={
-          <View style={{ gap: 16 }}>
-            <View style={styles.dateRow}>
-              <Text style={ui.muted}>Hôm nay, {now.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" })}</Text>
-              <Text style={[ui.caption, { color: colors.primary }]}>Quầy lễ tân</Text>
-            </View>
-            <View style={styles.summary}>
-              <View style={{ flex: 1, gap: 4 }}>
-                <Text style={ui.heading}>Tình hình ca làm</Text>
-                <Text style={ui.caption}>{summary.total} lịch đặt hôm nay · {state.tables.length} bàn</Text>
-              </View>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Xem ${summary.available} bàn sẵn sàng`} onPress={() => router.push("/reception/tables?status=AVAILABLE")}
-                style={({ pressed }) => [styles.availability, { opacity: pressed ? 0.65 : 1 }]}>
-                <Text style={[styles.smallNumber, { color: colors.primary }]}>{summary.available}<Text style={ui.caption}> / {state.tables.length}</Text></Text>
-                <Text style={[ui.caption, { color: colors.primary }]}>Bàn sẵn sàng →</Text>
-              </Pressable>
-            </View>
-            <View style={styles.metricRow}>
-              {metrics.map((metric) => (
-                <View key={metric.label} style={styles.smallMetric}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                    <AppIcon name={metric.icon} size={16} color={metric.color} />
-                    <Text style={[styles.smallNumber, { color: metric.color }]}>{metric.value}</Text>
-                  </View>
-                  <Text style={[ui.caption, { textAlign: "center" }]}>{metric.label}</Text>
-                </View>
+          <View style={{ gap: 6 }}>
+            <View style={styles.actionGrid}>
+              {quickActions.map((action, index) => (
+                <Pressable
+                  key={action.title}
+                  accessibilityRole="button"
+                  accessibilityLabel={action.title}
+                  onPress={action.onPress}
+                  style={({ pressed }) => [
+                    styles.action,
+                    {
+                      borderRightWidth: index === quickActions.length - 1 ? 0 : 1,
+                      backgroundColor:
+                        index === 0
+                          ? pressed
+                            ? colors.primaryPressed
+                            : colors.primary
+                          : pressed
+                            ? colors.surface
+                            : colors.white,
+                    },
+                  ]}
+                >
+                  <AppIcon
+                    name={action.icon}
+                    size={18}
+                    color={index === 0 ? colors.white : colors.primary}
+                  />
+                  <Text
+                    style={[
+                      ui.caption,
+                      {
+                        color: index === 0 ? colors.white : colors.ink,
+                        fontSize: 12,
+                        lineHeight: 16,
+                        fontFamily: fonts.medium,
+                        textAlign: "center",
+                      },
+                    ]}
+                  >
+                    {action.caption}
+                  </Text>
+                </Pressable>
               ))}
             </View>
-            <View style={{ gap: 8 }}>
-              <View style={styles.actionGrid}>
-                {quickActions.map((action, index) => (
-                  <Pressable key={action.title} accessibilityRole="button" accessibilityLabel={`${action.title}. ${action.subtitle}`} onPress={action.onPress}
-                    style={({ pressed }) => [styles.action, { backgroundColor: index === 0 ? pressed ? colors.primaryPressed : colors.primary : pressed ? colors.surface : colors.white }]}>
-                    <AppIcon name={action.icon} size={20} color={index === 0 ? colors.white : colors.primary} />
-                    <Text style={[ui.label, { color: index === 0 ? colors.white : colors.ink, fontWeight: "600", flex: 1 }]}>{action.title}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-            <SectionHeader title="Lịch cần xử lý" action="Xem tất cả" onPress={() => router.push("/reception/bookings")} />
+            <SectionHeader
+              title="Việc cần làm"
+              count={queue.length}
+              action="Xem tất cả"
+              onPress={() => router.push("/reception/bookings")}
+            />
             {!!error && <Message>{error}</Message>}
           </View>
         }
-        renderSectionHeader={({ section }) => (
-          <View style={styles.queueHeading}>
-            <Text style={[ui.label, { color: colors.muted }]}>{section.title}</Text>
-            <View style={styles.count}><Text style={[ui.caption, { color: colors.primary }]}>{section.data.length}</Text></View>
-          </View>
-        )}
-        renderItem={({ item: r }) => (
-          <ReservationListItem reservation={r} trailing={
-            r.status === "PENDING" ? <Button title="Xác nhận đặt bàn" variant="secondary" onPress={() => {
-              const check = canConfirmReservation(state, r, new Date());
-              if (!check.ok) setError(check.reason);
-              else { setError(""); setConfirm(r); }
-            }} /> : r.status === "CONFIRMED" ? <Button title="Check-in khách" icon="scan-outline" variant="secondary" onPress={() => router.push(`/reception/check-in?id=${r.id}`)} /> : <Button title="Tiếp tục bàn giao" variant="secondary" onPress={() => router.push(`/reception/handover?id=${r.id}`)} />
-          } />
-        )}
-        ListEmptyComponent={<EmptyState title="Đã xử lý hết công việc" description="Các lịch cần xác nhận, đón khách và bàn giao sẽ hiển thị tại đây." />}
+        renderItem={({ item: r }) => {
+          const canReceive = canCheckIn(r, now, state.settings.earlyCheckInMinutes).ok;
+          return (
+            <ReservationListItem
+              reservation={r}
+              compact
+              trailing={
+                r.status === "PENDING" ? (
+                  r.deposit && !r.deposit.paidAt ? (
+                    <Button
+                      title="Xem cọc"
+                      variant="secondary"
+                      size="sm"
+                      onPress={() => router.push(`/reception/reservations/${r.id}`)}
+                    />
+                  ) : (
+                    <Button
+                      title="Xác nhận"
+                      accessibilityLabel="Xác nhận đặt bàn"
+                      size="sm"
+                      onPress={() => {
+                        setError("");
+                        setConfirm(r);
+                      }}
+                    />
+                  )
+                ) : (
+                  <Button
+                    title={canReceive ? "Đón khách" : "Xem lịch"}
+                    variant={canReceive ? "primary" : "secondary"}
+                    size="sm"
+                    onPress={() =>
+                      router.push(
+                        canReceive
+                          ? `/reception/check-in?id=${r.id}`
+                          : `/reception/reservations/${r.id}`,
+                      )
+                    }
+                  />
+                )
+              }
+            />
+          );
+        }}
+        ListEmptyComponent={
+          <EmptyState
+            title="Hiện chưa có việc cần xử lý"
+            description="Lịch sắp đến và lịch chờ xác nhận sẽ xuất hiện ở đây."
+          />
+        }
       />
-      {confirm && <ConfirmDialog title="Xác nhận đặt bàn" message={`Xác nhận ${confirm.code} và giữ bàn ${candidate ?? "phù hợp"}. Chính sách demo tự giữ một bàn để tránh nhận quá khả năng.`}
-        onCancel={() => setConfirm(null)} onConfirm={() => {
-          try { run({ type: "confirm", id: confirm.id }); setConfirm(null); }
-          catch (e) { setError((e as Error).message); setConfirm(null); }
-        }} />}
+      {confirm && (
+        <ConfirmDialog
+          title="Xác nhận đặt bàn"
+          message={`Xác nhận ${confirm.code} và giữ bàn ${candidate || "phù hợp"} cho khách?`}
+          onCancel={() => setConfirm(null)}
+          onConfirm={async () => {
+            try {
+              await run({ type: "confirm", id: confirm.id });
+              setConfirm(null);
+            } catch (e) {
+              setError((e as Error).message);
+              setConfirm(null);
+            }
+          }}
+        />
+      )}
     </Screen>
   );
 }
 const styles = StyleSheet.create({
-  dateRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  summary: { flexDirection: "row", alignItems: "center", paddingBottom: 16, gap: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
-  availability: { minHeight: 48, alignItems: "flex-end", justifyContent: "center", gap: 2 },
-  metricRow: { flexDirection: "row", flexWrap: "wrap", rowGap: 12, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: colors.border },
-  smallMetric: { flex: 1, minWidth: 65, alignItems: "center", gap: 4 },
-  smallNumber: { ...typography.heading, fontVariant: ["tabular-nums"], color: colors.ink },
-  actionGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  action: { flexBasis: "45%", flexGrow: 1, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 10, gap: 8, borderRadius: radius.control, borderCurve: "continuous", minHeight: 48 },
-  queueHeading: { paddingTop: 8, paddingBottom: 0, flexDirection: "row", gap: 8, alignItems: "center" },
-  count: { minWidth: 24, paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.badge, backgroundColor: colors.primarySoft, alignItems: "center" },
+  actionGrid: { flexDirection: "row", borderRadius: radius.control, overflow: "hidden" },
+  action: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 3,
+    paddingVertical: 4,
+    gap: 1,
+    borderRightColor: colors.border,
+    minHeight: 48,
+  },
 });

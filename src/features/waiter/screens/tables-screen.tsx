@@ -1,47 +1,110 @@
 import { useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
-import { FlatList, ScrollView, Text, View } from "react-native";
+import { View } from "react-native";
 import { Screen } from "@/components/layout/screen";
-import { AppIcon, EmptyState, FilterChip, SearchInput, ui } from "@/components/ui";
+import { Button, EmptyState, SearchInput, Select } from "@/components/ui";
 import { useApp } from "@/store/app-store";
-import { colors } from "@/theme";
+import { TableGridList } from "@/features/tables/components/table-grid";
+import { spacing } from "@/theme";
 import { normalizeSearch } from "@/utils/search";
-import { sessionBill, sessionItems, visibleSessions } from "../selectors";
+import {
+  needsCleaning,
+  pendingChange,
+  serviceLabel,
+  sessionItems,
+  sessionSearchText,
+  visibleSessions,
+} from "../selectors";
 import { SessionCard } from "../components/service-ui";
+
+const filterLabels = {
+  all: "Tất cả",
+  mine: "Của tôi",
+  pending: "Chờ nhận",
+  ready: "Có món sẵn",
+  serving: "Đang phục vụ",
+  payment: "Chờ thanh toán",
+  paid: "Đã thanh toán",
+  cleaning: "Cần dọn",
+  approval: "Chờ duyệt",
+} as const;
 
 export default function WaiterTablesScreen() {
   const { state } = useApp();
   const { filter: requestedFilter } = useLocalSearchParams<{ filter?: string }>();
-  const filter = requestedFilter && ["mine", "pending", "ready", "serving", "payment", "cleaning", "all"].includes(requestedFilter) ? requestedFilter : "mine";
+  const keys = Object.keys(filterLabels) as (keyof typeof filterLabels)[];
+  const filter = keys.find((key) => key === requestedFilter) ?? "mine";
   const [query, setQuery] = useState("");
-  const all = visibleSessions(state).filter((s) => !s.closedAt);
-  const filters = [
-    { key: "mine", label: "Bàn của tôi", count: all.filter((s) => s.waiterId === state.session?.id).length },
-    { key: "pending", label: "Chờ tiếp nhận", count: all.filter((s) => !s.acceptedAt).length },
-    { key: "ready", label: "Có món sẵn sàng", count: all.filter((s) => !s.guestLeftAt && sessionItems(state, s.id).some((i) => i.status === "READY")).length },
-    { key: "serving", label: "Đang phục vụ", count: all.filter((s) => !!s.acceptedAt && !s.guestLeftAt && sessionBill(state, s.id)?.status === "UNPAID").length },
-    { key: "payment", label: "Chờ thanh toán", count: all.filter((s) => sessionBill(state, s.id)?.status === "PAYMENT_REQUESTED").length },
-    { key: "cleaning", label: "Đang dọn", count: all.filter((s) => !!s.guestLeftAt).length },
-    { key: "all", label: "Tất cả", count: all.length },
-  ];
-  const data = all.filter((session) => {
-    const table = state.tables.find((t) => t.id === session.tableId)!;
-    const reservation = state.reservations.find((r) => r.id === session.reservationId)!;
-    const text = `${table.code} ${state.areas.find((a) => a.id === table.areaId)?.name} ${reservation.customer.name}`;
-    return normalizeSearch(text).includes(normalizeSearch(query)) && (filter === "all" ||
-      (filter === "mine" && session.waiterId === state.session?.id) || (filter === "pending" && !session.acceptedAt) ||
-      (filter === "ready" && !session.guestLeftAt && sessionItems(state, session.id).some((i) => i.status === "READY")) ||
-      (filter === "serving" && !!session.acceptedAt && !session.guestLeftAt && sessionBill(state, session.id)?.status === "UNPAID") ||
-      (filter === "payment" && sessionBill(state, session.id)?.status === "PAYMENT_REQUESTED") || (filter === "cleaning" && !!session.guestLeftAt));
-  });
-  return <Screen tabbed scroll={false}><FlatList data={data} keyExtractor={(session) => session.id} contentContainerStyle={ui.content} keyboardShouldPersistTaps="handled" contentInsetAdjustmentBehavior="automatic"
-    ListHeaderComponent={<View style={{ gap: 12 }}>
-      <SearchInput value={query} onChangeText={setQuery} placeholder="Mã bàn, khu vực, tên khách…" />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} keyboardShouldPersistTaps="handled">
-        {filters.map(({ key, label, count }) => <FilterChip key={key} title={`${label} · ${count}`} selected={filter === key} onPress={() => router.setParams({ filter: key })} />)}
-      </ScrollView>
-      <View style={[ui.row, { justifyContent: "space-between" }]}><Text style={ui.label}>{filters.find((item) => item.key === filter)?.label} · {data.length} bàn</Text><View style={{ flexDirection: "row", gap: 4, alignItems: "center" }}><AppIcon name="hand-left-outline" size={14} color={colors.muted} /><Text style={ui.caption}>Chạm để xử lý</Text></View></View>
-    </View>}
-    renderItem={({ item }) => <SessionCard session={item} />} ItemSeparatorComponent={() => <View style={{ height: 6 }} />}
-    ListEmptyComponent={<EmptyState title="Không có bàn phù hợp" description="Thay đổi bộ lọc hoặc từ khóa tìm kiếm." />} /></Screen>;
+  const all = visibleSessions(state)
+    .filter((session) => !session.closedAt || needsCleaning(state, session))
+    .map((session) => {
+      const status = serviceLabel(state, session);
+      return {
+        session,
+        matches: {
+          all: true,
+          mine: session.waiterId === state.session?.id,
+          pending: status === "Chờ tiếp nhận",
+          ready:
+            !session.closedAt &&
+            sessionItems(state, session.id).some((item) => item.status === "READY"),
+          serving: status === "Đang phục vụ",
+          payment: status === "Chờ thanh toán",
+          paid: status === "Đã thanh toán",
+          cleaning: status === "Cần dọn bàn",
+          approval: !!pendingChange(state, session),
+        },
+      };
+    });
+  const options = keys.map((value) => ({
+    value,
+    label: `${filterLabels[value]} · ${all.filter(({ matches }) => matches[value]).length}`,
+  }));
+  const search = normalizeSearch(query);
+  const data = all
+    .filter(
+      ({ session, matches }) =>
+        matches[filter] && normalizeSearch(sessionSearchText(state, session)).includes(search),
+    )
+    .map(({ session }) => session);
+  return (
+    <Screen tabbed scroll={false}>
+      <TableGridList
+        data={data}
+        contentContainerStyle={{ paddingTop: 6 }}
+        keyExtractor={(session) => session.id}
+        ListHeaderComponent={
+          <View style={{ gap: spacing.sm }}>
+            <Button title="Mở bàn" onPress={() => router.push("/waiter/open-table")} />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <SearchInput
+                  compact
+                  value={query}
+                  onChangeText={setQuery}
+                  placeholder="Tìm bàn, tên khách…"
+                />
+              </View>
+              <View style={{ maxWidth: "50%" }}>
+                <Select
+                  compact
+                  label="Lọc bàn"
+                  value={filter}
+                  options={options}
+                  onChange={(next) => router.setParams({ filter: next })}
+                />
+              </View>
+            </View>
+          </View>
+        }
+        renderCard={(session) => <SessionCard session={session} />}
+        ListEmptyComponent={
+          <EmptyState
+            title="Không có bàn phù hợp"
+            description="Thay đổi bộ lọc hoặc từ khóa tìm kiếm."
+          />
+        }
+      />
+    </Screen>
+  );
 }

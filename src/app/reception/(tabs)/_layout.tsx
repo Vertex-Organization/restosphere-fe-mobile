@@ -6,18 +6,21 @@ const tabs: WorkspaceTab[] = [
     title: "Tổng quan",
     icon: "grid-outline",
     activeIcon: "grid",
+    compactHeader: true,
   },
   {
     name: "bookings",
     title: "Đặt bàn",
     icon: "calendar-outline",
     activeIcon: "calendar",
+    compactHeader: true,
   },
   {
     name: "tables",
     title: "Bàn",
     icon: "restaurant-outline",
     activeIcon: "restaurant",
+    compactHeader: true,
   },
   {
     name: "profile",

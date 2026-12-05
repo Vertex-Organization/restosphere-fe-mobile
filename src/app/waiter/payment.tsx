@@ -1,1 +1,1 @@
-export { default } from "@/features/billing/screens/payment-screen";
+export { default } from "./finish";
