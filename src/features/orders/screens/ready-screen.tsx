@@ -2,115 +2,222 @@ import { useState } from "react";
 import { FlatList, Pressable, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
-import { AppIcon, Button, ConfirmDialog, EmptyState, Message, ui } from "@/components/ui";
+import { AppIcon, Button, EmptyState, Message, ui } from "@/components/ui";
 import { FoodThumbnail } from "@/features/menu/components/food-thumbnail";
-import { colors, fonts, radius } from "@/theme";
+import { colors, fonts, radius, spacing } from "@/theme";
 import { useApp } from "@/store/app-store";
 import { tableCode } from "@/features/tables/labels";
-import { sessionItems, visibleSessions } from "@/features/waiter/selectors";
+import {
+  deliveryHistory,
+  deliveryTables,
+  deliveryTotal,
+  type DeliveryTable,
+} from "@/features/waiter/selectors";
 import { openTable, useWaiterAction } from "@/features/waiter/components/service-ui";
 import { timeLabel } from "@/utils/dates";
 
-export default function ReadyScreen() {
-  const { state } = useApp();
-  const { act, error } = useWaiterAction();
-  const [confirmId, setConfirmId] = useState<string>();
-  const data = visibleSessions(state)
-    .filter((s) => s.waiterId === state.session?.id && !s.guestLeftAt && !s.closedAt)
-    .flatMap((s) =>
-      sessionItems(state, s.id)
-        .filter((i) => i.status === "READY")
-        .map((item) => ({ item, session: s })),
-    )
-    .sort((a, b) => (a.item.readyAt ?? "").localeCompare(b.item.readyAt ?? ""));
-  const confirm = data.find(({ item }) => item.id === confirmId);
+type Tab = "mine" | "all" | "history";
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: "mine", label: "Bàn của tôi" },
+  { id: "all", label: "Tất cả" },
+  { id: "history", label: "Lịch sử đi món" },
+];
+
+function TableCard({ table, act }: { table: DeliveryTable; act: ReturnType<typeof useWaiterAction>["act"] }) {
+  const { session, code, owner, mine, ready, cooking } = table;
+  const edge = ready.length ? colors.success : colors.border;
+  const serve = (itemId: string) => act({ type: "serve", sessionId: session.id, itemId });
   return (
-    <Screen tabbed scroll={false}>
-      <FlatList
-        data={data}
-        keyExtractor={({ item }) => item.id}
-        contentContainerStyle={[ui.content, { gap: 8 }]}
-        contentInsetAdjustmentBehavior="automatic"
-        ListHeaderComponent={
-          <View style={{ gap: 8 }}>
-            <View style={[ui.row, { gap: 8 }]}>
-              <AppIcon name="restaurant-outline" color={colors.success} />
-              <Text style={ui.heading}>
-                {data.reduce((n, r) => n + r.item.quantity, 0)} phần chờ mang ra
-              </Text>
-            </View>
-            {!!error && <Message>{error}</Message>}
+    <View
+      style={{
+        gap: spacing.sm,
+        padding: spacing.sm,
+        backgroundColor: ready.length ? colors.successSoft : colors.white,
+        borderRadius: radius.control,
+        borderCurve: "continuous",
+        borderWidth: ready.length ? 2 : 1,
+        borderColor: edge,
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Xem bàn ${code}`}
+        onPress={() => openTable(session)}
+        style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 44 }}
+      >
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={ui.heading}>Bàn {code}</Text>
+          {!mine && (
+            <Text style={[ui.caption, { color: colors.info, fontFamily: fonts.medium }]}>
+              Của {owner ?? "người khác"}
+            </Text>
+          )}
+        </View>
+        {!!ready.length && (
+          <Text style={[ui.label, { color: colors.success, fontFamily: fonts.bold }]}>
+            {ready.length} món chờ đi
+          </Text>
+        )}
+        <AppIcon name="chevron-forward" size={17} color={colors.muted} />
+      </Pressable>
+      {ready.map((item) => (
+        <View key={item.id} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+          <FoodThumbnail itemId={item.menuItemId} name={item.name} size={36} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[ui.label, { fontFamily: fonts.medium }]}>
+              {item.quantity} × {item.name}
+            </Text>
+            {!!item.note && <Text style={ui.caption}>{item.note}</Text>}
           </View>
-        }
-        renderItem={({ item: { item, session } }) => {
-          const code = tableCode(state.tables, session.tableId);
+          <Button
+            title={mine ? "Đã đi món" : "Đi hộ"}
+            accessibilityLabel={`${mine ? "Đã đi món" : "Đi hộ"} ${item.quantity} phần ${item.name} cho bàn ${code}`}
+            size="sm"
+            onPress={() => serve(item.id)}
+          />
+        </View>
+      ))}
+      {cooking.map((item) => (
+        <View key={item.id} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+          <View style={{ flex: 1 }}>
+            <Text style={[ui.label, { color: colors.muted }]}>
+              {item.quantity} × {item.name}
+            </Text>
+          </View>
+          <Text style={[ui.caption, { color: colors.warning, fontFamily: fonts.medium }]}>
+            Bếp đang làm
+          </Text>
+        </View>
+      ))}
+      {!ready.length && !cooking.length && <Text style={ui.caption}>Chưa có món chờ đi.</Text>}
+    </View>
+  );
+}
+
+export default function ReadyScreen() {
+  const { state, now } = useApp();
+  const { act, error } = useWaiterAction();
+  const [tab, setTab] = useState<Tab>("mine");
+  const mine = deliveryTables(state, "mine");
+  const all = deliveryTables(state, "all");
+  const history = deliveryHistory(state, now);
+  const counts: Record<Tab, number> = {
+    mine: mine.reduce((n, t) => n + t.ready.length, 0),
+    all: all.reduce((n, t) => n + t.ready.length, 0),
+    history: history.length,
+  };
+  const header = (
+    <View style={{ gap: spacing.sm }}>
+      <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: spacing.xs }}>
+        {TABS.map(({ id, label }) => {
+          const selected = tab === id;
           return (
+            <Pressable
+              key={id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              accessibilityLabel={`${label}, ${counts[id]} món`}
+              onPress={() => setTab(id)}
+              style={{
+                flex: 1,
+                minHeight: 44,
+                alignItems: "center",
+                justifyContent: "center",
+                paddingHorizontal: spacing.xs,
+                borderRadius: radius.control,
+                borderCurve: "continuous",
+                backgroundColor: selected ? colors.primary : colors.primarySoft,
+              }}
+            >
+              <Text
+                style={[
+                  ui.caption,
+                  {
+                    fontFamily: fonts.medium,
+                    textAlign: "center",
+                    color: selected ? colors.white : colors.primary,
+                  },
+                ]}
+              >
+                {label} · {counts[id]}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {!!error && <Message>{error}</Message>}
+    </View>
+  );
+  const empty = (
+    <EmptyState
+      title={tab === "history" ? "Hôm nay chưa đi món nào" : "Không có bàn đang phục vụ"}
+      description={
+        tab === "history"
+          ? 'Món bạn bấm "Đã đi món" hoặc "Đi hộ" sẽ được ghi lại tại đây.'
+          : "Bàn nhận phục vụ sẽ hiện tại đây cùng món bếp vừa xong."
+      }
+    />
+  );
+  if (tab === "history")
+    return (
+      <Screen tabbed scroll={false}>
+        <FlatList
+          data={history}
+          keyExtractor={({ item }) => item.id}
+          contentContainerStyle={[ui.content, { gap: spacing.sm }]}
+          contentInsetAdjustmentBehavior="automatic"
+          ListHeaderComponent={header}
+          ListEmptyComponent={empty}
+          ListFooterComponent={
+            history.length ? (
+              <Text style={[ui.label, { fontFamily: fonts.bold, paddingTop: spacing.sm }]}>
+                {deliveryTotal(history)}
+              </Text>
+            ) : undefined
+          }
+          renderItem={({ item: { item, session, proxy } }) => (
             <View
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 8,
-                padding: 8,
+                gap: spacing.sm,
+                padding: spacing.sm,
                 backgroundColor: colors.white,
                 borderRadius: radius.control,
                 borderCurve: "continuous",
-                borderLeftWidth: 3,
-                borderLeftColor: colors.success,
               }}
             >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Xem bàn ${code}, ${item.quantity} phần ${item.name}${item.note ? `, ghi chú: ${item.note}` : ""}`}
-                onPress={() => openTable(session)}
-                style={({ pressed }) => ({
-                  flex: 1,
-                  minWidth: 0,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 8,
-                  minHeight: 44,
-                  opacity: pressed ? 0.6 : 1,
-                })}
-              >
-                <FoodThumbnail itemId={item.menuItemId} name={item.name} size={36} />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={[ui.label, { fontFamily: fonts.medium }]}>
-                    {item.quantity} × {item.name}
-                  </Text>
-                  <Text style={[ui.caption, { color: colors.success }]}>
-                    Bàn {code}
-                    {item.readyAt ? ` · ${timeLabel(item.readyAt)}` : ""}
-                  </Text>
-                  {!!item.note && <Text style={ui.caption}>{item.note}</Text>}
-                </View>
-              </Pressable>
-              <Button
-                title="Đã mang"
-                accessibilityLabel={`Đã mang ${item.quantity} phần ${item.name} cho bàn ${code}`}
-                size="sm"
-                onPress={() => setConfirmId(item.id)}
-              />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={[ui.label, { fontFamily: fonts.medium }]}>
+                  {item.quantity} × {item.name}
+                </Text>
+                <Text style={ui.caption}>
+                  Bàn {tableCode(state.tables, session?.tableId)} ·{" "}
+                  {item.servedAt ? timeLabel(item.servedAt) : ""}
+                </Text>
+              </View>
+              {proxy && (
+                <Text style={[ui.caption, { color: colors.info, fontFamily: fonts.medium }]}>
+                  Đi hộ
+                </Text>
+              )}
             </View>
-          );
-        }}
-        ListEmptyComponent={
-          <EmptyState
-            title="Đã mang hết món sẵn sàng"
-            description="Món mới hoàn thành từ bếp sẽ xuất hiện tại đây."
-          />
-        }
-      />
-      {confirm && (
-        <ConfirmDialog
-          title="Xác nhận đã phục vụ"
-          message={`Bạn đã mang ${confirm.item.quantity} × ${confirm.item.name} cho bàn ${tableCode(state.tables, confirm.session.tableId)}?`}
-          onCancel={() => setConfirmId(undefined)}
-          onConfirm={() => {
-            setConfirmId(undefined);
-            void act({ type: "serve", sessionId: confirm.session.id, itemId: confirm.item.id });
-          }}
+          )}
         />
-      )}
+      </Screen>
+    );
+  return (
+    <Screen tabbed scroll={false}>
+      <FlatList
+        data={tab === "mine" ? mine : all}
+        keyExtractor={({ session }) => session.id}
+        contentContainerStyle={[ui.content, { gap: spacing.sm }]}
+        contentInsetAdjustmentBehavior="automatic"
+        ListHeaderComponent={header}
+        ListEmptyComponent={empty}
+        renderItem={({ item }) => <TableCard table={item} act={act} />}
+      />
     </Screen>
   );
 }

@@ -89,7 +89,8 @@ export function executeWaiterCommand(
     notify("Đã tiếp nhận phục vụ");
     return state;
   }
-  if (session.waiterId !== staff.id || !session.acceptedAt)
+  const coverServe = command.type === "serve" && !!session.acceptedAt;
+  if (!coverServe && (session.waiterId !== staff.id || !session.acceptedAt))
     throw new Error("Bạn không phụ trách lượt phục vụ này.");
   if (
     ["add-draft", "edit-draft", "remove-draft", "submit"].includes(command.type) &&
@@ -256,6 +257,7 @@ export function executeWaiterCommand(
         throw new Error("Chỉ xác nhận phục vụ khi món đã sẵn sàng.");
       item.status = "SERVED";
       item.servedAt = at;
+      item.servedBy = staff.id;
       break;
     }
     case "request-payment": {

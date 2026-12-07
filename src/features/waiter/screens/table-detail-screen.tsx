@@ -1,13 +1,16 @@
+import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
 import {
   AppIcon,
   Button,
+  ConfirmDialog,
   type IconName,
   Message,
   Section,
   SectionHeader,
+  Select,
   ui,
 } from "@/components/ui";
 import type { ReceptionState } from "@/features/reservations/types";
@@ -37,8 +40,10 @@ import {
 } from "../selectors";
 import type { TableSession } from "../types";
 
+type ItemTab = "all" | "ready" | "other";
+
 type ServiceAction = {
-  id: "accept" | "menu" | "cart" | "progress" | "clean";
+  id: "accept" | "cart" | "clean";
   title: string;
   icon: IconName;
   onPress(): void;
@@ -49,15 +54,12 @@ type NextStep = {
   detail?: string;
   icon: IconName;
   action?: ServiceAction["id"];
-  showReady?: boolean;
 };
 
 function nextStep(
   state: ReceptionState,
   session: TableSession,
   itemCount: number,
-  readyPortions: number,
-  kitchenPortions: number,
   draftPortions: number,
 ): NextStep | undefined {
   if (needsCleaning(state, session))
@@ -88,18 +90,7 @@ function nextStep(
       icon: "checkmark-circle-outline",
     };
   if (session.paymentRequested || bill?.status === "PAYMENT_REQUESTED") return;
-  if (readyPortions)
-    return {
-      title: `Mang ${readyPortions} phần món ra bàn`,
-      icon: "restaurant-outline",
-      showReady: true,
-    };
-  if (!canOrder(state, session))
-    return {
-      title: "Xem tiến độ phục vụ",
-      icon: "list-outline",
-      action: "progress",
-    };
+  if (!canOrder(state, session)) return;
   if (draftPortions)
     return {
       title: `Gửi ${draftPortions} phần món trong giỏ`,
@@ -107,17 +98,10 @@ function nextStep(
       icon: "basket-outline",
       action: "cart",
     };
-  if (kitchenPortions)
-    return {
-      title: "Chờ bếp hoàn tất",
-      detail: `${kitchenPortions} phần đã gửi bếp hoặc đang chế biến.`,
-      icon: "time-outline",
-      action: "progress",
-    };
+  if (itemCount) return;
   return {
-    title: itemCount ? "Bàn đang phục vụ" : "Gọi món cho khách",
+    title: "Gọi món cho khách",
     icon: "restaurant-outline",
-    action: "menu",
   };
 }
 
@@ -127,8 +111,11 @@ export default function WaiterTableDetailScreen() {
 }
 
 function TableDetail({ session }: { session: TableSession }) {
-  const { state } = useApp();
-  const { act, error } = useWaiterAction();
+  const { state, runWaiter } = useApp();
+  const { act, error, setError } = useWaiterAction();
+  const [selectedTab, setSelectedTab] = useState<ItemTab>();
+  const [confirmItems, setConfirmItems] = useState<string[]>([]);
+  const [servingAll, setServingAll] = useState(false);
   const canCoordinate = canChangeSession(state, session);
   const pending = canCoordinate && pendingChange(state, session);
   const reservation = state.reservations.find((r) => r.id === session.reservationId);
@@ -145,24 +132,34 @@ function TableDetail({ session }: { session: TableSession }) {
   const ordering = canOrder(state, session);
   const items = sessionItems(state, session.id);
   const canServe = mine && !session.closedAt;
-  const readyItems = canServe ? items.filter((i) => i.status === "READY") : [];
+  const readyItems = items.filter((item) => item.status === "READY");
   const readyPortions = readyItems.reduce((sum, i) => sum + i.quantity, 0);
-  const kitchenPortions = items.reduce(
-    (sum, item) => sum + (["SUBMITTED", "PREPARING"].includes(item.status) ? item.quantity : 0),
-    0,
-  );
   const draftPortions = sessionDrafts(state, session.id).reduce((sum, i) => sum + i.quantity, 0);
-  const step = nextStep(
-    state,
-    session,
-    items.length,
-    readyPortions,
-    kitchenPortions,
-    draftPortions,
-  );
+  const canServeReadyItems =
+    canServe &&
+    !!session.acceptedAt &&
+    !cleaning &&
+    !session.paymentRequested &&
+    bill?.status !== "PAID" &&
+    bill?.status !== "PAYMENT_REQUESTED" &&
+    readyItems.length > 0;
+  const step = canServeReadyItems
+    ? undefined
+    : nextStep(state, session, items.length, draftPortions);
   const { ink, surface } = sessionAppearance(state, session);
-  const showReady = step?.showReady;
-  const otherItems = showReady ? items.filter((i) => i.status !== "READY") : items;
+  const otherItems = items.filter((item) => item.status !== "READY");
+  const activeTab = selectedTab ?? (readyItems.length ? "ready" : "all");
+  const activeItems =
+    activeTab === "ready" ? readyItems : activeTab === "other" ? otherItems : items;
+  const itemFilters = [
+    { value: "all", label: `Hiện tại · ${items.length} món` },
+    { value: "ready", label: `Món sẵn sàng · ${readyPortions} phần` },
+    { value: "other", label: `Đang làm · ${otherItems.length} món` },
+  ];
+  const itemsToConfirm = canServeReadyItems
+    ? readyItems.filter((item) => confirmItems.includes(item.id))
+    : [];
+  const portionsToConfirm = itemsToConfirm.reduce((sum, item) => sum + item.quantity, 0);
   const notes = [reservation?.notes, reservation?.specialRequests].filter(Boolean);
 
   const actions: ServiceAction[] = [];
@@ -173,40 +170,40 @@ function TableDetail({ session }: { session: TableSession }) {
       icon: "hand-left-outline",
       onPress: () => act({ type: "accept", sessionId: session.id }),
     });
-  if (ordering) {
+  if (ordering && draftPortions)
     actions.push({
-      id: "menu",
-      title: items.length ? "Gọi thêm món" : "Gọi món cho bàn",
-      icon: "add-outline",
-      onPress: () => openServiceScreen("menu", session),
+      id: "cart",
+      title: `Mở giỏ · ${draftPortions} phần`,
+      icon: "basket-outline",
+      onPress: () => openServiceScreen("cart", session),
     });
-    if (draftPortions)
-      actions.push({
-        id: "cart",
-        title: `Mở giỏ · ${draftPortions} phần`,
-        icon: "basket-outline",
-        onPress: () => openServiceScreen("cart", session),
-      });
-  }
-  if (mine) {
+  if (cleaning)
     actions.push({
-      id: "progress",
-      title: "Tiến độ món",
-      icon: "list-outline",
-      onPress: () => openServiceScreen("progress", session),
+      id: "clean",
+      title: "Đã dọn",
+      icon: "checkmark-done-outline",
+      onPress: () => act({ type: "clean", sessionId: session.id, confirmed: true }),
     });
-    if (cleaning)
-      actions.push({
-        id: "clean",
-        title: "Đã dọn",
-        icon: "checkmark-done-outline",
-        onPress: () => act({ type: "clean", sessionId: session.id, confirmed: true }),
-      });
-  }
   const primary = actions.find((action) => action.id === step?.action);
-  const shortcuts = actions.filter((action) => action !== primary);
-  const orderShortcut = shortcuts.find((action) => action.id === "menu");
-  const more = shortcuts.filter((action) => action !== orderShortcut);
+  const more = actions.filter((action) => action !== primary);
+
+  async function serveAll() {
+    setConfirmItems([]);
+    setServingAll(true);
+    setError("");
+    let servedPortions = 0;
+    try {
+      for (const item of itemsToConfirm) {
+        await runWaiter({ type: "serve", sessionId: session.id, itemId: item.id });
+        servedPortions += item.quantity;
+      }
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "Vui lòng thử lại.";
+      setError(`Đã cập nhật ${servedPortions}/${portionsToConfirm} phần. ${message}`);
+    } finally {
+      setServingAll(false);
+    }
+  }
 
   function renderItem(item: (typeof items)[number]) {
     return (
@@ -214,7 +211,7 @@ function TableDetail({ session }: { session: TableSession }) {
         key={item.id}
         item={item}
         onServe={
-          canServe
+          canServe && !servingAll
             ? () => act({ type: "serve", sessionId: session.id, itemId: item.id })
             : undefined
         }
@@ -226,6 +223,13 @@ function TableDetail({ session }: { session: TableSession }) {
     <Screen contentContainerStyle={styles.content}>
       <SessionHeading session={session} detail />
       {!!error && <Message>{error}</Message>}
+      <Select
+        compact
+        label="Xem món"
+        value={activeTab}
+        options={itemFilters}
+        onChange={(value) => setSelectedTab(value as ItemTab)}
+      />
       {step && (
         <View style={styles.focus}>
           <View style={styles.taskSummary}>
@@ -251,7 +255,19 @@ function TableDetail({ session }: { session: TableSession }) {
           onPress={() => act({ type: "guest-left", sessionId: session.id, confirmed: true })}
         />
       )}
-      {showReady && <View style={styles.items}>{readyItems.map(renderItem)}</View>}
+      {confirmItems.length > 0 && (
+        <ConfirmDialog
+          title="Xác nhận đã mang hết món sẵn sàng"
+          message={
+            portionsToConfirm
+              ? `Bạn đã mang đủ ${portionsToConfirm} phần món sẵn sàng ra bàn này?`
+              : "Các món đã chọn không còn ở trạng thái sẵn sàng."
+          }
+          validate={() => (portionsToConfirm ? undefined : "Vui lòng quay lại danh sách món.")}
+          onCancel={() => setConfirmItems([])}
+          onConfirm={serveAll}
+        />
+      )}
       {!!notes.length && (
         <View style={styles.notes}>
           <AppIcon name="document-text-outline" size={18} color={colors.warning} />
@@ -261,24 +277,33 @@ function TableDetail({ session }: { session: TableSession }) {
           </View>
         </View>
       )}
-      {(!!otherItems.length || !showReady) && (
-        <View style={styles.items}>
-          <SectionHeader
-            title={showReady ? "Các món khác" : "Danh sách món"}
-            count={otherItems.length}
-            action={orderShortcut?.title}
-            onPress={orderShortcut?.onPress}
+      <View style={styles.items}>
+        <SectionHeader
+          title="Danh sách món"
+          action={ordering ? (items.length ? "Gọi thêm món" : "Gọi món") : undefined}
+          onPress={() => !servingAll && openServiceScreen("menu", session)}
+        />
+        {activeTab === "ready" && canServeReadyItems && (
+          <Button
+            title="Đã mang hết món sẵn sàng"
+            icon="checkmark-done-outline"
+            size="sm"
+            disabled={servingAll}
+            onPress={() => setConfirmItems(readyItems.map((item) => item.id))}
           />
-          {otherItems.length ? (
-            otherItems.map(renderItem)
-          ) : (
-            <Text style={ui.muted}>Chưa có món đã gửi.</Text>
-          )}
-        </View>
-      )}
-      {showReady && !otherItems.length && orderShortcut && (
-        <Button {...orderShortcut} variant="secondary" size="sm" style={styles.compactButton} />
-      )}
+        )}
+        {activeItems.length ? (
+          activeItems.map(renderItem)
+        ) : (
+          <Text style={ui.muted}>
+            {activeTab === "ready"
+              ? "Chưa có món sẵn sàng để mang."
+              : activeTab === "other" && items.length
+                ? "Chưa có món đang làm."
+                : "Chưa có món đã gửi."}
+          </Text>
+        )}
+      </View>
       <View style={styles.total}>
         <View style={styles.focusText}>
           <Text style={ui.label}>Tổng tạm tính</Text>
@@ -314,10 +339,10 @@ function TableDetail({ session }: { session: TableSession }) {
         </Section>
       )}
       <Section title="Thông tin lượt phục vụ" collapsible>
-        <Text style={ui.text}>{reservation?.customer.name || session.guestName || "Khách tại bàn"}</Text>
-        <Text style={ui.muted}>
-          Bắt đầu lượt lúc {dateTimeLabel(session.handedOverAt)}
+        <Text style={ui.text}>
+          {reservation?.customer.name || session.guestName || "Khách tại bàn"}
         </Text>
+        <Text style={ui.muted}>Bắt đầu lượt lúc {dateTimeLabel(session.handedOverAt)}</Text>
         <Text style={ui.muted}>
           Phụ trách: {waiter?.name ?? (mine ? state.session?.name : undefined) ?? "Chưa tiếp nhận"}
         </Text>

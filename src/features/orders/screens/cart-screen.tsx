@@ -205,7 +205,7 @@ export default function CartScreen() {
           onConfirm={() => {
             setConfirm(false);
             act({ type: "submit", sessionId: session.id }, () =>
-              router.replace({ pathname: "/waiter/progress", params: { sessionId: session.id } }),
+              router.dismissTo({ pathname: "/waiter/tables/[id]", params: { id: session.id } }),
             );
           }}
         />

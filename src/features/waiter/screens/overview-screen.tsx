@@ -82,7 +82,7 @@ export default function WaiterOverviewScreen() {
       label: "Chờ nhận bàn",
       count: pending.length,
       color: colors.warning,
-      onPress: () => router.navigate({ pathname: "/waiter/tables", params: { filter: "pending" } }),
+      onPress: () => router.navigate({ pathname: "/waiter/tables", params: { filter: "all" } }),
     },
     {
       caption: "Món sẵn",

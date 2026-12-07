@@ -20,6 +20,7 @@ export interface OrderItem {
   submittedAt: string;
   readyAt?: string;
   servedAt?: string;
+  servedBy?: string;
   cancellationReason?: string;
   rejectionReason?: string;
 }

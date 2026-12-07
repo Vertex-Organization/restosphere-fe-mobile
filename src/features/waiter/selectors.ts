@@ -1,6 +1,8 @@
 import type { ReceptionState } from "../reservations/types";
+import type { OrderItem } from "../orders/types";
 import type { SessionChangeRequest, TableSession, WaiterNotification } from "./types";
 import { hasPermission } from "../auth/permissions";
+import { dayKey } from "../../utils/dates";
 
 export const money = (amount: number) => `${amount.toLocaleString("vi-VN")} ₫`;
 export const sessionItems = (state: ReceptionState, sessionId: string) => {
@@ -23,7 +25,9 @@ export const needsCleaning = (state: ReceptionState, session: TableSession) =>
   !!session.closedAt &&
   state.tables.some((t) => t.id === session.tableId && t.status === "CLEANING") &&
   !state.tableSessions.some(
-    (s) => s.tableId === session.tableId && s.id !== session.id &&
+    (s) =>
+      s.tableId === session.tableId &&
+      s.id !== session.id &&
       (!s.closedAt || s.handedOverAt >= session.handedOverAt),
   );
 const billSessionIds = (state: ReceptionState, session: TableSession) =>
@@ -34,10 +38,16 @@ const billSessionIds = (state: ReceptionState, session: TableSession) =>
 export function canChangeSession(state: ReceptionState, session: TableSession) {
   const bill = sessionBill(state, session.id);
   const ids = new Set(billSessionIds(state, session));
-  return state.session?.role === "WAITER" &&
-    state.tableSessions.filter((s) => ids.has(s.id)).every((s) => !s.closedAt &&
-      !s.guestLeftAt && !s.paymentRequested && s.waiterId === state.session?.id) &&
-    (!bill || (bill.status === "UNPAID" && !bill.payos));
+  return (
+    state.session?.role === "WAITER" &&
+    state.tableSessions
+      .filter((s) => ids.has(s.id))
+      .every(
+        (s) =>
+          !s.closedAt && !s.guestLeftAt && !s.paymentRequested && s.waiterId === state.session?.id,
+      ) &&
+    (!bill || (bill.status === "UNPAID" && !bill.payos))
+  );
 }
 export function sharedBillSessions(state: ReceptionState, session: TableSession) {
   if (!session.billId || session.closedAt) return [];
@@ -48,6 +58,11 @@ export function sharedBillSessions(state: ReceptionState, session: TableSession)
       code: state.tables.find((t) => t.id === s.tableId)?.code ?? s.tableId,
     }));
 }
+/** Tables sharing one open bill show as a single card; later ones are hidden behind the first. */
+export const mergedBefore = (session: TableSession, earlier: TableSession[]) =>
+  !!session.billId &&
+  !session.closedAt &&
+  earlier.some((s) => !s.closedAt && s.billId === session.billId);
 export function sessionSearchText(state: ReceptionState, session: TableSession) {
   const table = state.tables.find((t) => t.id === session.tableId);
   const area = state.areas.find((a) => a.id === table?.areaId);
@@ -56,7 +71,10 @@ export function sessionSearchText(state: ReceptionState, session: TableSession) 
 }
 const isChangeRequest = (r: { type: string }): r is SessionChangeRequest =>
   r.type === "MERGE_TABLE" || r.type === "SPLIT_TABLE";
-function changePayload(r: SessionChangeRequest): { otherSessionId?: string; targetTableId?: string } {
+function changePayload(r: SessionChangeRequest): {
+  otherSessionId?: string;
+  targetTableId?: string;
+} {
   try {
     const value: unknown = JSON.parse(r.payload);
     return value && typeof value === "object" ? value : {};
@@ -104,13 +122,72 @@ export function lastRejectedChange(state: ReceptionState, session: TableSession)
 }
 export function canViewSession(state: ReceptionState, session: TableSession) {
   if (!hasPermission(state.session, "table.read_assigned")) return false;
-  if (session.waiterId === state.session?.id) return true;
+  if (session.waiterId) return true;
   const areaId = state.session?.areaId;
   const sameArea = !areaId || state.tables.find((t) => t.id === session.tableId)?.areaId === areaId;
   return !session.waiterId && !session.closedAt && sameArea;
 }
 export const visibleSessions = (state: ReceptionState) =>
   state.tableSessions.filter((s) => canViewSession(state, s));
+/** Any waiter may carry a ready dish out for a running table, so serving is not limited to own tables. */
+export const servableSessions = (state: ReceptionState) =>
+  hasPermission(state.session, "order.mark_served")
+    ? state.tableSessions.filter((s) => !!s.acceptedAt && !s.closedAt && !s.guestLeftAt)
+    : [];
+export interface DeliveryTable {
+  session: TableSession;
+  code: string;
+  /** Name of the waiter in charge of the table. */
+  owner?: string;
+  mine: boolean;
+  /** Dishes the kitchen finished that wait to be carried out, oldest first. */
+  ready: OrderItem[];
+  /** Dishes the kitchen is still working on. */
+  cooking: OrderItem[];
+}
+/** Tables in service as delivery cards; tables with dishes waiting come first, longest wait first. */
+export function deliveryTables(state: ReceptionState, scope: "mine" | "all"): DeliveryTable[] {
+  const me = state.session?.id;
+  return servableSessions(state)
+    .filter((s) => scope === "all" || s.waiterId === me)
+    .map((session) => {
+      const items = sessionItems(state, session.id);
+      return {
+        session,
+        code: state.tables.find((t) => t.id === session.tableId)?.code ?? session.tableId,
+        owner: state.employees.find((e) => e.id === session.waiterId)?.name,
+        mine: session.waiterId === me,
+        ready: items
+          .filter((i) => i.status === "READY")
+          .sort((a, b) => (a.readyAt ?? "").localeCompare(b.readyAt ?? "")),
+        cooking: items.filter((i) => i.status === "SUBMITTED" || i.status === "PREPARING"),
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(!!b.ready.length) - Number(!!a.ready.length) ||
+        (a.ready[0]?.readyAt ?? "").localeCompare(b.ready[0]?.readyAt ?? "") ||
+        a.code.localeCompare(b.code, "vi", { numeric: true }),
+    );
+}
+/** Dishes this waiter carried out today, newest first; `proxy` when the table belongs to someone else. */
+export function deliveryHistory(state: ReceptionState, now: Date = new Date()) {
+  const me = state.session?.id;
+  const today = dayKey(now);
+  return state.orderItems
+    .filter(
+      (i) =>
+        i.status === "SERVED" && i.servedBy === me && !!i.servedAt && dayKey(i.servedAt) === today,
+    )
+    .map((item) => {
+      const order = state.orders.find((o) => o.id === item.orderId);
+      const session = state.tableSessions.find((s) => s.id === order?.sessionId);
+      return { item, session, proxy: !!session && session.waiterId !== me };
+    })
+    .sort((a, b) => (b.item.servedAt ?? "").localeCompare(a.item.servedAt ?? ""));
+}
+export const deliveryTotal = (rows: { proxy: boolean }[]) =>
+  `Tổng hôm nay: ${rows.length} món · ${rows.filter((r) => r.proxy).length} đi hộ`;
 export function canViewNotification(state: ReceptionState, n: WaiterNotification) {
   if (n.kind === "MENU_AVAILABILITY") return hasPermission(state.session, "table.read_assigned");
   const session = state.tableSessions.find((s) => s.id === n.sessionId);

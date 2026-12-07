@@ -136,7 +136,9 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
                     <View
                       style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}
                     >
-                      <Text style={[ui.label, { flex: 1, fontFamily: fonts.medium }]}>{item.name}</Text>
+                      <Text style={[ui.label, { flex: 1, fontFamily: fonts.medium }]}>
+                        {item.name}
+                      </Text>
                       <AppIcon
                         name={detail ? "chevron-up-outline" : "chevron-down-outline"}
                         size={16}
@@ -147,7 +149,11 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
                       selectable
                       style={[
                         ui.label,
-                        { color: colors.primary, fontFamily: fonts.bold, fontVariant: ["tabular-nums"] },
+                        {
+                          color: colors.primary,
+                          fontFamily: fonts.bold,
+                          fontVariant: ["tabular-nums"],
+                        },
                       ]}
                     >
                       {money(item.price)}
@@ -161,6 +167,16 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
                 </Pressable>
                 {!browse && session && (
                   <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+                    {last && (
+                      <Button
+                        title="−"
+                        accessibilityLabel={`Giảm số lượng ${item.name}`}
+                        size="sm"
+                        variant="secondary"
+                        style={{ minWidth: 44 }}
+                        onPress={() => adjustDraft(last, -1)}
+                      />
+                    )}
                     {quantity > 0 && (
                       <Text
                         accessibilityLabel={`${quantity} phần ${item.name} trong giỏ`}
@@ -209,15 +225,6 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
               )}
               {detail && !!quantity && session && (
                 <View style={[ui.row, { gap: spacing.sm }]}>
-                  {last && (
-                    <Button
-                      title="Giảm một phần"
-                      accessibilityLabel={`Giảm một phần ${item.name}`}
-                      size="sm"
-                      variant="secondary"
-                      onPress={() => adjustDraft(last, -1)}
-                    />
-                  )}
                   <Button
                     title="Sửa ghi chú"
                     accessibilityLabel={`Sửa ghi chú ${item.name} trong giỏ`}

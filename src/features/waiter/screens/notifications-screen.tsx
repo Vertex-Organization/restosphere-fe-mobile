@@ -82,8 +82,6 @@ export default function WaiterNotificationsScreen() {
                   ["PAYMENT", "PAYMENT_RETURNED", "PAYMENT_VOIDED", "BILL_UPDATED"].includes(n.kind)
                 )
                   router.push({ pathname: "/waiter/payment", params: { sessionId: s.id } });
-                else if (n.kind === "READY" || n.kind === "ITEM_REJECTED")
-                  router.push({ pathname: "/waiter/progress", params: { sessionId: s.id } });
                 else openTable(s);
               })
             }

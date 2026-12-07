@@ -7,27 +7,10 @@ import { useApp } from "@/store/app-store";
 import { TableGridList } from "@/features/tables/components/table-grid";
 import { spacing } from "@/theme";
 import { normalizeSearch } from "@/utils/search";
-import {
-  needsCleaning,
-  pendingChange,
-  serviceLabel,
-  sessionItems,
-  sessionSearchText,
-  visibleSessions,
-} from "../selectors";
+import { mergedBefore, needsCleaning, sessionSearchText, visibleSessions } from "../selectors";
 import { SessionCard } from "../components/service-ui";
 
-const filterLabels = {
-  all: "Tất cả",
-  mine: "Của tôi",
-  pending: "Chờ nhận",
-  ready: "Có món sẵn",
-  serving: "Đang phục vụ",
-  payment: "Chờ thanh toán",
-  paid: "Đã thanh toán",
-  cleaning: "Cần dọn",
-  approval: "Chờ duyệt",
-} as const;
+const filterLabels = { all: "Tất cả", mine: "Của tôi" } as const;
 
 export default function WaiterTablesScreen() {
   const { state } = useApp();
@@ -37,25 +20,10 @@ export default function WaiterTablesScreen() {
   const [query, setQuery] = useState("");
   const all = visibleSessions(state)
     .filter((session) => !session.closedAt || needsCleaning(state, session))
-    .map((session) => {
-      const status = serviceLabel(state, session);
-      return {
-        session,
-        matches: {
-          all: true,
-          mine: session.waiterId === state.session?.id,
-          pending: status === "Chờ tiếp nhận",
-          ready:
-            !session.closedAt &&
-            sessionItems(state, session.id).some((item) => item.status === "READY"),
-          serving: status === "Đang phục vụ",
-          payment: status === "Chờ thanh toán",
-          paid: status === "Đã thanh toán",
-          cleaning: status === "Cần dọn bàn",
-          approval: !!pendingChange(state, session),
-        },
-      };
-    });
+    .map((session) => ({
+      session,
+      matches: { all: true, mine: session.waiterId === state.session?.id },
+    }));
   const options = keys.map((value) => ({
     value,
     label: `${filterLabels[value]} · ${all.filter(({ matches }) => matches[value]).length}`,
@@ -66,7 +34,8 @@ export default function WaiterTablesScreen() {
       ({ session, matches }) =>
         matches[filter] && normalizeSearch(sessionSearchText(state, session)).includes(search),
     )
-    .map(({ session }) => session);
+    .map(({ session }) => session)
+    .filter((session, index, rows) => !mergedBefore(session, rows.slice(0, index)));
   return (
     <Screen tabbed scroll={false}>
       <TableGridList
@@ -85,7 +54,7 @@ export default function WaiterTablesScreen() {
                   placeholder="Tìm bàn, tên khách…"
                 />
               </View>
-              <View style={{ maxWidth: "50%" }}>
+              <View style={{ width: "46%", maxWidth: 200 }}>
                 <Select
                   compact
                   label="Lọc bàn"

@@ -128,11 +128,11 @@ test("cannot create guests, self assign an available table or order before accep
   corrupt.tables.find((t) => t.id === "A03").status = "AVAILABLE";
   assert.throws(() => run(corrupt, { type: "accept", sessionId: pendingId(corrupt) }));
 });
-test("other waiter cannot read or change an assigned session", () => {
+test("other waiter can view but not change an assigned session", () => {
   let s = accepted();
   s.session = { ...OTHER_WAITER };
   const session = s.tableSessions.find((t) => t.tableId === "A03");
-  assert.equal(selectors.canViewSession(s, session), false);
+  assert.equal(selectors.canViewSession(s, session), true);
   assert.throws(
     () => run(s, { type: "add-draft", sessionId: session.id, menuItemId: "water" }),
     /không phụ trách/,
@@ -257,10 +257,90 @@ test("kitchen transitions are explicit and ordered, waiter can only serve READY"
   assert.equal(selectors.sessionItems(s, sessionId)[0].status, "SERVED");
   assert.throws(() => run(s, { type: "serve", sessionId, itemId }));
 });
-test("cross-table serving is rejected", () => {
+test("serving an item through another table session is rejected", () => {
   const s = accepted();
   const ready = selectors.sessionItems(s, "waiter-s0").find((i) => i.status === "READY");
   assert.throws(() => run(s, { type: "serve", sessionId: pendingId(s), itemId: ready.id }));
+});
+test("another waiter can serve for the table owner and is recorded as servedBy", () => {
+  let s = submitted();
+  const sessionId = pendingId(s);
+  const owner = s.tableSessions.find((t) => t.id === sessionId).waiterId;
+  const itemId = selectors.sessionItems(s, sessionId)[0].id;
+  s = mock(s, { type: "kitchen-accept", itemId });
+  s = mock(s, { type: "kitchen-ready", itemId });
+  s.session = { ...OTHER_WAITER };
+  s = run(s, { type: "serve", sessionId, itemId });
+  const item = selectors.sessionItems(s, sessionId)[0];
+  assert.equal(item.status, "SERVED");
+  assert.equal(item.servedBy, OTHER_WAITER.id);
+  assert.equal(s.tableSessions.find((t) => t.id === sessionId).waiterId, owner);
+  assert.notEqual(item.servedBy, owner);
+});
+test("delivery tables put dishes waiting first, split mine from all and keep the owner", () => {
+  let s = submitted();
+  const sessionId = pendingId(s);
+  const itemId = selectors.sessionItems(s, sessionId)[0].id;
+  s = mock(s, { type: "kitchen-accept", itemId });
+  let mine = selectors.deliveryTables(s, "mine").find((t) => t.session.id === sessionId);
+  assert.equal(mine.ready.length, 0);
+  assert.equal(mine.cooking.length, 1, "kitchen still working");
+  s = mock(s, { type: "kitchen-ready", itemId });
+  const all = selectors.deliveryTables(s, "all");
+  const waiting = all.filter((t) => t.ready.length).length;
+  assert.ok(waiting >= 2, "fixture already has one table with a dish waiting");
+  assert.ok(
+    all.slice(0, waiting).every((t) => t.ready.length) && all.slice(waiting).every((t) => !t.ready.length),
+    "tables with dishes waiting come first",
+  );
+  assert.ok(all.slice(0, waiting).some((t) => t.session.id === sessionId));
+  const times = all.slice(0, waiting).map((t) => t.ready[0].readyAt);
+  assert.deepEqual(times, [...times].sort(), "longest wait first");  s.session = { ...OTHER_WAITER };
+  assert.equal(
+    selectors.deliveryTables(s, "mine").some((t) => t.session.id === sessionId),
+    false,
+    "not in the other waiter's own tab",
+  );
+  const theirs = selectors.deliveryTables(s, "all").find((t) => t.session.id === sessionId);
+  assert.equal(theirs.mine, false);
+  assert.equal(theirs.owner, DEMO_WAITER.name);
+});
+test("delivery history lists only today's own dishes and counts the covered ones", () => {
+  let s = submitted();
+  const sessionId = pendingId(s);
+  const itemId = selectors.sessionItems(s, sessionId)[0].id;
+  s = mock(s, { type: "kitchen-accept", itemId });
+  s = mock(s, { type: "kitchen-ready", itemId });
+  s.session = { ...OTHER_WAITER };
+  s = run(s, { type: "serve", sessionId, itemId });
+  const covered = selectors.deliveryHistory(s, now);
+  assert.equal(covered.length, 1);
+  assert.equal(covered[0].proxy, true);
+  assert.equal(selectors.deliveryTotal(covered), "Tổng hôm nay: 1 món · 1 đi hộ");
+  s.session = { ...DEMO_WAITER };
+  assert.equal(selectors.deliveryHistory(s, now).length, 0, "the owner did not carry it out");
+  const tomorrow = new Date(now.getTime() + 36 * 3600_000);
+  s.session = { ...OTHER_WAITER };
+  assert.equal(selectors.deliveryHistory(s, tomorrow).length, 0, "only today");
+  const own = served();
+  const mineRows = selectors.deliveryHistory(own, now);
+  assert.equal(mineRows[0].proxy, false);
+  assert.equal(selectors.deliveryTotal(mineRows), "Tổng hôm nay: 1 món · 0 đi hộ");
+});test("tables on one open bill collapse into the first card", () => {
+  const a = { id: "a", billId: "b1" };
+  const b = { id: "b", billId: "b1" };
+  const c = { id: "c", billId: "b2" };
+  const d = { id: "d", billId: "b1", closedAt: "x" };
+  assert.equal(selectors.mergedBefore(a, []), false);
+  assert.equal(selectors.mergedBefore(b, [a]), true);
+  assert.equal(selectors.mergedBefore(c, [a, b]), false);
+  assert.equal(selectors.mergedBefore(d, [a]), false);
+  assert.equal(selectors.mergedBefore({ id: "e" }, [a]), false);
+});
+test("serving by the owner records the owner without a cover flag", () => {
+  const s = served();
+  const item = selectors.sessionItems(s, pendingId(s))[0];
+  assert.equal(item.servedBy, DEMO_WAITER.id);
 });
 test("waiter request-cancel emits CANCEL_ITEM and manager decision applies cancellation", () => {
   let s = submitted();

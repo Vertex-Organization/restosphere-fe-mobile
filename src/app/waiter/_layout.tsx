@@ -19,7 +19,6 @@ export default function WaiterLayout() {
       <Stack.Screen name="menu" options={{ title: "Thực đơn / gọi món" }} />
       <Stack.Screen name="catalog" options={{ title: "Tra cứu thực đơn" }} />
       <Stack.Screen name="cart" options={{ title: "Giỏ món chưa gửi" }} />
-      <Stack.Screen name="progress" options={{ title: "Theo dõi món" }} />
       <Stack.Screen name="payment" options={{ title: "Chi tiết bàn" }} />
       <Stack.Screen name="finish" options={{ title: "Kết thúc / dọn bàn" }} />
       <Stack.Screen name="notifications" options={{ title: "Thông báo" }} />
