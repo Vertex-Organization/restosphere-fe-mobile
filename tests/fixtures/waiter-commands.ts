@@ -19,8 +19,10 @@ const permissions: Record<WaiterCommand["type"], WaiterPermission> = {
   serve: "order.mark_served",
   "request-payment": "payment.request",
   "withdraw-payment-request": "payment.request",
-  "guest-left": "table.mark_guest_left",
   clean: "table.mark_cleaned",
+  "clean-tables": "table.mark_cleaned",
+  "accept-tables": "table.accept",
+  "serve-items": "order.mark_served",
   "read-notification": "table.read_assigned",
   "request-cancel": "order.request_cancel",
   "request-priority": "order.request_priority",
@@ -48,8 +50,24 @@ export function executeWaiterCommand(
     });
     return state;
   }
+  if ("sessionIds" in command || "itemIds" in command) {
+    const singles: WaiterCommand[] =
+      command.type === "serve-items"
+        ? command.itemIds.map((itemId) => {
+            const item = state.orderItems.find((i) => i.id === itemId);
+            const order = state.orders.find((o) => o.id === item?.orderId);
+            return { type: "serve", sessionId: order?.sessionId ?? "", itemId };
+          })
+        : command.sessionIds.map((sessionId) =>
+            command.type === "accept-tables"
+              ? { type: "accept", sessionId }
+              : { type: "clean", sessionId, confirmed: command.confirmed },
+          );
+    if (!singles.length) throw new Error("Chưa chọn bàn.");
+    return singles.reduce((next, single) => executeWaiterCommand(next, single, now), state);
+  }
   const session = state.tableSessions.find((s) => s.id === command.sessionId);
-  const afterPayment = command.type === "guest-left" || command.type === "clean";
+  const afterPayment = command.type === "clean";
   if (!session || (session.closedAt && !afterPayment))
     throw new Error("Không tìm thấy lượt phục vụ đang hoạt động.");
   const table = state.tables.find((t) => t.id === session.tableId);
@@ -193,7 +211,11 @@ export function executeWaiterCommand(
         throw new Error("Chỉ yêu cầu hủy món đang chế biến hoặc sẵn sàng.");
       if (reason.length < 5 || reason.length > 200)
         throw new Error("Lý do cần từ 5 đến 200 ký tự.");
-      if (state.requests.some((r) => r.type === "CANCEL_ITEM" && r.itemId === item.id && r.status === "PENDING"))
+      if (
+        state.requests.some(
+          (r) => r.type === "CANCEL_ITEM" && r.itemId === item.id && r.status === "PENDING",
+        )
+      )
         throw new Error("Món đã có yêu cầu hủy đang chờ duyệt.");
       const requestId = id("req");
       state.requests.unshift({
@@ -298,14 +320,6 @@ export function executeWaiterCommand(
       notify("Đã rút lại yêu cầu thanh toán");
       break;
     }
-    case "guest-left": {
-      if (!command.confirmed) throw new Error("Cần xác nhận khách thực sự đã rời bàn.");
-      if (bill.status !== "PAID" || session.guestLeftAt || !session.closedAt)
-        throw new Error("Chỉ ghi nhận khách rời sau khi đã thanh toán.");
-      session.guestLeftAt = at;
-      notify("Đã ghi nhận khách rời bàn");
-      break;
-    }
     case "clean": {
       if (!command.confirmed) throw new Error("Cần xác nhận bàn thực sự đã dọn xong.");
       if (!session.closedAt || bill.status !== "PAID" || table.status !== "CLEANING")
@@ -332,6 +346,7 @@ export function executeWaiterCommand(
         )
       )
         throw new Error("Lượt phục vụ còn món chưa xử lý.");
+      session.guestLeftAt ??= at;
       reservation.status = "COMPLETED";
       reservation.history.push({ at, text: `${staff.name} xác nhận bàn đã dọn.` });
       state.assignments.forEach((a) => {

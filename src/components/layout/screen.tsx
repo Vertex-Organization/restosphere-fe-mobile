@@ -10,7 +10,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button, Message, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
-import { colors } from "@/theme";
+import { colors, layout, spacing } from "@/theme";
 
 export function Screen({
   children,
@@ -18,12 +18,15 @@ export function Screen({
   login = false,
   tabbed = false,
   contentContainerStyle,
+  footer,
 }: {
   children: ReactNode;
   scroll?: boolean;
   login?: boolean;
   tabbed?: boolean;
   contentContainerStyle?: ScrollViewProps["contentContainerStyle"];
+  /** Pinned under the scrolling content. */
+  footer?: ReactNode;
 }) {
   const { notice, storageError, retrySave, dismissNotice, busy } = useApp();
   return (
@@ -72,6 +75,19 @@ export function Screen({
           </ScrollView>
         ) : (
           children
+        )}
+        {footer && (
+          <View
+            style={{
+              paddingHorizontal: layout.pagePadding,
+              paddingVertical: spacing.sm,
+              borderTopWidth: 1,
+              borderTopColor: colors.border,
+              backgroundColor: colors.white,
+            }}
+          >
+            {footer}
+          </View>
         )}
       </KeyboardAvoidingView>
     </SafeAreaView>

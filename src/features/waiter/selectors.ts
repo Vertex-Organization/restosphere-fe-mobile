@@ -30,6 +30,36 @@ export const needsCleaning = (state: ReceptionState, session: TableSession) =>
       s.id !== session.id &&
       (!s.closedAt || s.handedOverAt >= session.handedOverAt),
   );
+const codeOf = (state: ReceptionState, session: TableSession) =>
+  state.tables.find((t) => t.id === session.tableId)?.code ?? session.tableId;
+/** Open tables on one bill form a group; any other session is a group of its own. */
+export const groupKey = (session: TableSession) =>
+  session.billId && !session.closedAt ? session.billId : session.id;
+/** Paid tables of one bill stay one group until each of them is cleaned. */
+export const cardKey = (state: ReceptionState, session: TableSession) =>
+  session.billId && needsCleaning(state, session) ? `clean:${session.billId}` : groupKey(session);
+/** Every table of the session's group, including itself, always in table-code order. */
+export const groupSessions = (state: ReceptionState, session: TableSession) =>
+  [
+    session,
+    ...state.tableSessions.filter(
+      (s) => s.id !== session.id && cardKey(state, s) === cardKey(state, session),
+    ),
+  ].sort((a, b) => codeOf(state, a).localeCompare(codeOf(state, b), "vi", { numeric: true }));
+/** A long group name shortened to its first table: `A07 +3`. */
+export const shortGroupLabel = (codes: string[]) =>
+  codes.length > 1 ? `${codes[0]} +${codes.length - 1}` : (codes[0] ?? "");
+/** Up to two tables are named in full; a longer group is shortened. */
+export const groupLabel = (codes: string[]) =>
+  codes.length > 2 ? shortGroupLabel(codes) : codes.join(" + ");
+/** Tables of the group still waiting for a waiter, in the order they are accepted. */
+export const awaitingAcceptance = (state: ReceptionState, session: TableSession) =>
+  groupSessions(state, session).filter(
+    (s) => !s.acceptedAt && !s.closedAt && canViewSession(state, s),
+  );
+/** The table whose status stands for the group: one that still needs something done. */
+export const groupLead = (state: ReceptionState, session: TableSession) =>
+  groupSessions(state, session).find((s) => serviceLabel(state, s) !== "Đang phục vụ") ?? session;
 const billSessionIds = (state: ReceptionState, session: TableSession) =>
   state.tableSessions
     .filter((s) => s.id === session.id || (!!session.billId && s.billId === session.billId))
@@ -50,19 +80,16 @@ export function canChangeSession(state: ReceptionState, session: TableSession) {
   );
 }
 export function sharedBillSessions(state: ReceptionState, session: TableSession) {
-  if (!session.billId || session.closedAt) return [];
-  return state.tableSessions
-    .filter((s) => s.id !== session.id && !s.closedAt && s.billId === session.billId)
-    .map((s) => ({
-      session: s,
-      code: state.tables.find((t) => t.id === s.tableId)?.code ?? s.tableId,
-    }));
+  return groupSessions(state, session)
+    .filter((s) => s.id !== session.id)
+    .map((s) => ({ session: s, code: codeOf(state, s) }));
 }
-/** Tables sharing one open bill show as a single card; later ones are hidden behind the first. */
-export const mergedBefore = (session: TableSession, earlier: TableSession[]) =>
-  !!session.billId &&
-  !session.closedAt &&
-  earlier.some((s) => !s.closedAt && s.billId === session.billId);
+/** Tables of one group show as a single card; later ones are hidden behind the first. */
+export const mergedBefore = (
+  state: ReceptionState,
+  session: TableSession,
+  earlier: TableSession[],
+) => earlier.some((s) => cardKey(state, s) === cardKey(state, session));
 export function sessionSearchText(state: ReceptionState, session: TableSession) {
   const table = state.tables.find((t) => t.id === session.tableId);
   const area = state.areas.find((a) => a.id === table?.areaId);
@@ -187,7 +214,7 @@ export function deliveryHistory(state: ReceptionState, now: Date = new Date()) {
     .sort((a, b) => (b.item.servedAt ?? "").localeCompare(a.item.servedAt ?? ""));
 }
 export const deliveryTotal = (rows: { proxy: boolean }[]) =>
-  `Tổng hôm nay: ${rows.length} món · ${rows.filter((r) => r.proxy).length} đi hộ`;
+  `Tổng hôm nay: ${rows.length} món · ${rows.filter((r) => r.proxy).length} mang hộ`;
 export function canViewNotification(state: ReceptionState, n: WaiterNotification) {
   if (n.kind === "MENU_AVAILABILITY") return hasPermission(state.session, "table.read_assigned");
   const session = state.tableSessions.find((s) => s.id === n.sessionId);
@@ -197,10 +224,23 @@ export function canViewNotification(state: ReceptionState, n: WaiterNotification
 }
 export const visibleNotifications = (state: ReceptionState) =>
   state.waiterNotifications.filter((n) => canViewNotification(state, n));
+export const isOwner = (state: ReceptionState, session: TableSession) =>
+  !!state.session && session.waiterId === state.session.id;
+/** A waiter who chose to help with a table that belongs to someone else. */
+export const isAssisting = (state: ReceptionState, session: TableSession) =>
+  !!session.waiterId && !isOwner(state, session) && !!state.assisting?.includes(session.id);
+/** The owner or a helper: may order, carry dishes and confirm cleaning. */
+export const canHandle = (state: ReceptionState, session: TableSession) =>
+  isOwner(state, session) || isAssisting(state, session);
+export const canOfferHelp = (state: ReceptionState, session: TableSession) =>
+  state.session?.role === "WAITER" &&
+  !!session.waiterId &&
+  !canHandle(state, session) &&
+  (!session.closedAt || needsCleaning(state, session));
 export function canOrder(state: ReceptionState, session: TableSession) {
   return (
     hasPermission(state.session, "order.create") &&
-    session.waiterId === state.session?.id &&
+    canHandle(state, session) &&
     !!session.acceptedAt &&
     !session.closedAt &&
     !session.paymentRequested &&
@@ -208,8 +248,11 @@ export function canOrder(state: ReceptionState, session: TableSession) {
     state.tables.some((t) => t.id === session.tableId && t.status === "OCCUPIED")
   );
 }
+/** Only the owner cancels, and only before the kitchen starts the dish. */
+export const canCancelItem = (state: ReceptionState, session: TableSession, item: OrderItem) =>
+  item.status === "SUBMITTED" && isOwner(state, session) && canOrder(state, session);
 export function paymentBlockReason(state: ReceptionState, session: TableSession) {
-  if (!canOrder(state, session))
+  if (!isOwner(state, session) || !canOrder(state, session))
     return "Lượt phục vụ không ở trạng thái có thể yêu cầu thanh toán.";
   const pending = pendingChange(state, session);
   if (pending) return `${pending.text}. Chưa thể yêu cầu thanh toán.`;

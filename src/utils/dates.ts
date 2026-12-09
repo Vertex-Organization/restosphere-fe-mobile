@@ -17,5 +17,10 @@ export const timeLabel = (value: Date | string) =>
   });
 export const dateLabel = (value: Date | string) => new Date(value).toLocaleDateString("vi-VN");
 export const dateTimeLabel = (value: Date | string) => `${timeLabel(value)} · ${dateLabel(value)}`;
+export function durationLabel(minutes: number): string {
+  if (minutes < 60) return `${minutes} phút`;
+  const rest = minutes % 60;
+  return `${Math.floor(minutes / 60)} giờ${rest ? ` ${rest} phút` : ""}`;
+}
 export const lateMinutes = (r: { startsAt: string }, now: Date) =>
   Math.max(0, Math.floor((now.getTime() - new Date(r.startsAt).getTime()) / 60_000));

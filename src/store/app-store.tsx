@@ -65,6 +65,8 @@ interface Store {
   openTables(input: OpenTablesInput): Promise<string>;
   changeSession(command: SessionChange): Promise<void>;
   dismissNotice(): void;
+  /** Remember that this waiter is helping with another waiter's tables. */
+  assist(sessionIds: string[]): void;
   retrySave(): void;
 }
 const Context = createContext<Store | null>(null);
@@ -84,7 +86,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(new Date());
   const [storageError, setStorageError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNoticeText] = useState("");
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  function setNotice(text: string, autoHide = false) {
+    clearTimeout(noticeTimer.current);
+    setNoticeText(text);
+    if (text && autoHide) noticeTimer.current = setTimeout(() => setNoticeText(""), 3000);
+  }
   function commit(next: ReceptionState) {
     current.current = next;
     setState(next);
@@ -96,8 +104,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const employee = mapped.employees.find((e) => e.id === session.id);
     commit({
       ...mapped,
+      assisting: current.current.assisting,
       session: employee ? { ...session, shift: employee.shift, areaId: employee.areaId } : session,
     });
+  }
+  function assist(sessionIds: string[]) {
+    const assisting = new Set([...(current.current.assisting ?? []), ...sessionIds]);
+    commit({ ...current.current, assisting: [...assisting] });
   }
   function publishDraftEdits() {
     setOptimisticEdits([...draftEdits.current.values()]);
@@ -262,6 +275,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => {
       clearInterval(timer);
       clearTimeout(draftTimer.current);
+      clearTimeout(noticeTimer.current);
     };
   }, []);
   async function signIn(username: string, password: string) {
@@ -320,7 +334,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           value.type,
         )
       )
-        setNotice(result.summary);
+        setNotice(result.summary, true);
       return result.reservationId;
     } finally {
       pending.current = false;
@@ -373,13 +387,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
             const { data, sessionId } = await openWaiterTables(value);
             return { data, result: sessionId };
           });
-          setNotice("Đã mở bàn.");
+          setNotice("Đã mở bàn.", true);
           return id;
         },
         changeSession: async (value) => {
-          await updateSession(async () => ({ data: await changeSession(value), result: undefined }));
+          await updateSession(async () => ({
+            data: await changeSession(value),
+            result: undefined,
+          }));
         },
         dismissNotice: () => setNotice(""),
+        assist,
         retrySave: () => {
           void refresh();
         },

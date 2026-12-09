@@ -88,7 +88,6 @@ test("every waiter command rejects unsigned and foreign roles", () => {
     { type: "submit", sessionId: "waiter-s0" },
     { type: "serve", sessionId: "waiter-s0", itemId: "x" },
     { type: "request-payment", sessionId: "waiter-s0" },
-    { type: "guest-left", sessionId: "waiter-s0", confirmed: true },
     { type: "clean", sessionId: "waiter-s0", confirmed: true },
     { type: "read-notification" },
   ];
@@ -316,7 +315,7 @@ test("delivery history lists only today's own dishes and counts the covered ones
   const covered = selectors.deliveryHistory(s, now);
   assert.equal(covered.length, 1);
   assert.equal(covered[0].proxy, true);
-  assert.equal(selectors.deliveryTotal(covered), "Tổng hôm nay: 1 món · 1 đi hộ");
+  assert.equal(selectors.deliveryTotal(covered), "Tổng hôm nay: 1 món · 1 mang hộ");
   s.session = { ...DEMO_WAITER };
   assert.equal(selectors.deliveryHistory(s, now).length, 0, "the owner did not carry it out");
   const tomorrow = new Date(now.getTime() + 36 * 3600_000);
@@ -325,17 +324,18 @@ test("delivery history lists only today's own dishes and counts the covered ones
   const own = served();
   const mineRows = selectors.deliveryHistory(own, now);
   assert.equal(mineRows[0].proxy, false);
-  assert.equal(selectors.deliveryTotal(mineRows), "Tổng hôm nay: 1 món · 0 đi hộ");
+  assert.equal(selectors.deliveryTotal(mineRows), "Tổng hôm nay: 1 món · 0 mang hộ");
 });test("tables on one open bill collapse into the first card", () => {
   const a = { id: "a", billId: "b1" };
   const b = { id: "b", billId: "b1" };
   const c = { id: "c", billId: "b2" };
   const d = { id: "d", billId: "b1", closedAt: "x" };
-  assert.equal(selectors.mergedBefore(a, []), false);
-  assert.equal(selectors.mergedBefore(b, [a]), true);
-  assert.equal(selectors.mergedBefore(c, [a, b]), false);
-  assert.equal(selectors.mergedBefore(d, [a]), false);
-  assert.equal(selectors.mergedBefore({ id: "e" }, [a]), false);
+  const empty = { tables: [], tableSessions: [] };
+  assert.equal(selectors.mergedBefore(empty, a, []), false);
+  assert.equal(selectors.mergedBefore(empty, b, [a]), true);
+  assert.equal(selectors.mergedBefore(empty, c, [a, b]), false);
+  assert.equal(selectors.mergedBefore(empty, d, [a]), false);
+  assert.equal(selectors.mergedBefore(empty, { id: "e" }, [a]), false);
 });
 test("serving by the owner records the owner without a cover flag", () => {
   const s = served();
@@ -543,7 +543,6 @@ test("requesting payment freezes ordering and does not confirm PAID", () => {
   assert.throws(() => run(s, { type: "add-draft", sessionId, menuItemId: "water" }));
   assert.throws(() => run(s, { type: "submit", sessionId }));
   assert.throws(() => run(s, { type: "request-payment", sessionId }));
-  assert.throws(() => run(s, { type: "guest-left", sessionId, confirmed: true }));
 });
 test("waiter can withdraw payment request and cashier events update bill lifecycle", () => {
   let s = requested();
@@ -579,17 +578,13 @@ test("cashier PAID closes the session at once and leaves the table to be cleaned
   assert.throws(() => mock(s, { type: "cashier-paid", billId }));
   assert.throws(() => run(s, { type: "add-draft", sessionId, menuItemId: "water" }));
 });
-test("cleaning frees the table; guest-left is optional and frees nothing", () => {
+test("cleaning frees the table and records when the guests left", () => {
   let s = requested();
   const sessionId = pendingId(s);
   s = mock(s, { type: "cashier-paid", billId: selectors.sessionBill(s, sessionId).id });
   assert.throws(() => run(s, { type: "clean", sessionId, confirmed: false }));
-  assert.throws(() => run(s, { type: "guest-left", sessionId, confirmed: false }));
-  s = run(s, { type: "guest-left", sessionId, confirmed: true });
-  assert.ok(s.tableSessions.find((t) => t.id === sessionId).guestLeftAt);
-  assert.equal(s.tables.find((t) => t.id === "A03").status, "CLEANING");
-  assert.throws(() => run(s, { type: "guest-left", sessionId, confirmed: true }));
   s = run(s, { type: "clean", sessionId, confirmed: true });
+  assert.ok(s.tableSessions.find((t) => t.id === sessionId).guestLeftAt);
   assert.equal(s.tables.find((t) => t.id === "A03").status, "AVAILABLE");
   assert.equal(s.reservations.find((r) => r.id === "r7").status, "COMPLETED");
   assert.ok(s.assignments.filter((a) => a.reservationId === "r7").every((a) => a.releasedAt));
@@ -805,5 +800,79 @@ test("every session of a shared bill must be allowed before the bill can be merg
     selectors.canChangeSession(s, mine),
     false,
     "a session of the same bill belongs to another waiter",
+  );
+});
+
+test("helping unlocks ordering but never cancelling or merging", () => {
+  const s = createMockState(now);
+  s.session = DEMO_WAITER;
+  const session = s.tableSessions.find(
+    (x) => x.waiterId === DEMO_WAITER.id && selectors.canOrder(s, x),
+  );
+  const item = { status: "SUBMITTED" };
+  assert.equal(selectors.canCancelItem(s, session, item), true);
+  assert.equal(selectors.canCancelItem(s, session, { status: "PREPARING" }), false);
+
+  const other = { ...s, session: OTHER_WAITER };
+  assert.equal(selectors.canOrder(other, session), false);
+  assert.equal(selectors.canOfferHelp(other, session), true);
+
+  const helping = { ...other, assisting: [session.id] };
+  assert.equal(selectors.canOrder(helping, session), true);
+  assert.equal(selectors.canOfferHelp(helping, session), false);
+  assert.equal(selectors.canCancelItem(helping, session, item), false);
+  assert.equal(selectors.canChangeSession(helping, session), false);
+});
+
+test("a merged group lists the same tables in the same order from any member", () => {
+  const s = createMockState(now);
+  const [first, second] = s.tableSessions.filter((x) => !x.closedAt);
+  first.billId = second.billId = "shared";
+  const ids = (x) => selectors.groupSessions(s, x).map((member) => member.id);
+  assert.equal(ids(first).length, 2);
+  assert.deepEqual(ids(first), ids(second));
+});
+
+test("a long group name keeps the first table and counts the rest", () => {
+  assert.equal(selectors.shortGroupLabel(["A07", "A08", "A09", "A10"]), "A07 +3");
+  assert.equal(selectors.shortGroupLabel(["A08"]), "A08");
+});
+
+function paidGroup() {
+  const closedAt = new Date().toISOString();
+  const session = (id) => ({ id, tableId: id, billId: "b1", handedOverAt: closedAt, closedAt });
+  return {
+    tables: ["A08", "A07", "A09"].map((id) => ({ id, code: id, status: "CLEANING" })),
+    tableSessions: ["A08", "A07", "A09"].map(session),
+    bills: [{ id: "b1", status: "PAID" }],
+  };
+}
+
+test("paid tables of one bill stay one group until they are cleaned", () => {
+  const s = paidGroup();
+  const [a08, a07, a09] = s.tableSessions;
+  const ids = (x) => selectors.groupSessions(s, x).map((member) => member.id);
+  assert.deepEqual(ids(a08), ["A07", "A08", "A09"]);
+  assert.equal(selectors.mergedBefore(s, a09, [a08]), true);
+  assert.equal(selectors.groupLabel(ids(a08)), "A07 +2");
+
+  s.tables.find((t) => t.id === "A07").status = "AVAILABLE";
+  s.tables.find((t) => t.id === "A08").status = "AVAILABLE";
+  assert.deepEqual(ids(a09), ["A09"]);
+  assert.deepEqual(ids(a07), ["A07"]);
+  assert.equal(selectors.needsCleaning(s, a09), true);
+});
+
+test("the whole group waits to be accepted in table order", () => {
+  const session = (id) => ({ id, tableId: id, billId: "b1", handedOverAt: "x" });
+  const s = {
+    session: { ...DEMO_WAITER, areaId: undefined },
+    tables: ["A08", "A07"].map((id) => ({ id, code: id, status: "OCCUPIED" })),
+    tableSessions: ["A08", "A07"].map(session),
+    bills: [],
+  };
+  assert.deepEqual(
+    selectors.awaitingAcceptance(s, s.tableSessions[0]).map((x) => x.id),
+    ["A07", "A08"],
   );
 });

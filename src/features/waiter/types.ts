@@ -125,5 +125,8 @@ export type WaiterCommand =
   | { type: "serve"; sessionId: string; itemId: string }
   | { type: "request-cancel"; sessionId: string; itemId: string; reason: string }
   | { type: "request-priority"; sessionId: string; orderId: string; reason: string }
-  | { type: "guest-left" | "clean"; sessionId: string; confirmed: boolean }
+  | { type: "clean"; sessionId: string; confirmed: boolean }
+  | { type: "accept-tables"; sessionIds: string[] }
+  | { type: "serve-items"; itemIds: string[] }
+  | { type: "clean-tables"; sessionIds: string[]; confirmed: boolean }
   | { type: "read-notification"; id?: string };

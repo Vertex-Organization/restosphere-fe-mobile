@@ -7,16 +7,30 @@ import { TableGrid } from "@/features/tables/components/table-grid";
 import { tableCode } from "@/features/tables/labels";
 import { useApp } from "@/store/app-store";
 import { colors, fonts, radius, spacing } from "@/theme";
-import { dateLabel, dayKey, timeLabel } from "@/utils/dates";
+import { dateLabel, dayKey, shiftDay, timeLabel } from "@/utils/dates";
 import {
+  awaitingAcceptance,
+  mergedBefore,
   needsCleaning,
   pendingChange,
   serviceLabel,
   sessionItems,
+  sharedBillSessions,
   visibleNotifications,
   visibleSessions,
 } from "../selectors";
 import { SessionCard, useWaiterAction } from "../components/service-ui";
+import { notificationKinds } from "./notifications-screen";
+
+function relativeTime(at: string, now: Date) {
+  const minutes = Math.floor((now.getTime() - new Date(at).getTime()) / 60_000);
+  if (minutes < 1) return "Vừa xong";
+  if (minutes < 60) return `${minutes} phút trước`;
+  const today = dayKey(now);
+  if (dayKey(at) === today) return timeLabel(at);
+  if (dayKey(at) === shiftDay(today, -1)) return "Hôm qua";
+  return dateLabel(at);
+}
 
 export default function WaiterOverviewScreen() {
   const { state, now } = useApp();
@@ -68,7 +82,22 @@ export default function WaiterOverviewScreen() {
     ...pending.map((session) => ({ session, task: "receive" as const })),
     ...ready.map(({ session }) => ({ session, task: "serve" as const })),
     ...cleaning.map((session) => ({ session, task: "clean" as const })),
-  ];
+  ].filter(
+    ({ session }, index, rows) =>
+      !mergedBefore(
+        state,
+        session,
+        rows.slice(0, index).map((row) => row.session),
+      ),
+  );
+  const readySummary = (session: (typeof visible)[number]) => {
+    const readyItems = [session, ...sharedBillSessions(state, session).map((m) => m.session)]
+      .flatMap((s) => sessionItems(state, s.id))
+      .filter((item) => item.status === "READY");
+    const count = readyItems.reduce((total, item) => total + item.quantity, 0);
+    const names = [...new Set(readyItems.map((item) => item.name))].join(", ");
+    return `${count} phần xong: ${names}`;
+  };
   const shortcuts = [
     {
       caption: "Của tôi",
@@ -138,15 +167,37 @@ export default function WaiterOverviewScreen() {
             keyExtractor={({ session }) => session.id}
             renderCard={({ session, task }) => {
               if (task === "receive") {
+                const waiting = awaitingAcceptance(state, session);
+                const several = waiting.length > 1;
                 return (
                   <View style={styles.tasks}>
                     <SessionCard session={session} />
                     <Button
-                      title="Nhận bàn"
-                      accessibilityLabel={`Nhận bàn · Bàn ${tableCode(state.tables, session.tableId)}`}
+                      title={several ? `Tiếp nhận cả ${waiting.length} bàn` : "Nhận bàn"}
+                      accessibilityLabel={`Nhận bàn · Bàn ${waiting
+                        .map((s) => tableCode(state.tables, s.tableId))
+                        .join(", ")}`}
                       size="sm"
                       variant="secondary"
-                      onPress={() => act({ type: "accept", sessionId: session.id })}
+                      onPress={() =>
+                        act({ type: "accept-tables", sessionIds: waiting.map((s) => s.id) })
+                      }
+                    />
+                  </View>
+                );
+              }
+              if (task === "serve") {
+                return (
+                  <View style={styles.tasks}>
+                    <SessionCard session={session} />
+                    <Text style={styles.readySummary} numberOfLines={2}>
+                      {readySummary(session)}
+                    </Text>
+                    <Button
+                      title="Xem món chờ"
+                      accessibilityLabel={`Xem món chờ · Bàn ${tableCode(state.tables, session.tableId)}`}
+                      size="sm"
+                      onPress={() => router.navigate("/waiter/ready")}
                     />
                   </View>
                 );
@@ -166,7 +217,9 @@ export default function WaiterOverviewScreen() {
         <View style={styles.summary}>
           {summary.map(({ label, count, color }) => (
             <View key={label} style={styles.metric}>
-              <Text style={[styles.metricValue, { color }]}>{count}</Text>
+              <Text style={[styles.metricValue, { color: count ? color : colors.muted }]}>
+                {count}
+              </Text>
               <Text style={styles.metricLabel}>{label}</Text>
             </View>
           ))}
@@ -180,38 +233,37 @@ export default function WaiterOverviewScreen() {
         />
         <View style={styles.notificationList}>
           {latestNotifications.length ? (
-            latestNotifications.map((notification, index) => (
-              <View
-                key={notification.id}
-                style={[styles.notification, index > 0 && styles.notificationDivider]}
-                accessible
-                accessibilityLabel={`${notification.title}, ${notification.body}, ${notification.unread ? "chưa đọc" : "đã đọc"}`}
-              >
-                <AppIcon
-                  name={notification.unread ? "ellipse" : "ellipse-outline"}
-                  size={10}
-                  color={notification.unread ? colors.primary : colors.muted}
-                />
-                <View style={styles.notificationText}>
-                  <Text
-                    style={[ui.label, notification.unread && styles.unreadTitle]}
-                    numberOfLines={2}
-                  >
-                    {notification.title}
-                  </Text>
-                  {!!notification.body && (
-                    <Text style={ui.caption} numberOfLines={1}>
-                      {notification.body}
+            latestNotifications.map((notification, index) => {
+              const title = notificationKinds[notification.kind]?.category ?? notification.title;
+              return (
+                <View
+                  key={notification.id}
+                  style={[styles.notification, index > 0 && styles.notificationDivider]}
+                  accessible
+                  accessibilityLabel={`${title}, ${notification.body}, ${notification.unread ? "chưa đọc" : "đã đọc"}`}
+                >
+                  <AppIcon
+                    name={notification.unread ? "ellipse" : "ellipse-outline"}
+                    size={10}
+                    color={notification.unread ? colors.primary : colors.muted}
+                  />
+                  <View style={styles.notificationText}>
+                    <Text
+                      style={[ui.label, notification.unread && styles.unreadTitle]}
+                      numberOfLines={2}
+                    >
+                      {title}
                     </Text>
-                  )}
+                    {!!notification.body && (
+                      <Text style={ui.caption} numberOfLines={1}>
+                        {notification.body}
+                      </Text>
+                    )}
+                  </View>
+                  <Text style={ui.caption}>{relativeTime(notification.at, now)}</Text>
                 </View>
-                <Text style={ui.caption}>
-                  {dayKey(notification.at) === dayKey(now)
-                    ? timeLabel(notification.at)
-                    : dateLabel(notification.at)}
-                </Text>
-              </View>
-            ))
+              );
+            })
           ) : (
             <Text style={styles.notificationEmpty}>Chưa có thông báo.</Text>
           )}
@@ -244,6 +296,7 @@ const styles = StyleSheet.create({
   count: { ...ui.label, fontFamily: fonts.bold, fontVariant: ["tabular-nums"] },
   caption: { ...ui.caption, textAlign: "center" },
   tasks: { gap: spacing.sm },
+  readySummary: { ...ui.caption, color: colors.success },
   summary: {
     flexDirection: "row",
     flexWrap: "wrap",

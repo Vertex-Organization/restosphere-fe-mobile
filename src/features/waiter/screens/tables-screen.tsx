@@ -35,7 +35,7 @@ export default function WaiterTablesScreen() {
         matches[filter] && normalizeSearch(sessionSearchText(state, session)).includes(search),
     )
     .map(({ session }) => session)
-    .filter((session, index, rows) => !mergedBefore(session, rows.slice(0, index)));
+    .filter((session, index, rows) => !mergedBefore(state, session, rows.slice(0, index)));
   return (
     <Screen tabbed scroll={false}>
       <TableGridList
@@ -47,12 +47,7 @@ export default function WaiterTablesScreen() {
             <Button title="Mở bàn" onPress={() => router.push("/waiter/open-table")} />
             <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <SearchInput
-                  compact
-                  value={query}
-                  onChangeText={setQuery}
-                  placeholder="Tìm bàn, tên khách…"
-                />
+                <SearchInput compact value={query} onChangeText={setQuery} placeholder="Tìm bàn…" />
               </View>
               <View style={{ width: "46%", maxWidth: 200 }}>
                 <Select
@@ -66,7 +61,7 @@ export default function WaiterTablesScreen() {
             </View>
           </View>
         }
-        renderCard={(session) => <SessionCard session={session} />}
+        renderCard={(session) => <SessionCard session={session} showOwner={filter === "all"} />}
         ListEmptyComponent={
           <EmptyState
             title="Không có bàn phù hợp"

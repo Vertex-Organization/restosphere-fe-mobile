@@ -83,7 +83,7 @@ export default function HistoryScreen() {
         ListEmptyComponent={
           <EmptyState
             title="Chưa có lượt hoàn tất phù hợp"
-            description="Lượt được ghi nhận sau khi khách rời và bàn đã dọn xong."
+            description="Lượt được ghi nhận sau khi bàn đã dọn xong."
           />
         }
       />

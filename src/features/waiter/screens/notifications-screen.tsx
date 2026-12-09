@@ -12,7 +12,7 @@ import { visibleNotifications } from "../selectors";
 import type { WaiterNotification } from "../types";
 import { openTable, useWaiterAction } from "../components/service-ui";
 
-const notificationKinds: Record<
+export const notificationKinds: Record<
   WaiterNotification["kind"],
   { category: string; icon: IconName; tone: "primary" | "success" | "danger" | "warning" }
 > = {

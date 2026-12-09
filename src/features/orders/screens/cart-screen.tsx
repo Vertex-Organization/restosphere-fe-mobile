@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { Text } from "@/components/ui/text";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { Screen } from "@/components/layout/screen";
 import { AppIcon, Button, ConfirmDialog, EmptyState, Field, Message, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
@@ -51,6 +51,7 @@ function DraftNote({
 export default function CartScreen() {
   const { state, adjustDraft, saveDraftNote, draftError } = useApp();
   const session = useServiceSession();
+  const { group } = useLocalSearchParams<{ group?: string }>();
   const { act, error } = useWaiterAction();
   const [confirm, setConfirm] = useState(false);
   const [expandedDraft, setExpandedDraft] = useState<string>();
@@ -194,7 +195,7 @@ export default function CartScreen() {
         <Button
           title="Chọn thêm món"
           variant="secondary"
-          onPress={() => openServiceScreen("menu", session)}
+          onPress={() => openServiceScreen("menu", session, !!group)}
         />
       )}
       {confirm && (

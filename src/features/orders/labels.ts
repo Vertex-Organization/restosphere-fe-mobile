@@ -4,7 +4,7 @@ export const ITEM_LABELS: Record<OrderItemStatus, string> = {
   SUBMITTED: "Đã gửi bếp",
   PREPARING: "Đang chế biến",
   READY: "Sẵn sàng",
-  SERVED: "Đã phục vụ",
+  SERVED: "Đã mang",
   CANCELLED: "Đã hủy",
   REJECTED: "Bếp từ chối",
   VOIDED: "Đã bỏ khỏi hóa đơn",

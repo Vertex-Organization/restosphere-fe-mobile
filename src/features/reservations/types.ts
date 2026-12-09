@@ -83,6 +83,8 @@ export interface ReceptionState extends ServiceData {
   settings: ReservationSettings;
   seedDay: string;
   session: Staff | null;
+  /** Tables of other waiters this device chose to help with; never sent to the server. */
+  assisting?: string[];
   areas: RestaurantArea[];
   tables: RestaurantTable[];
   reservations: Reservation[];

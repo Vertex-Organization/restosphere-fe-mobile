@@ -1,4 +1,6 @@
-import { Stack } from "expo-router";
+import { router, Stack } from "expo-router";
+import { Pressable } from "react-native";
+import { AppIcon } from "@/components/ui";
 import { colors, fonts } from "@/theme";
 
 export default function WaiterLayout() {
@@ -8,7 +10,19 @@ export default function WaiterLayout() {
         headerTintColor: colors.ink,
         headerStyle: { backgroundColor: colors.background },
         headerShadowVisible: false,
-        headerBackButtonDisplayMode: "minimal",
+        headerBackVisible: false,
+        // The native back arrow is smaller than a comfortable touch target.
+        headerLeft: ({ canGoBack }) =>
+          canGoBack ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Quay lại"
+              onPress={() => router.back()}
+              style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+            >
+              <AppIcon name="chevron-back" size={24} color={colors.ink} />
+            </Pressable>
+          ) : null,
         headerTitleStyle: { color: colors.ink, fontSize: 18, fontFamily: fonts.bold },
         contentStyle: { backgroundColor: colors.background },
       }}

@@ -12,8 +12,11 @@ import { ITEM_LABELS } from "@/features/orders/labels";
 import type { OrderItem } from "@/features/orders/types";
 import { FoodThumbnail } from "@/features/menu/components/food-thumbnail";
 import {
-  canOrder,
+  canCancelItem,
   canViewSession,
+  groupLabel,
+  groupLead,
+  groupSessions,
   money,
   pendingChange,
   serviceLabel,
@@ -57,8 +60,12 @@ export function MissingSession() {
 }
 export const openTable = (session: TableSession) =>
   router.push({ pathname: "/waiter/tables/[id]", params: { id: session.id } });
-export function openServiceScreen(screen: "menu" | "cart", session: TableSession) {
-  router.push({ pathname: `/waiter/${screen}`, params: { sessionId: session.id } });
+/** `group` marks an order taken for the whole merged group and kept on this one table. */
+export function openServiceScreen(screen: "menu" | "cart", session: TableSession, group = false) {
+  router.push({
+    pathname: `/waiter/${screen}`,
+    params: { sessionId: session.id, ...(group && { group: "1" }) },
+  });
 }
 export function MergeBadge({ codes }: { codes: string[] }) {
   return (
@@ -72,19 +79,29 @@ export function MergeBadge({ codes }: { codes: string[] }) {
       }}
     >
       <Text style={[ui.caption, { color: colors.white, fontFamily: fonts.medium }]}>
-        Ghép {codes.join(", ")}
+        Ghép {codes.length > 2 ? groupLabel(codes) : codes.join(", ")}
       </Text>
     </View>
   );
 }
+const guestCount = (state: ReceptionState, session: TableSession) => {
+  const reservation = state.reservations.find((r) => r.id === session.reservationId);
+  return session.guests ?? reservation?.actualGuests ?? reservation?.guests;
+};
 export function SessionHeading({
   session,
   detail = false,
+  group = false,
 }: {
   session: TableSession;
   detail?: boolean;
+  /** Head the whole merged group instead of this one table. */
+  group?: boolean;
 }) {
   const { state } = useApp();
+  const members = group ? groupSessions(state, session) : [session];
+  const codes = members.map((s) => state.tables.find((t) => t.id === s.tableId)?.code ?? s.tableId);
+  const guests = members.reduce((n, s) => n + (guestCount(state, s) ?? 0), 0);
   const mergedCodes = sharedBillSessions(state, session).map((m) => m.code);
   const table = state.tables.find((t) => t.id === session.tableId);
   const reservation = state.reservations.find((r) => r.id === session.reservationId);
@@ -93,7 +110,7 @@ export function SessionHeading({
     <View style={{ gap: 3 }}>
       <View style={ui.row}>
         <Text accessibilityRole="header" style={detail ? ui.title : ui.heading}>
-          Bàn {table?.code ?? session.tableId}
+          Bàn {groupLabel(codes)}
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1 }}>
           <AppIcon name={icon} size={16} color={ink} />
@@ -101,12 +118,12 @@ export function SessionHeading({
             {detail && pending ? `${status} · ${pending}` : status}
           </Text>
         </View>
-        {!!mergedCodes.length && <MergeBadge codes={mergedCodes} />}
+        {!group && !!mergedCodes.length && <MergeBadge codes={mergedCodes} />}
       </View>
       <Text style={ui.muted}>
         {[
           state.areas.find((a) => a.id === table?.areaId)?.name,
-          `${session.guests ?? reservation?.actualGuests ?? reservation?.guests ?? "—"} khách`,
+          `${guests || "—"} khách`,
           `Vào ${timeLabel(reservation?.arrivedAt ?? session.handedOverAt)}`,
         ]
           .filter(Boolean)
@@ -129,9 +146,12 @@ const tableStatuses = {
 } satisfies Record<string, { ink: string; surface: string; icon: IconName }>;
 
 export function sessionAppearance(state: ReceptionState, session: TableSession) {
-  const status = serviceLabel(state, session);
+  const members = groupSessions(state, session);
+  const status = serviceLabel(state, groupLead(state, session));
   const serving = status === "Đang phục vụ";
-  const ready = serving && sessionItems(state, session.id).some((item) => item.status === "READY");
+  const ready = members.some((member) =>
+    sessionItems(state, member.id).some((item) => item.status === "READY"),
+  );
   const change = serving ? pendingChange(state, session) : undefined;
   const pending = change
     ? change.request.type === "MERGE_TABLE"
@@ -140,7 +160,7 @@ export function sessionAppearance(state: ReceptionState, session: TableSession) 
     : undefined;
   const appearance = pending
     ? { ink: "#82435B", surface: "#F5E9EE", icon: "git-merge-outline" as const }
-    : ready
+    : ready && serving
       ? { ink: colors.success, surface: colors.successSoft, icon: "restaurant-outline" as const }
       : tableStatuses[status];
   return { ...appearance, status, serving, ready, pending };
@@ -157,16 +177,19 @@ export function mergeGroupInk(billId?: string) {
 export function SessionCard({
   session,
   onPress = () => openTable(session),
+  showOwner = false,
 }: {
   session: TableSession;
   onPress?(): void;
+  showOwner?: boolean;
 }) {
   const { state } = useApp();
-  const code = state.tables.find((t) => t.id === session.tableId)?.code ?? session.tableId;
-  const { status, serving, ready, pending, ink, icon } = sessionAppearance(state, session);
-  const merged = sharedBillSessions(state, session);
-  const groupInk = merged.length ? mergeGroupInk(session.billId) : undefined;
-  const title = merged.length ? `${code} đang ghép ${merged.map((m) => m.code).join(", ")}` : code;
+  const members = groupSessions(state, session);
+  const { status, serving, ready, pending, ink } = sessionAppearance(state, session);
+  const groupInk = members.length > 1 ? mergeGroupInk(session.billId) : undefined;
+  const codes = members.map((s) => state.tables.find((t) => t.id === s.tableId)?.code ?? s.tableId);
+  const cleaningGroup = status === "Cần dọn bàn" && members.length > 1;
+  const title = cleaningGroup ? `Cần dọn · ${groupLabel(codes)}` : groupLabel(codes);
   const details: string[] = [];
   if (ready) details.push("Có món sẵn sàng");
   if (pending) details.push(pending);
@@ -175,14 +198,20 @@ export function SessionCard({
     if (requestedAt) details.push("Gửi lúc " + timeLabel(requestedAt));
   } else if (status === "Cần dọn bàn") {
     details.push("Xác nhận sau khi dọn");
-  } else if (serving && !details.length && sessionDrafts(state, session.id).length) {
+  } else if (serving && !details.length && members.some((s) => sessionDrafts(state, s.id).length)) {
     details.push("Có món trong giỏ");
+  }
+  if (showOwner) {
+    const owners = state.employees
+      .filter((e) => members.some((s) => s.waiterId === e.id))
+      .map((e) => e.name);
+    if (owners.length) details.push(`Phụ trách: ${owners.join(", ")}`);
   }
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={["Mở bàn " + title, status, ...details].join(", ")}
+      accessibilityLabel={["Mở bàn " + codes.join(" + "), status, ...details].join(", ")}
       onPress={onPress}
       style={({ pressed }) => [
         tableCardStyles.card,
@@ -204,9 +233,8 @@ export function SessionCard({
       )}
       <View style={tableCardStyles.identity}>
         <Text style={tableCardStyles.code}>{title}</Text>
-        <AppIcon name={icon} size={18} color={ink} />
       </View>
-      <Text style={[tableCardStyles.status, { color: ink }]}>{status}</Text>
+      {!cleaningGroup && <Text style={[tableCardStyles.status, { color: ink }]}>{status}</Text>}
       {!!details.length && (
         <View style={tableCardStyles.details}>
           {details.map((detail) => (
@@ -255,7 +283,15 @@ const tableCardStyles = StyleSheet.create({
   },
 });
 
-export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => void }) {
+export function ItemRow({
+  item,
+  onServe,
+  serveLabel = "Mang món",
+}: {
+  item: OrderItem;
+  onServe?: () => void;
+  serveLabel?: "Mang món" | "Mang hộ";
+}) {
   const { state } = useApp();
   const { act, error } = useWaiterAction();
   const [cancelling, setCancelling] = useState(false);
@@ -264,11 +300,7 @@ export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => vo
   const order = state.orders.find((o) => o.id === item.orderId);
   const session = state.tableSessions.find((s) => s.id === order?.sessionId);
   const request = state.requests.find((r) => r.type === "CANCEL_ITEM" && r.itemId === item.id);
-  const canCancel =
-    session &&
-    canOrder(state, session) &&
-    ["SUBMITTED", "PREPARING", "READY"].includes(item.status) &&
-    request?.status !== "PENDING";
+  const canCancel = session && canCancelItem(state, session, item) && request?.status !== "PENDING";
   const statusColor =
     item.status === "READY" || item.status === "SERVED"
       ? colors.success
@@ -319,8 +351,8 @@ export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => vo
         </Pressable>
         {readyToServe ? (
           <Button
-            title="Đã mang"
-            accessibilityLabel={`Đã mang ${item.quantity} phần ${item.name}`}
+            title={serveLabel}
+            accessibilityLabel={`${serveLabel} ${item.quantity} phần ${item.name}`}
             size="sm"
             onPress={onServe}
           />
@@ -356,7 +388,7 @@ export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => vo
                   onChangeText={setReason}
                 />
                 <Button
-                  title={item.status === "SUBMITTED" ? "Hủy món ngay" : "Gửi yêu cầu hủy"}
+                  title="Hủy món ngay"
                   onPress={() =>
                     act(
                       { type: "request-cancel", sessionId: session.id, itemId: item.id, reason },
@@ -371,7 +403,7 @@ export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => vo
               </View>
             ) : (
               <Button
-                title={item.status === "SUBMITTED" ? "Hủy món" : "Yêu cầu hủy"}
+                title="Hủy món"
                 size="sm"
                 variant="secondary"
                 onPress={() => setCancelling(true)}
@@ -383,7 +415,7 @@ export function ItemRow({ item, onServe }: { item: OrderItem; onServe?: () => vo
           <Text style={ui.caption}>
             Gửi {timeLabel(item.submittedAt)}
             {item.readyAt ? ` · Xong ${timeLabel(item.readyAt)}` : ""}
-            {item.servedAt ? ` · Phục vụ ${timeLabel(item.servedAt)}` : ""}
+            {item.servedAt ? ` · Mang lúc ${timeLabel(item.servedAt)}` : ""}
           </Text>
         </View>
       )}

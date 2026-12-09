@@ -3,6 +3,12 @@ import type { ReceptionCommand, ReceptionState } from "../features/reservations/
 import type { OpenTablesInput, WaiterCommand, WaiterTable } from "../features/waiter/types";
 
 export type Snapshot = Omit<ReceptionState, "session">;
+/** Titles of notifications the server stored in English before it switched to Vietnamese. */
+const LEGACY_TITLES: Record<string, string> = {
+  "Dish ready": "Món đã xong",
+  "Dish rejected": "Bếp từ chối món",
+  "Payment received": "Đã nhận thanh toán",
+};
 export function mapSnapshot(data: Snapshot, staffId: string): Snapshot {
   const collections = [
     "areas",
@@ -42,14 +48,19 @@ export function mapSnapshot(data: Snapshot, staffId: string): Snapshot {
       const request = data.requests.find((r) => r.id === target);
       const order = data.orders.find((o) => o.id === target);
       const item = data.orderItems.find((i) => i.id === target);
+      const sessionId =
+        request?.sessionId ??
+        order?.sessionId ??
+        data.orders.find((o) => o.id === item?.orderId)?.sessionId ??
+        target;
+      const legacy = LEGACY_TITLES[n.title];
+      const tableId = data.tableSessions.find((s) => s.id === sessionId)?.tableId;
+      const code = data.tables.find((t) => t.id === tableId)?.code;
       return {
         ...n,
-        title: n.kind === "HANDOVER" ? "Khách đặt đã đến, chờ nhận bàn" : n.title,
-        sessionId:
-          request?.sessionId ??
-          order?.sessionId ??
-          data.orders.find((o) => o.id === item?.orderId)?.sessionId ??
-          target,
+        title: n.kind === "HANDOVER" ? "Khách đặt đã đến, chờ nhận bàn" : (legacy ?? n.title),
+        body: legacy && code ? `Bàn ${code} · ${n.body}` : n.body,
+        sessionId,
       };
     }),
     reservations: data.reservations.map((r) => ({
