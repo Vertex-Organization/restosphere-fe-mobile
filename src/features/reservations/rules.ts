@@ -4,6 +4,8 @@ import type { RestaurantTable } from "../tables/types";
 import { addMinutes, dayKey, lateMinutes } from "../../utils/dates";
 import { normalizeSearch } from "../../utils/search";
 import type {
+  PreorderItem,
+  PreorderStatus,
   ReceptionState,
   Reservation,
   ReservationAction,
@@ -11,6 +13,34 @@ import type {
   ReservationSettings,
   RuleResult,
 } from "./types";
+
+const PREORDER_STATE: Record<PreorderStatus, { label: string; tone: "neutral" | "warning" | "success" | "danger" }> = {
+  WAITING: { label: "Chờ làm", tone: "neutral" },
+  PREPARING: { label: "Đang làm", tone: "warning" },
+  READY: { label: "Đã xong", tone: "success" },
+  REJECTED: { label: "Bếp từ chối", tone: "danger" },
+  CANCELLED: { label: "Đã hủy", tone: "danger" },
+};
+
+/** One line per preorder dish with the kitchen's state; old data without a state counts as waiting. */
+export function preorderLines(
+  items: readonly PreorderItem[] | undefined,
+  menu: readonly { id: string; name: string }[],
+) {
+  return (items ?? []).map((p) => {
+    const state = PREORDER_STATE[p.status ?? "WAITING"];
+    const reason = p.status === "REJECTED" && p.rejectionReason ? `: ${p.rejectionReason}` : "";
+    return {
+      text: `${menu.find((m) => m.id === p.menuItemId)?.name ?? "Món không còn bán"} x ${p.quantity}`,
+      label: `${state.label}${reason}`,
+      tone: state.tone,
+    };
+  });
+}
+
+/** A dish the kitchen refused: reception should phone the guest. */
+export const needsGuestCall = (items: readonly PreorderItem[] | undefined) =>
+  (items ?? []).some((p) => p.status === "REJECTED");
 
 export const DEFAULT_SETTINGS: ReservationSettings = { bufferMinutes: 15, noShowMinutes: 30 };
 const yes: RuleResult = { ok: true };

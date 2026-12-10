@@ -20,6 +20,8 @@ import { StatusBadge } from "../components/status-badge";
 import { SOURCE_LABELS } from "../labels";
 import {
   getReservationActions,
+  needsGuestCall,
+  preorderLines,
   reservationTableIds,
   samePhoneOverlaps,
   suggestTables,
@@ -80,12 +82,8 @@ export default function ReservationDetailScreen() {
   const candidate = tableLabel || suggested.map((t) => t.code).join(" + ");
   const askRefund = dialog === "cancel" && !!r.deposit?.paidAt;
   const depositAmount = r.deposit ? `${r.deposit.amount.toLocaleString("vi-VN")}đ` : "";
-  const preorderText = r.preorder
-    ?.map((p) => {
-      const dish = state.menuItems.find((m) => m.id === p.menuItemId);
-      return `${dish?.name ?? "Món không còn bán"} × ${p.quantity}`;
-    })
-    .join(", ");
+  const preorder = preorderLines(r.preorder, state.menuItems);
+  const preorderText = preorder.map((l) => l.text).join(", ");
   function fail(e: unknown, at: "top" | "bottom" = origin) {
     setError({ text: (e as Error).message, at });
   }
@@ -137,8 +135,19 @@ export default function ReservationDetailScreen() {
               }
             />
           )}
-          {!!preorderText && <DetailRow label="Món đặt trước" value={preorderText} />}
+          {preorder.map((line, index) => (
+            <DetailRow
+              key={`${line.text}-${index}`}
+              label={index === 0 ? "Món đặt trước" : ""}
+              value={`${line.text} · ${line.label}`}
+            />
+          ))}
         </View>
+      )}
+      {needsGuestCall(r.preorder) && (
+        <Message>
+          Bếp đã từ chối một món đặt trước. Hãy gọi báo khách trước khi khách đến.
+        </Message>
       )}
       {awaitingDeposit && (
         <Message kind="info">

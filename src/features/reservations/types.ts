@@ -16,10 +16,14 @@ export interface Customer {
   name: string;
   phone: string;
 }
+/** Kitchen state of a preorder dish; the server fills it in, reception never sends it. */
+export type PreorderStatus = "WAITING" | "PREPARING" | "READY" | "REJECTED" | "CANCELLED";
 export interface PreorderItem {
   menuItemId: string;
   quantity: number;
   note?: string;
+  status?: PreorderStatus;
+  rejectionReason?: string;
 }
 export interface ReservationInput {
   customer: Customer;

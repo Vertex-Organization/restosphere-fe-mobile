@@ -780,3 +780,35 @@ test("closed days block reservations including walk-ins today", () => {
     "Nhà hàng nghỉ ngày 01/12/2026 (Nghỉ lễ), vui lòng chọn ngày khác.",
   );
 });
+
+test("preorder lines show the kitchen state of each dish for reception", () => {
+  const menu = [
+    { id: "m1", name: "Cua rang me" },
+    { id: "m2", name: "Canh chua" },
+    { id: "m3", name: "Gỏi ngó sen" },
+  ];
+  const lines = rules.preorderLines(
+    [
+      { menuItemId: "m1", quantity: 2, status: "READY" },
+      { menuItemId: "m2", quantity: 1, status: "REJECTED", rejectionReason: "Hết nguyên liệu" },
+      { menuItemId: "m3", quantity: 1 },
+      { menuItemId: "gone", quantity: 1, status: "WAITING" },
+    ],
+    menu,
+  );
+  assert.deepEqual(
+    lines.map((l) => [l.text, l.label, l.tone]),
+    [
+      ["Cua rang me x 2", "Đã xong", "success"],
+      ["Canh chua x 1", "Bếp từ chối: Hết nguyên liệu", "danger"],
+      ["Gỏi ngó sen x 1", "Chờ làm", "neutral"],
+      ["Món không còn bán x 1", "Chờ làm", "neutral"],
+    ],
+  );
+});
+
+test("a rejected preorder dish is flagged so reception calls the guest", () => {
+  assert.equal(rules.needsGuestCall([{ menuItemId: "a", quantity: 1, status: "REJECTED" }]), true);
+  assert.equal(rules.needsGuestCall([{ menuItemId: "a", quantity: 1, status: "READY" }]), false);
+  assert.equal(rules.needsGuestCall(undefined), false);
+});
