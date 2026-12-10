@@ -13,6 +13,7 @@ import type { OrderItem } from "@/features/orders/types";
 import { FoodThumbnail } from "@/features/menu/components/food-thumbnail";
 import {
   canCancelItem,
+  cancelBlockedNote,
   canViewSession,
   groupLabel,
   groupLead,
@@ -301,6 +302,7 @@ export function ItemRow({
   const session = state.tableSessions.find((s) => s.id === order?.sessionId);
   const request = state.requests.find((r) => r.type === "CANCEL_ITEM" && r.itemId === item.id);
   const canCancel = session && canCancelItem(state, session, item) && request?.status !== "PENDING";
+  const cancelNote = session ? cancelBlockedNote(state, session, item) : "";
   const statusColor =
     item.status === "READY" || item.status === "SERVED"
       ? colors.success
@@ -409,6 +411,7 @@ export function ItemRow({
                 onPress={() => setCancelling(true)}
               />
             ))}
+          {!!cancelNote && <Text style={ui.caption}>{cancelNote}</Text>}
           {!!item.cancellationReason && !item.rejectionReason && (
             <Message>{item.cancellationReason}</Message>
           )}

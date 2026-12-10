@@ -820,6 +820,11 @@ test("helping unlocks ordering but never cancelling or merging", () => {
   const item = { status: "SUBMITTED" };
   assert.equal(selectors.canCancelItem(s, session, item), true);
   assert.equal(selectors.canCancelItem(s, session, { status: "PREPARING" }), false);
+  assert.equal(selectors.canCancelItem(s, session, { status: "READY" }), false);
+  for (const status of ["PREPARING", "READY"])
+    assert.equal(selectors.cancelBlockedNote(s, session, { status }), "Món đã làm, không hủy được");
+  assert.equal(selectors.cancelBlockedNote(s, session, item), "");
+  assert.equal(selectors.cancelBlockedNote(s, session, { status: "SERVED" }), "");
 
   const other = { ...s, session: OTHER_WAITER };
   assert.equal(selectors.canOrder(other, session), false);

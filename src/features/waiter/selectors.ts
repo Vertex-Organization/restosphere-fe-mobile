@@ -251,6 +251,13 @@ export function canOrder(state: ReceptionState, session: TableSession) {
 /** Only the owner cancels, and only before the kitchen starts the dish. */
 export const canCancelItem = (state: ReceptionState, session: TableSession, item: OrderItem) =>
   item.status === "SUBMITTED" && isOwner(state, session) && canOrder(state, session);
+/** The owner asked for a dish the kitchen already started: say why it cannot be cancelled. */
+export const cancelBlockedNote = (state: ReceptionState, session: TableSession, item: OrderItem) =>
+  (item.status === "PREPARING" || item.status === "READY") &&
+  isOwner(state, session) &&
+  canOrder(state, session)
+    ? "Món đã làm, không hủy được"
+    : "";
 export function paymentBlockReason(state: ReceptionState, session: TableSession) {
   if (!isOwner(state, session) || !canOrder(state, session))
     return "Lượt phục vụ không ở trạng thái có thể yêu cầu thanh toán.";
