@@ -113,7 +113,14 @@ export async function openWaiterTables(input: OpenTablesInput) {
 }
 
 export type SessionChange =
-  | { type: "merge-requests"; sessionId: string; otherSessionId: string; reason?: string }
+  | {
+      type: "merge-requests";
+      sessionId: string;
+      otherSessionId: string;
+      representativeTableId?: string;
+      reason?: string;
+    }
+  | { type: "representative"; sessionId: string; tableId: string }
   | {
       type: "split-requests";
       sessionId: string;

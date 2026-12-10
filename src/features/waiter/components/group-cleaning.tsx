@@ -6,7 +6,7 @@ import { AppIcon, Button, Message, ui } from "@/components/ui";
 import { Text } from "@/components/ui/text";
 import { useApp } from "@/store/app-store";
 import { colors, radius, spacing } from "@/theme";
-import { canHandle, canOfferHelp, groupLabel, isAssisting } from "../selectors";
+import { canHandle, canOfferHelp, isAssisting } from "../selectors";
 import type { TableSession } from "../types";
 import { SessionHeading, useWaiterAction } from "./service-ui";
 
@@ -44,12 +44,12 @@ export function GroupCleaning({ members }: { members: TableSession[] }) {
 
   return (
     <Screen contentContainerStyle={styles.content} footer={footer}>
-      <SessionHeading session={members[0]} detail group />
+      <SessionHeading session={members[0]} detail />
       {!!error && <Message>{error}</Message>}
       {!!helping.length && <Message kind="info">Đang làm hộ {helping.join(", ")}</Message>}
       {!!helpable.length && (
         <Button
-          title={`Hỗ trợ bàn ${groupLabel(helpable.map(codeOf))}`}
+          title="Hỗ trợ nhóm bàn này"
           icon="hand-left-outline"
           variant="secondary"
           onPress={() => assist(helpable.map((s) => s.id))}

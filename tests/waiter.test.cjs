@@ -846,11 +846,6 @@ test("a merged group lists the same tables in the same order from any member", (
   assert.deepEqual(ids(first), ids(second));
 });
 
-test("a long group name keeps the first table and counts the rest", () => {
-  assert.equal(selectors.shortGroupLabel(["A07", "A08", "A09", "A10"]), "A07 +3");
-  assert.equal(selectors.shortGroupLabel(["A08"]), "A08");
-});
-
 function paidGroup() {
   const closedAt = new Date().toISOString();
   const session = (id) => ({ id, tableId: id, billId: "b1", handedOverAt: closedAt, closedAt });
@@ -867,13 +862,51 @@ test("paid tables of one bill stay one group until they are cleaned", () => {
   const ids = (x) => selectors.groupSessions(s, x).map((member) => member.id);
   assert.deepEqual(ids(a08), ["A07", "A08", "A09"]);
   assert.equal(selectors.mergedBefore(s, a09, [a08]), true);
-  assert.equal(selectors.groupLabel(ids(a08)), "A07 +2");
+  assert.equal(selectors.groupTitle(s, a08), "A07 · ghép 3 bàn");
 
   s.tables.find((t) => t.id === "A07").status = "AVAILABLE";
   s.tables.find((t) => t.id === "A08").status = "AVAILABLE";
   assert.deepEqual(ids(a09), ["A09"]);
   assert.deepEqual(ids(a07), ["A07"]);
   assert.equal(selectors.needsCleaning(s, a09), true);
+});
+
+test("a merged group is named by its representative table and the number of tables", () => {
+  const s = paidGroup();
+  const [a08, a07, a09] = s.tableSessions;
+  // No choice yet: the first table of the bill, as the server decides.
+  assert.equal(selectors.representativeSession(s, a09).id, "A07");
+  assert.equal(selectors.groupTitle(s, a09), "A07 · ghép 3 bàn");
+  s.bills[0].representativeTableId = "A09";
+  assert.equal(selectors.representativeSession(s, a07).id, "A09");
+  assert.equal(selectors.groupTitle(s, a08), "A09 · ghép 3 bàn");
+  s.bills[0].representativeSessionId = "A08";
+  assert.equal(selectors.groupTitle(s, a07), "A08 · ghép 3 bàn");
+});
+
+test("a single table is named by its code alone", () => {
+  const s = createMockState(now);
+  const session = s.tableSessions.find((x) => !x.closedAt);
+  const code = s.tables.find((t) => t.id === session.tableId).code;
+  assert.equal(selectors.groupTitle(s, session), code);
+  assert.equal(selectors.representativeSession(s, session).id, session.id);
+});
+
+test("a merged group shows the dishes of every table as one list", () => {
+  const s = createMockState(now);
+  const [first, second] = s.tableSessions.filter((x) => !x.closedAt);
+  first.billId = second.billId = "shared";
+  const expected = [
+    ...selectors.sessionItems(s, first.id),
+    ...selectors.sessionItems(s, second.id),
+  ].map((i) => i.id);
+  assert.deepEqual(
+    selectors
+      .groupItems(s, second)
+      .map((i) => i.id)
+      .sort(),
+    expected.sort(),
+  );
 });
 
 function mergedGroup() {

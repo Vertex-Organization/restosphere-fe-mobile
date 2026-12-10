@@ -1,4 +1,3 @@
-import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { FlatList, Pressable, ScrollView, View } from "react-native";
 import { Text } from "@/components/ui/text";
@@ -7,13 +6,7 @@ import { AppIcon, Button, EmptyState, FilterChip, Message, SearchInput, ui } fro
 import { useApp } from "@/store/app-store";
 import { colors, fonts, layout, radius, spacing } from "@/theme";
 import { normalizeSearch } from "@/utils/search";
-import {
-  canOrder,
-  groupSessions,
-  money,
-  sessionDrafts,
-  groupLabel,
-} from "@/features/waiter/selectors";
+import { canOrder, groupTitle, money, sessionDrafts } from "@/features/waiter/selectors";
 import {
   MissingSession,
   SessionHeading,
@@ -26,7 +19,6 @@ import { FoodThumbnail } from "../components/food-thumbnail";
 export default function OrderMenuScreen({ browse = false }: { browse?: boolean }) {
   const { state, addDraft, adjustDraft, draftError } = useApp();
   const session = useServiceSession();
-  const { group } = useLocalSearchParams<{ group?: string }>();
   const error = !browse && draftError?.sessionId === session?.id ? draftError?.message : undefined;
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
@@ -47,10 +39,6 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
     (n, d) => n + d.quantity * (state.menuItems.find((m) => m.id === d.menuItemId)?.price ?? 0),
     0,
   );
-  const codeOf = (s: { tableId: string }) =>
-    state.tables.find((t) => t.id === s.tableId)?.code ?? s.tableId;
-  const members = session ? groupSessions(state, session) : [];
-  const forGroup = !!group && members.length > 1;
   const search = normalizeSearch(query);
   const data = state.menuItems.filter(
     (m) =>
@@ -81,11 +69,8 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
               session && (
                 <View style={{ gap: spacing.xs }}>
                   <Text accessibilityRole="header" style={ui.heading}>
-                    {forGroup
-                      ? `Gọi cho nhóm ${groupLabel(members.map(codeOf))}`
-                      : `Gọi cho bàn ${codeOf(session)}`}
+                    Gọi món · Bàn {groupTitle(state, session)}
                   </Text>
-                  {forGroup && <Text style={ui.caption}>Món ghi vào bàn {codeOf(session)}</Text>}
                 </View>
               )
             )}
@@ -252,7 +237,7 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
                     size="sm"
                     icon="create-outline"
                     variant="secondary"
-                    onPress={() => openServiceScreen("cart", session, forGroup)}
+                    onPress={() => openServiceScreen("cart", session)}
                   />
                 </View>
               )}
@@ -297,7 +282,7 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
               title="Xem giỏ và ghi chú món"
               icon="bag-outline"
               disabled={!count}
-              onPress={() => openServiceScreen("cart", session, forGroup)}
+              onPress={() => openServiceScreen("cart", session)}
             />
           </View>
         </View>

@@ -6,9 +6,11 @@ import { useApp } from "@/store/app-store";
 import { colors, fonts, radius } from "@/theme";
 import {
   canChangeSession,
+  groupItems,
+  groupSessions,
   lastRejectedChange,
   pendingChange,
-  sessionItems,
+  representativeSession,
   sharedBillSessions,
 } from "../selectors";
 import type { TableSession } from "../types";
@@ -107,6 +109,9 @@ export function SessionOperations({ session }: { session: TableSession }) {
   const [error, setError] = useState("");
   const [mode, setMode] = useState<"merge" | "split" | "move">();
   const [splitBlock, setSplitBlock] = useState("");
+  // Representative of the merged group: empty lets the server pick (the table with dishes, else
+  // the first table).
+  const [representative, setRepresentative] = useState("");
   const reset = () => {
     setMode(undefined);
     setSplitBlock("");
@@ -114,13 +119,15 @@ export function SessionOperations({ session }: { session: TableSession }) {
     setSource("");
     setTarget("");
     setGuests(1);
+    setRepresentative("");
   };
   const allowed = (s: TableSession) => canChangeSession(state, s);
   if (!allowed(session)) return null;
   const count = guests;
   const maxGuests = (session.guests ?? 1) - 1;
   const pickedList = Object.entries(picked).map(([itemId, quantity]) => ({ itemId, quantity }));
-  const splitRows = sessionItems(state, session.id)
+  // A merged bill's dishes belong to the bill, so any of them can move with the split.
+  const splitRows = groupItems(state, session)
     .filter((i) => !["DRAFT", "CANCELLED", "VOIDED", "REJECTED"].includes(i.status))
     .map((item) => ({
       item,
@@ -155,20 +162,36 @@ export function SessionOperations({ session }: { session: TableSession }) {
   const mergeable = state.tableSessions.filter(
     (s) => s.id !== session.id && allowed(s) && !shared.some((m) => m.session.id === s.id),
   );
+  const codeOf = (s: TableSession) =>
+    state.tables.find((t) => t.id === s.tableId)?.code ?? s.tableId;
+  const current = representativeSession(state, session);
+  const sourceSession = state.tableSessions.find((s) => s.id === source);
+  // Tables the merged group will have: this group and the group of the table being merged in.
+  const mergedTables = [
+    ...groupSessions(state, session),
+    ...(sourceSession ? groupSessions(state, sourceSession) : []),
+  ].sort((a, b) => codeOf(a).localeCompare(codeOf(b), "vi", { numeric: true }));
+  async function changeRepresentative(tableId: string) {
+    if (!tableId || tableId === current.tableId) return;
+    try {
+      await changeSession({ type: "representative", sessionId: session.id, tableId });
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   return (
     <Section title="Ghép, tách và đổi bàn">
       {!!shared.length && (
-        <View
-          style={{
-            padding: 10,
-            borderRadius: radius.control,
-            backgroundColor: colors.primarySoft,
-          }}
-        >
-          <Text style={[ui.label, { color: colors.primaryDark, fontFamily: fonts.medium }]}>
-            Đang dùng chung hóa đơn với: {shared.map((m) => m.code).join(", ")}
-          </Text>
-        </View>
+        <Select
+          label="Bàn đại diện của nhóm"
+          value={current.tableId}
+          onChange={changeRepresentative}
+          options={groupSessions(state, session).map((s) => ({
+            value: s.tableId,
+            label: codeOf(s),
+          }))}
+        />
       )}
       {!!pending && (
         <View
@@ -263,6 +286,17 @@ export function SessionOperations({ session }: { session: TableSession }) {
               })),
             ]}
           />
+          {!!source && (
+            <Select
+              label="Bàn đại diện sau khi ghép"
+              value={representative}
+              onChange={setRepresentative}
+              options={[
+                { value: "", label: "Tự chọn: bàn đã gọi món, nếu không thì bàn đầu" },
+                ...mergedTables.map((s) => ({ value: s.tableId, label: codeOf(s) })),
+              ]}
+            />
+          )}
           <View style={{ flexDirection: "row", gap: 8 }}>
             <View style={{ flex: 1 }}>
               <Button title="Hủy" variant="secondary" onPress={reset} />
@@ -465,7 +499,12 @@ export function SessionOperations({ session }: { session: TableSession }) {
             try {
               await changeSession(
                 confirm === "merge"
-                  ? { type: "merge-requests", sessionId: session.id, otherSessionId: source }
+                  ? {
+                      type: "merge-requests",
+                      sessionId: session.id,
+                      otherSessionId: source,
+                      ...(representative && { representativeTableId: representative }),
+                    }
                   : confirm === "split"
                     ? {
                         type: "split-requests",

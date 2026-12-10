@@ -46,12 +46,32 @@ export const groupSessions = (state: ReceptionState, session: TableSession) =>
       (s) => s.id !== session.id && cardKey(state, s) === cardKey(state, session),
     ),
   ].sort((a, b) => codeOf(state, a).localeCompare(codeOf(state, b), "vi", { numeric: true }));
-/** A long group name shortened to its first table: `A07 +3`. */
-export const shortGroupLabel = (codes: string[]) =>
-  codes.length > 1 ? `${codes[0]} +${codes.length - 1}` : (codes[0] ?? "");
-/** Up to two tables are named in full; a longer group is shortened. */
-export const groupLabel = (codes: string[]) =>
-  codes.length > 2 ? shortGroupLabel(codes) : codes.join(" + ");
+/**
+ * The table a merged group is shown as and where its dishes are ordered: the one the waiter chose,
+ * otherwise the first table of the bill (the earliest session), as the server decides.
+ */
+export function representativeSession(state: ReceptionState, session: TableSession) {
+  const members = groupSessions(state, session);
+  if (members.length < 2) return session;
+  const bill = sessionBill(state, session.id);
+  return (
+    members.find((s) => s.id === bill?.representativeSessionId) ??
+    members.find((s) => s.tableId === bill?.representativeTableId) ??
+    [...members].sort((a, b) => (a.handedOverAt ?? "").localeCompare(b.handedOverAt ?? ""))[0]
+  );
+}
+/** Name of a table or merged group, always the same way: `A06` or `A06 · ghép 3 bàn`. */
+export function groupTitle(state: ReceptionState, session: TableSession) {
+  const members = groupSessions(state, session);
+  const code = codeOf(state, representativeSession(state, session));
+  return members.length > 1 ? `${code} · ghép ${members.length} bàn` : code;
+}
+/** Dishes of the whole group: a merged bill's dishes belong to the bill, not to one table. */
+export const groupItems = (state: ReceptionState, session: TableSession) =>
+  groupSessions(state, session).flatMap((s) => sessionItems(state, s.id));
+/** This waiter's unsent cart of the group, kept on its representative table. */
+export const groupDrafts = (state: ReceptionState, session: TableSession) =>
+  groupSessions(state, session).flatMap((s) => sessionDrafts(state, s.id));
 /** Tables of the group still waiting for a waiter, in the order they are accepted. */
 export const awaitingAcceptance = (state: ReceptionState, session: TableSession) =>
   groupSessions(state, session).filter(

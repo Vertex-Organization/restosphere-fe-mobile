@@ -12,7 +12,7 @@ import {
   deliveryTables,
   deliveryTotal,
   groupKey,
-  groupLabel,
+  groupTitle,
   type DeliveryTable,
 } from "@/features/waiter/selectors";
 import { openTable, useWaiterAction } from "@/features/waiter/components/service-ui";
@@ -82,7 +82,10 @@ function toRows(table: DeliveryTable): ReadyRow[] {
 
 const portions = (rows: ReadyRow[]) => rows.reduce((n, row) => n + row.quantity, 0);
 
-function buildBlocks(tables: DeliveryTable[]): Block[] {
+function buildBlocks(
+  tables: DeliveryTable[],
+  titleOf: (session: DeliveryTable["session"]) => string,
+): Block[] {
   const groups = new Map<string, DeliveryTable[]>();
   for (const table of tables) {
     const key = groupKey(table.session);
@@ -100,12 +103,9 @@ function buildBlocks(tables: DeliveryTable[]): Block[] {
             oldestOf(a.rows).localeCompare(oldestOf(b.rows)) ||
             a.table.code.localeCompare(b.table.code, "vi", { numeric: true }),
         );
-      const codes = group
-        .map((table) => table.code)
-        .sort((a, b) => a.localeCompare(b, "vi", { numeric: true }));
       return {
         key,
-        title: groupLabel(codes),
+        title: titleOf(group[0].session),
         session: group[0].session,
         sections,
         count: sections.reduce((n, s) => n + portions(s.rows), 0),
@@ -184,11 +184,6 @@ function ReadyBlock({ block, now, act }: { block: Block; now: Date; act: Act }) 
         if (!visibleRows.length && !table.cooking.length) return null;
         return (
           <View key={table.session.id} style={{ gap: spacing.sm }}>
-            {sections.length > 1 && (
-              <Text style={[ui.caption, { fontFamily: fonts.bold, color: colors.muted }]}>
-                {table.code}
-              </Text>
-            )}
             {visibleRows.map((row) => {
               const minutes = waitMinutes(row.readyAt, now);
               const label = table.mine ? "Mang món" : "Mang hộ";
@@ -219,7 +214,7 @@ function ReadyBlock({ block, now, act }: { block: Block; now: Date; act: Act }) 
                   </View>
                   <Button
                     title={label}
-                    accessibilityLabel={`${label} ${row.quantity} phần ${row.name} cho bàn ${table.code}`}
+                    accessibilityLabel={`${label} ${row.quantity} phần ${row.name} cho bàn ${title}`}
                     size="sm"
                     variant="secondary"
                     onPress={() => serveAll(act, row.targets)}
@@ -260,7 +255,7 @@ export default function ReadyScreen() {
   const { state, now } = useApp();
   const { act, error } = useWaiterAction();
   const [tab, setTab] = useState<Tab>("mine");
-  const all = buildBlocks(deliveryTables(state, "all"));
+  const all = buildBlocks(deliveryTables(state, "all"), (session) => groupTitle(state, session));
   const mine = all.filter(({ sections }) => sections.some((s) => s.table.mine));
   const history = deliveryHistory(state, now);
   const counts: Record<Tab, number> = {

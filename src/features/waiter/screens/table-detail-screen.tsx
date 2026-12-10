@@ -1,12 +1,11 @@
 import { useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
 import {
   AppIcon,
   Button,
   ConfirmDialog,
-  FilterChip,
   type IconName,
   Message,
   Section,
@@ -35,16 +34,16 @@ import {
   canHandle,
   canOfferHelp,
   canOrder,
-  groupLabel,
+  groupDrafts,
+  groupItems,
   groupSessions,
   isAssisting,
   isOwner,
   money,
   needsCleaning,
   pendingChange,
+  representativeSession,
   sessionBill,
-  sessionDrafts,
-  sessionItems,
   sessionTotal,
 } from "../selectors";
 import type { TableSession } from "../types";
@@ -131,21 +130,15 @@ function TableDetail({ session }: { session: TableSession }) {
   const { state, runWaiter, assist } = useApp();
   const { act, error, setError } = useWaiterAction();
   const [selectedTab, setSelectedTab] = useState<ItemTab>();
-  const [selectedTable, setSelectedTable] = useState("all");
   const [confirmItems, setConfirmItems] = useState<string[]>([]);
   const [servingAll, setServingAll] = useState(false);
+  // A merged group is one bill: one list of dishes, one cart, ordered on its representative table.
   const members = groupSessions(state, session);
-  const merged = members.length > 1;
-  const picked = merged ? members.find((s) => s.id === selectedTable) : undefined;
-  // "Tất cả" covers every table of the group; the rest of the screen follows the picked one.
-  const scope = picked ? [picked] : members;
-  const focus = picked ?? session;
-  const combined = scope.length > 1;
-  const codeOf = (s: TableSession) =>
-    state.tables.find((t) => t.id === s.tableId)?.code ?? s.tableId;
-  const canCoordinate = !combined && canChangeSession(state, focus);
-  const pending = canCoordinate && pendingChange(state, focus);
-  const reservation = state.reservations.find((r) => r.id === focus.reservationId);
+  const scope = members;
+  const focus = representativeSession(state, session);
+  const canCoordinate = canChangeSession(state, session);
+  const pending = canCoordinate && pendingChange(state, session);
+  const reservation = state.reservations.find((r) => r.id === session.reservationId);
   const ownerName = (s: TableSession) =>
     state.employees.find((e) => e.id === s.waiterId)?.name ??
     (isOwner(state, s) ? state.session?.name : undefined);
@@ -166,8 +159,8 @@ function TableDetail({ session }: { session: TableSession }) {
       : bill || focus.paymentRequested
         ? "Chưa thanh toán"
         : "Chưa có thông tin thanh toán";
-  const orderable = scope.filter((s) => canOrder(state, s));
-  const items = scope.flatMap((s) => sessionItems(state, s.id));
+  const orderable = canOrder(state, focus);
+  const items = groupItems(state, session);
   const sessionOfItem = (item: (typeof items)[number]) => {
     const order = state.orders.find((o) => o.id === item.orderId);
     return members.find((s) => s.id === order?.sessionId) ?? focus;
@@ -176,13 +169,10 @@ function TableDetail({ session }: { session: TableSession }) {
   const readyItems = items.filter((item) => item.status === "READY");
   const servableItems = readyItems.filter((item) => canServe(sessionOfItem(item)));
   const readyPortions = readyItems.reduce((sum, i) => sum + i.quantity, 0);
-  const draftPortionsOf = (s: TableSession) =>
-    sessionDrafts(state, s.id).reduce((sum, i) => sum + i.quantity, 0);
-  const draftPortions = draftPortionsOf(focus);
-  const step =
-    servableItems.length || combined
-      ? undefined
-      : nextStep(state, focus, items.length, draftPortions);
+  const draftPortions = groupDrafts(state, session).reduce((sum, i) => sum + i.quantity, 0);
+  const step = servableItems.length
+    ? undefined
+    : nextStep(state, focus, items.length, draftPortions);
   const { ink, surface } = sessionAppearance(state, focus);
   const cookingItems = items.filter(
     (item) => item.status === "SUBMITTED" || item.status === "PREPARING",
@@ -201,8 +191,7 @@ function TableDetail({ session }: { session: TableSession }) {
   const total = scope.reduce((sum, s) => sum + sessionTotal(state, s.id), 0);
 
   const actions: ServiceAction[] = [];
-  // One merged group is one bill and one waiter, so a single button takes every table of it,
-  // even while a single table is picked.
+  // One merged group is one bill and one waiter, so a single button takes every table of it.
   const waiting = awaitingAcceptance(state, session);
   if (waiting.length)
     actions.push({
@@ -212,16 +201,15 @@ function TableDetail({ session }: { session: TableSession }) {
       icon: "hand-left-outline",
       onPress: () => act({ type: "accept-tables", sessionIds: waiting.map((s) => s.id) }),
     });
+  if (orderable && draftPortions)
+    actions.push({
+      id: "cart",
+      key: "cart",
+      title: `Mở giỏ · ${draftPortions} phần`,
+      icon: "basket-outline",
+      onPress: () => openServiceScreen("cart", focus),
+    });
   for (const s of scope) {
-    const of = combined ? ` · Bàn ${codeOf(s)}` : "";
-    if (canOrder(state, s) && draftPortionsOf(s))
-      actions.push({
-        id: "cart",
-        key: `cart-${s.id}`,
-        title: `Mở giỏ · ${draftPortionsOf(s)} phần${of}`,
-        icon: "basket-outline",
-        onPress: () => openServiceScreen("cart", s),
-      });
     if (canHandle(state, s) && needsCleaning(state, s))
       actions.push({
         id: "clean",
@@ -232,9 +220,7 @@ function TableDetail({ session }: { session: TableSession }) {
       });
   }
   const primary = actions.find((action) => action.id === step?.action);
-  // The combined view has no single next step, so its per-table actions stay in plain sight.
-  const shortcuts = combined ? actions : [];
-  const more = combined ? [] : actions.filter((action) => action !== primary);
+  const more = actions.filter((action) => action !== primary);
 
   async function serveAll() {
     setConfirmItems([]);
@@ -265,45 +251,26 @@ function TableDetail({ session }: { session: TableSession }) {
     );
   }
 
-  // The combined tab records new dishes on the first table of the group that can order.
-  const footer = !!orderable.length && (
+  // Dishes go to the bill: the waiter never picks a table to order for.
+  const footer = orderable && (
     <View style={styles.footer}>
       <Button
-        title={items.length ? "Gọi thêm món" : "Gọi món"}
+        title="Gọi món"
         icon="restaurant-outline"
         disabled={servingAll}
-        onPress={() => openServiceScreen("menu", orderable[0], combined)}
+        onPress={() => openServiceScreen("menu", focus)}
       />
     </View>
   );
 
   return (
     <Screen contentContainerStyle={styles.content} footer={footer}>
-      <SessionHeading session={focus} detail group={combined} />
-      {merged && (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.tableTabs}
-          contentContainerStyle={styles.tableTabRow}
-        >
-          {[{ id: "all", name: "Tất cả" }]
-            .concat(members.map((s) => ({ id: s.id, name: codeOf(s) })))
-            .map((tab) => (
-              <FilterChip
-                key={tab.id}
-                title={tab.name}
-                selected={(picked?.id ?? "all") === tab.id}
-                onPress={() => setSelectedTable(tab.id)}
-              />
-            ))}
-        </ScrollView>
-      )}
+      <SessionHeading session={session} detail />
       {!!error && <Message>{error}</Message>}
       {!!helping.length && <Message kind="info">Đang làm hộ {helping.join(", ")}</Message>}
       {!!helpable.length && (
         <Button
-          title={combined ? `Hỗ trợ bàn ${groupLabel(helpable.map(codeOf))}` : "Hỗ trợ bàn này"}
+          title={members.length > 1 ? "Hỗ trợ nhóm bàn này" : "Hỗ trợ bàn này"}
           icon="hand-left-outline"
           variant="secondary"
           onPress={() => assist(helpable.map((s) => s.id))}
@@ -316,20 +283,6 @@ function TableDetail({ session }: { session: TableSession }) {
         options={itemFilters}
         onChange={(value) => setSelectedTab(value as ItemTab)}
       />
-      {!!shortcuts.length && (
-        <View style={styles.moreActions}>
-          {shortcuts.map((action) => (
-            <Button
-              key={action.key}
-              title={action.title}
-              icon={action.icon}
-              onPress={action.onPress}
-              size="sm"
-              style={styles.compactButton}
-            />
-          ))}
-        </View>
-      )}
       {step && (
         <View style={styles.focus}>
           <View style={styles.taskSummary}>
@@ -389,19 +342,7 @@ function TableDetail({ session }: { session: TableSession }) {
           />
         )}
         {activeItems.length ? (
-          combined ? (
-            scope.map((s) => {
-              const rows = activeItems.filter((item) => sessionOfItem(item).id === s.id);
-              return rows.length ? (
-                <View key={s.id} style={styles.items}>
-                  <Text style={styles.taskTitle}>Bàn {codeOf(s)}</Text>
-                  {rows.map(renderItem)}
-                </View>
-              ) : null;
-            })
-          ) : (
-            activeItems.map(renderItem)
-          )
+          activeItems.map(renderItem)
         ) : (
           <Text style={ui.muted}>
             {activeTab === "ready"
@@ -414,7 +355,7 @@ function TableDetail({ session }: { session: TableSession }) {
       </View>
       <View style={styles.total}>
         <View style={styles.focusText}>
-          <Text style={ui.label}>{combined ? "Tổng cả nhóm" : "Tổng tạm tính"}</Text>
+          <Text style={ui.label}>{members.length > 1 ? "Tổng cả nhóm" : "Tổng tạm tính"}</Text>
           <Text style={ui.caption}>{paymentLabel}</Text>
         </View>
         <Text selectable style={styles.amount}>
@@ -443,16 +384,16 @@ function TableDetail({ session }: { session: TableSession }) {
               title={pending ? "Ghép / tách bàn · Chờ duyệt" : "Ghép / tách bàn"}
               collapsible
             >
-              <SessionOperations key={focus.id} session={focus} />
+              <SessionOperations key={session.id} session={session} />
             </Section>
           )}
         </Section>
       )}
       <Section title="Thông tin lượt phục vụ" collapsible>
         <Text style={ui.text}>
-          {reservation?.customer.name || focus.guestName || "Khách tại bàn"}
+          {reservation?.customer.name || session.guestName || "Khách tại bàn"}
         </Text>
-        <Text style={ui.muted}>Bắt đầu lượt lúc {dateTimeLabel(focus.handedOverAt)}</Text>
+        <Text style={ui.muted}>Bắt đầu lượt lúc {dateTimeLabel(session.handedOverAt)}</Text>
         <Text style={ui.muted}>Phụ trách: {owners.join(", ") || "Chưa tiếp nhận"}</Text>
       </Section>
     </Screen>
@@ -489,8 +430,6 @@ const styles = StyleSheet.create({
   compactButton: { alignSelf: "flex-start", maxWidth: "100%" },
   moreActions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   footer: { width: "100%", maxWidth: 720, alignSelf: "center", gap: spacing.sm },
-  tableTabs: { flexGrow: 0 },
-  tableTabRow: { gap: spacing.sm },
   notes: {
     flexDirection: "row",
     gap: spacing.sm,

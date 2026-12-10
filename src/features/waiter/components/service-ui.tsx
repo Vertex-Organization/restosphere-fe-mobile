@@ -15,16 +15,16 @@ import {
   canCancelItem,
   cancelBlockedNote,
   canViewSession,
-  groupLabel,
+  groupDrafts,
   groupLead,
   groupSessions,
+  groupTitle,
   money,
   pendingChange,
+  representativeSession,
   serviceLabel,
   sessionBill,
-  sessionDrafts,
   sessionItems,
-  sharedBillSessions,
 } from "../selectors";
 import type { TableSession, WaiterCommand } from "../types";
 
@@ -61,30 +61,36 @@ export function MissingSession() {
 }
 export const openTable = (session: TableSession) =>
   router.push({ pathname: "/waiter/tables/[id]", params: { id: session.id } });
-/** `group` marks an order taken for the whole merged group and kept on this one table. */
-export function openServiceScreen(screen: "menu" | "cart", session: TableSession, group = false) {
-  router.push({
-    pathname: `/waiter/${screen}`,
-    params: { sessionId: session.id, ...(group && { group: "1" }) },
-  });
+/** Menu and cart of a merged group always open on its representative table. */
+export function openServiceScreen(screen: "menu" | "cart", session: TableSession) {
+  router.push({ pathname: `/waiter/${screen}`, params: { sessionId: session.id } });
 }
-export function MergeBadge({ codes }: { codes: string[] }) {
+/** Small status pill, the same shape everywhere a table shows a side state. */
+export function StatusPill({
+  label,
+  ink,
+  surface,
+}: {
+  label: string;
+  ink: string;
+  surface: string;
+}) {
   return (
     <View
       style={{
         alignSelf: "flex-start",
-        borderRadius: 4,
-        paddingHorizontal: 6,
+        borderRadius: radius.control,
+        borderCurve: "continuous",
+        paddingHorizontal: spacing.sm,
         paddingVertical: 2,
-        backgroundColor: colors.primary,
+        backgroundColor: surface,
       }}
     >
-      <Text style={[ui.caption, { color: colors.white, fontFamily: fonts.medium }]}>
-        Ghép {codes.length > 2 ? groupLabel(codes) : codes.join(", ")}
-      </Text>
+      <Text style={[ui.caption, { color: ink, fontFamily: fonts.medium }]}>{label}</Text>
     </View>
   );
 }
+const PENDING_PILL = { ink: colors.warning, surface: colors.warningSoft };
 const guestCount = (state: ReceptionState, session: TableSession) => {
   const reservation = state.reservations.find((r) => r.id === session.reservationId);
   return session.guests ?? reservation?.actualGuests ?? reservation?.guests;
@@ -92,35 +98,71 @@ const guestCount = (state: ReceptionState, session: TableSession) => {
 export function SessionHeading({
   session,
   detail = false,
-  group = false,
 }: {
   session: TableSession;
   detail?: boolean;
-  /** Head the whole merged group instead of this one table. */
-  group?: boolean;
 }) {
   const { state } = useApp();
-  const members = group ? groupSessions(state, session) : [session];
-  const codes = members.map((s) => state.tables.find((t) => t.id === s.tableId)?.code ?? s.tableId);
+  const [showTables, setShowTables] = useState(false);
+  const members = groupSessions(state, session);
+  const merged = members.length > 1;
+  const representative = representativeSession(state, session);
   const guests = members.reduce((n, s) => n + (guestCount(state, s) ?? 0), 0);
-  const mergedCodes = sharedBillSessions(state, session).map((m) => m.code);
-  const table = state.tables.find((t) => t.id === session.tableId);
+  const table = state.tables.find((t) => t.id === representative.tableId);
   const reservation = state.reservations.find((r) => r.id === session.reservationId);
   const { status, ink, icon, pending } = sessionAppearance(state, session);
+  const title = `Bàn ${groupTitle(state, session)}`;
+  const codeOf = (s: TableSession) =>
+    state.tables.find((t) => t.id === s.tableId)?.code ?? s.tableId;
   return (
     <View style={{ gap: 3 }}>
       <View style={ui.row}>
-        <Text accessibilityRole="header" style={detail ? ui.title : ui.heading}>
-          Bàn {groupLabel(codes)}
-        </Text>
+        {merged ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${title}. ${showTables ? "Ẩn" : "Xem"} các bàn trong nhóm`}
+            accessibilityState={{ expanded: showTables }}
+            onPress={() => setShowTables(!showTables)}
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
+              flexShrink: 1,
+              opacity: pressed ? 0.65 : 1,
+            })}
+          >
+            <Text accessibilityRole="header" style={detail ? ui.title : ui.heading}>
+              {title}
+            </Text>
+            <AppIcon
+              name={showTables ? "chevron-up" : "chevron-down"}
+              size={16}
+              color={colors.muted}
+            />
+          </Pressable>
+        ) : (
+          <Text accessibilityRole="header" style={detail ? ui.title : ui.heading}>
+            {title}
+          </Text>
+        )}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1 }}>
           <AppIcon name={icon} size={16} color={ink} />
-          <Text style={[ui.label, { color: ink, flexShrink: 1 }]}>
-            {detail && pending ? `${status} · ${pending}` : status}
-          </Text>
+          <Text style={[ui.label, { color: ink, flexShrink: 1 }]}>{status}</Text>
         </View>
-        {!group && !!mergedCodes.length && <MergeBadge codes={mergedCodes} />}
+        {!!pending && <StatusPill label={pending} {...PENDING_PILL} />}
       </View>
+      {merged && showTables && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
+          {members.map((s) => (
+            <StatusPill
+              key={s.id}
+              label={s.id === representative.id ? `${codeOf(s)} · đại diện` : codeOf(s)}
+              ink={s.id === representative.id ? colors.primary : colors.ink}
+              surface={s.id === representative.id ? colors.primarySoft : colors.surface}
+            />
+          ))}
+        </View>
+      )}
       <Text style={ui.muted}>
         {[
           state.areas.find((a) => a.id === table?.areaId)?.name,
@@ -159,20 +201,12 @@ export function sessionAppearance(state: ReceptionState, session: TableSession) 
       ? "Chờ duyệt ghép"
       : "Chờ duyệt tách"
     : undefined;
-  const appearance = pending
-    ? { ink: "#82435B", surface: "#F5E9EE", icon: "git-merge-outline" as const }
-    : ready && serving
+  // Colour follows the table's status only; a pending merge/split shows as a pill.
+  const appearance =
+    ready && serving
       ? { ink: colors.success, surface: colors.successSoft, icon: "restaurant-outline" as const }
       : tableStatuses[status];
   return { ...appearance, status, serving, ready, pending };
-}
-
-/** Tables on one shared bill get the same border colour so the group is easy to spot. */
-const MERGE_GROUP_INKS = [colors.primary, colors.info, colors.brandGold, "#82435B", colors.success];
-export function mergeGroupInk(billId?: string) {
-  let hash = 0;
-  for (const ch of billId ?? "") hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return MERGE_GROUP_INKS[hash % MERGE_GROUP_INKS.length];
 }
 
 export function SessionCard({
@@ -187,19 +221,15 @@ export function SessionCard({
   const { state } = useApp();
   const members = groupSessions(state, session);
   const { status, serving, ready, pending, ink } = sessionAppearance(state, session);
-  const groupInk = members.length > 1 ? mergeGroupInk(session.billId) : undefined;
-  const codes = members.map((s) => state.tables.find((t) => t.id === s.tableId)?.code ?? s.tableId);
-  const cleaningGroup = status === "Cần dọn bàn" && members.length > 1;
-  const title = cleaningGroup ? `Cần dọn · ${groupLabel(codes)}` : groupLabel(codes);
+  const title = groupTitle(state, session);
   const details: string[] = [];
   if (ready) details.push("Có món sẵn sàng");
-  if (pending) details.push(pending);
   if (status === "Chờ thanh toán") {
     const requestedAt = sessionBill(state, session.id)?.requestedAt;
     if (requestedAt) details.push("Gửi lúc " + timeLabel(requestedAt));
   } else if (status === "Cần dọn bàn") {
     details.push("Xác nhận sau khi dọn");
-  } else if (serving && !details.length && members.some((s) => sessionDrafts(state, s.id).length)) {
+  } else if (serving && !details.length && groupDrafts(state, session).length) {
     details.push("Có món trong giỏ");
   }
   if (showOwner) {
@@ -212,30 +242,20 @@ export function SessionCard({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={["Mở bàn " + codes.join(" + "), status, ...details].join(", ")}
+      accessibilityLabel={["Mở bàn " + title, status, pending, ...details]
+        .filter(Boolean)
+        .join(", ")}
       onPress={onPress}
       style={({ pressed }) => [
         tableCardStyles.card,
         { borderLeftColor: ink, backgroundColor: pressed ? colors.surface : colors.white },
-        groupInk && {
-          borderWidth: 3,
-          borderColor: groupInk,
-          backgroundColor: pressed ? colors.surface : `${groupInk}1A`,
-        },
       ]}
     >
-      {groupInk && (
-        <View style={[tableCardStyles.mergeTag, { backgroundColor: groupInk }]}>
-          <AppIcon name="git-merge-outline" size={12} color={colors.white} />
-          <Text style={[ui.caption, { color: colors.white, fontFamily: fonts.bold }]}>
-            Ghép bàn
-          </Text>
-        </View>
-      )}
       <View style={tableCardStyles.identity}>
         <Text style={tableCardStyles.code}>{title}</Text>
       </View>
-      {!cleaningGroup && <Text style={[tableCardStyles.status, { color: ink }]}>{status}</Text>}
+      <Text style={[tableCardStyles.status, { color: ink }]}>{status}</Text>
+      {!!pending && <StatusPill label={pending} {...PENDING_PILL} />}
       {!!details.length && (
         <View style={tableCardStyles.details}>
           {details.map((detail) => (
@@ -257,16 +277,10 @@ const tableCardStyles = StyleSheet.create({
     gap: spacing.xs,
     borderRadius: radius.control,
     borderCurve: "continuous",
+    // Neutral outline for every card; only the left stripe carries the status colour.
+    borderWidth: 1,
+    borderColor: colors.border,
     borderLeftWidth: 3,
-  },
-  mergeTag: {
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 2,
-    borderRadius: radius.control,
   },
   identity: {
     flexDirection: "row",

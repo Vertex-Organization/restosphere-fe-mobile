@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { Text } from "@/components/ui/text";
-import { router, useLocalSearchParams } from "expo-router";
+import { router } from "expo-router";
 import { Screen } from "@/components/layout/screen";
 import { AppIcon, Button, ConfirmDialog, EmptyState, Field, Message, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
-import { tableCode } from "@/features/tables/labels";
 import { FoodThumbnail } from "@/features/menu/components/food-thumbnail";
 import { colors, fonts, radius } from "@/theme";
-import { canOrder, money, sessionDrafts } from "@/features/waiter/selectors";
+import { canOrder, groupTitle, money, sessionDrafts } from "@/features/waiter/selectors";
 import {
   AmountRow,
   MissingSession,
@@ -51,7 +50,6 @@ function DraftNote({
 export default function CartScreen() {
   const { state, adjustDraft, saveDraftNote, draftError } = useApp();
   const session = useServiceSession();
-  const { group } = useLocalSearchParams<{ group?: string }>();
   const { act, error } = useWaiterAction();
   const [confirm, setConfirm] = useState(false);
   const [expandedDraft, setExpandedDraft] = useState<string>();
@@ -195,13 +193,13 @@ export default function CartScreen() {
         <Button
           title="Chọn thêm món"
           variant="secondary"
-          onPress={() => openServiceScreen("menu", session, !!group)}
+          onPress={() => openServiceScreen("menu", session)}
         />
       )}
       {confirm && (
         <ConfirmDialog
           title="Gửi lượt gọi món"
-          message={`Gửi ${drafts.reduce((n, d) => n + d.quantity, 0)} phần cho bàn ${tableCode(state.tables, session.tableId)}? Món đã gửi sẽ không thể sửa trực tiếp.`}
+          message={`Gửi ${drafts.reduce((n, d) => n + d.quantity, 0)} phần cho bàn ${groupTitle(state, session)}? Món đã gửi sẽ không thể sửa trực tiếp.`}
           onCancel={() => setConfirm(false)}
           onConfirm={() => {
             setConfirm(false);
