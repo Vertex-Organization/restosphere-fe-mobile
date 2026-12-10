@@ -12,6 +12,7 @@ import { ITEM_LABELS } from "@/features/orders/labels";
 import type { OrderItem } from "@/features/orders/types";
 import { FoodThumbnail } from "@/features/menu/components/food-thumbnail";
 import {
+  awaitingAcceptance,
   canCancelItem,
   cancelBlockedNote,
   canViewSession,
@@ -23,8 +24,9 @@ import {
   pendingChange,
   representativeSession,
   serviceLabel,
-  sessionBill,
   sessionItems,
+  tableCardSummary,
+  tableTone,
 } from "../selectors";
 import type { TableSession, WaiterCommand } from "../types";
 
@@ -209,6 +211,14 @@ export function sessionAppearance(state: ReceptionState, session: TableSession) 
   return { ...appearance, status, serving, ready, pending };
 }
 
+const TONES = {
+  serving: { ink: colors.success, label: colors.success },
+  waiting: { ink: colors.brandGold, label: colors.warning },
+  payment: { ink: colors.danger, label: colors.danger },
+  idle: { ink: colors.subtle, label: colors.muted },
+} as const;
+const READY_PILL = { ink: colors.success, surface: colors.successSoft };
+
 export function SessionCard({
   session,
   onPress = () => openTable(session),
@@ -220,48 +230,95 @@ export function SessionCard({
 }) {
   const { state } = useApp();
   const members = groupSessions(state, session);
-  const { status, serving, ready, pending, ink } = sessionAppearance(state, session);
-  const title = groupTitle(state, session);
-  const details: string[] = [];
-  if (ready) details.push("Có món sẵn sàng");
-  if (status === "Chờ thanh toán") {
-    const requestedAt = sessionBill(state, session.id)?.requestedAt;
-    if (requestedAt) details.push("Gửi lúc " + timeLabel(requestedAt));
-  } else if (status === "Cần dọn bàn") {
-    details.push("Xác nhận sau khi dọn");
-  } else if (serving && !details.length && groupDrafts(state, session).length) {
-    details.push("Có món trong giỏ");
-  }
-  if (showOwner) {
-    const owners = state.employees
-      .filter((e) => members.some((s) => s.waiterId === e.id))
-      .map((e) => e.name);
-    if (owners.length) details.push(`Phụ trách: ${owners.join(", ")}`);
-  }
+  const { status, ready, pending } = sessionAppearance(state, session);
+  const tone = TONES[tableTone(state, session)];
+  const { code, tables, unserved, total } = tableCardSummary(state, session);
+  const waiting = awaitingAcceptance(state, session).length;
+  const alerts: { label: string; ink: string; surface: string }[] = [];
+  if (pending) alerts.push({ label: pending, ...PENDING_PILL });
+  if (waiting > 0)
+    alerts.push({
+      label: tables > 1 ? `Chờ tiếp nhận ${waiting} bàn` : "Chờ tiếp nhận",
+      ...PENDING_PILL,
+    });
+  if (ready) alerts.push({ label: "Có món sẵn", ...READY_PILL });
+  const owners = showOwner
+    ? state.employees
+        .filter((e) => members.some((s) => s.waiterId === e.id))
+        .map((e) => e.name)
+        .join(", ")
+    : "";
+  const summary =
+    unserved > 0 || total > 0
+      ? `${unserved > 0 ? `${unserved} món chưa ra` : "Đã ra hết món"} · ${money(total)}`
+      : groupDrafts(state, session).length
+        ? "Có món trong giỏ"
+        : "Chưa gọi món";
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={["Mở bàn " + title, status, pending, ...details]
+      accessibilityLabel={[
+        `Mở bàn ${code}`,
+        tables > 1 && `ghép ${tables} bàn`,
+        status,
+        summary,
+        ...alerts.map((a) => a.label),
+        owners && `Phụ trách: ${owners}`,
+      ]
         .filter(Boolean)
         .join(", ")}
       onPress={onPress}
       style={({ pressed }) => [
         tableCardStyles.card,
-        { borderLeftColor: ink, backgroundColor: pressed ? colors.surface : colors.white },
+        { borderLeftColor: tone.ink, backgroundColor: pressed ? colors.surface : colors.white },
       ]}
     >
       <View style={tableCardStyles.identity}>
-        <Text style={tableCardStyles.code}>{title}</Text>
-      </View>
-      <Text style={[tableCardStyles.status, { color: ink }]}>{status}</Text>
-      {!!pending && <StatusPill label={pending} {...PENDING_PILL} />}
-      {!!details.length && (
-        <View style={tableCardStyles.details}>
-          {details.map((detail) => (
-            <Text key={detail} style={[ui.caption, { color: ink }]}>
-              {detail}
+        <Text numberOfLines={1} ellipsizeMode="tail" style={tableCardStyles.code}>
+          {code}
+        </Text>
+        {tables > 1 && (
+          <View style={tableCardStyles.groupBadge}>
+            <Text numberOfLines={1} style={tableCardStyles.groupText}>
+              {tables} bàn
             </Text>
+          </View>
+        )}
+      </View>
+      <View style={tableCardStyles.statusRow}>
+        <View style={[tableCardStyles.dot, { backgroundColor: tone.ink }]} />
+        <Text
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          style={[tableCardStyles.status, { color: tone.label }]}
+        >
+          {status}
+        </Text>
+      </View>
+      <Text numberOfLines={1} ellipsizeMode="tail" style={tableCardStyles.summary}>
+        {summary}
+      </Text>
+      {!!owners && (
+        <Text numberOfLines={1} ellipsizeMode="tail" style={tableCardStyles.summary}>
+          Phụ trách: {owners}
+        </Text>
+      )}
+      {!!alerts.length && (
+        <View style={tableCardStyles.alerts}>
+          {alerts.map((alert) => (
+            <View
+              key={alert.label}
+              style={[tableCardStyles.alert, { backgroundColor: alert.surface }]}
+            >
+              <Text
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                style={[tableCardStyles.alertText, { color: alert.ink }]}
+              >
+                {alert.label}
+              </Text>
+            </View>
           ))}
         </View>
       )}
@@ -272,30 +329,47 @@ export function SessionCard({
 const tableCardStyles = StyleSheet.create({
   card: {
     flex: 1,
+    minWidth: 0,
     minHeight: 96,
     padding: spacing.compact,
-    gap: spacing.xs,
+    gap: 4,
     borderRadius: radius.control,
     borderCurve: "continuous",
-    // Neutral outline for every card; only the left stripe carries the status colour.
+    // Neutral outline for every card; only the thin left stripe carries the status colour.
     borderWidth: 1,
     borderColor: colors.border,
     borderLeftWidth: 3,
   },
-  identity: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm,
+  identity: { flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 },
+  code: {
+    ...ui.label,
+    fontSize: 15,
+    lineHeight: 20,
+    fontFamily: fonts.bold,
+    flexShrink: 1,
+    fontVariant: ["tabular-nums"],
   },
-  code: { ...ui.heading, fontFamily: fonts.bold, flexShrink: 1, fontVariant: ["tabular-nums"] },
-  status: { ...ui.label, fontFamily: fonts.bold },
-  details: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    paddingTop: spacing.xs,
-    gap: spacing.xs,
+  groupBadge: {
+    flexShrink: 0,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: radius.control,
+    backgroundColor: colors.surface,
   },
+  groupText: { ...ui.caption, fontSize: 11, lineHeight: 15, fontFamily: fonts.medium },
+  statusRow: { flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 },
+  dot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
+  status: { ...ui.caption, fontFamily: fonts.medium, flexShrink: 1 },
+  summary: { ...ui.caption, color: colors.muted, fontVariant: ["tabular-nums"] },
+  alerts: { flexDirection: "row", flexWrap: "wrap", gap: 4, marginTop: 2 },
+  alert: {
+    maxWidth: "100%",
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: radius.control,
+    borderCurve: "continuous",
+  },
+  alertText: { ...ui.caption, fontSize: 11, lineHeight: 15, fontFamily: fonts.medium },
 });
 
 export function ItemRow({

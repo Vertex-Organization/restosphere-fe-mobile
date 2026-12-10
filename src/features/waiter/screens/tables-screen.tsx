@@ -1,22 +1,35 @@
 import { useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { Screen } from "@/components/layout/screen";
-import { Button, EmptyState, SearchInput, Select } from "@/components/ui";
+import { Button, EmptyState, FilterChip, SearchInput, Select } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { TableGridList } from "@/features/tables/components/table-grid";
 import { spacing } from "@/theme";
 import { normalizeSearch } from "@/utils/search";
-import { mergedBefore, needsCleaning, sessionSearchText, visibleSessions } from "../selectors";
+import {
+  TABLE_FILTERS,
+  type TableFilter,
+  matchesTableFilter,
+  mergedBefore,
+  needsCleaning,
+  sessionSearchText,
+  visibleSessions,
+} from "../selectors";
 import { SessionCard } from "../components/service-ui";
 
 const filterLabels = { all: "Tất cả", mine: "Của tôi" } as const;
 
 export default function WaiterTablesScreen() {
   const { state } = useApp();
-  const { filter: requestedFilter } = useLocalSearchParams<{ filter?: string }>();
+  const { filter: requestedFilter, status: requestedStatus } = useLocalSearchParams<{
+    filter?: string;
+    status?: string;
+  }>();
   const keys = Object.keys(filterLabels) as (keyof typeof filterLabels)[];
   const filter = keys.find((key) => key === requestedFilter) ?? "mine";
+  const statuses = Object.keys(TABLE_FILTERS) as TableFilter[];
+  const status = statuses.find((key) => key === requestedStatus) ?? "all";
   const [query, setQuery] = useState("");
   const all = visibleSessions(state)
     .filter((session) => !session.closedAt || needsCleaning(state, session))
@@ -29,13 +42,22 @@ export default function WaiterTablesScreen() {
     label: `${filterLabels[value]} · ${all.filter(({ matches }) => matches[value]).length}`,
   }));
   const search = normalizeSearch(query);
-  const data = all
-    .filter(
-      ({ session, matches }) =>
-        matches[filter] && normalizeSearch(sessionSearchText(state, session)).includes(search),
-    )
+  // One card per table group, so the status counts match the cards on screen.
+  const owned = all
+    .filter(({ matches }) => matches[filter])
     .map(({ session }) => session)
     .filter((session, index, rows) => !mergedBefore(state, session, rows.slice(0, index)));
+  const statusCounts = Object.fromEntries(
+    statuses.map((key) => [
+      key,
+      owned.filter((session) => matchesTableFilter(state, session, key)).length,
+    ]),
+  ) as Record<TableFilter, number>;
+  const data = owned.filter(
+    (session) =>
+      matchesTableFilter(state, session, status) &&
+      normalizeSearch(sessionSearchText(state, session)).includes(search),
+  );
   return (
     <Screen tabbed scroll={false}>
       <TableGridList
@@ -59,6 +81,21 @@ export default function WaiterTablesScreen() {
                 />
               </View>
             </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: spacing.sm }}
+              accessibilityLabel="Lọc theo trạng thái bàn"
+            >
+              {statuses.map((key) => (
+                <FilterChip
+                  key={key}
+                  title={`${TABLE_FILTERS[key]} · ${statusCounts[key]}`}
+                  selected={status === key}
+                  onPress={() => router.setParams({ status: key })}
+                />
+              ))}
+            </ScrollView>
           </View>
         }
         renderCard={(session) => <SessionCard session={session} showOwner={filter === "all"} />}

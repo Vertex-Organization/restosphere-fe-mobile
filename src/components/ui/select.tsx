@@ -71,7 +71,12 @@ export function Select({
           backgroundColor: active || pressed || hovered ? colors.surface : colors.white,
         })}
       >
-        <Text style={[compact ? ui.label : ui.text, { fontFamily: active ? fonts.bold : fonts.regular }]}>
+        <Text
+          style={[
+            compact ? ui.label : ui.text,
+            { fontFamily: active ? fonts.bold : fonts.regular },
+          ]}
+        >
           {o.label}
         </Text>
       </Pressable>
@@ -114,7 +119,8 @@ export function Select({
         }}
       >
         <Text
-          numberOfLines={compact ? undefined : 1}
+          numberOfLines={1}
+          ellipsizeMode="tail"
           style={[
             compact ? ui.caption : ui.text,
             { flex: 1, color: compact ? colors.primary : selected ? colors.ink : colors.muted },

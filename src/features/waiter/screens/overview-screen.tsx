@@ -104,14 +104,19 @@ export default function WaiterOverviewScreen() {
       label: "Bàn phụ trách",
       count: active.length + cleaning.length,
       color: colors.ink,
-      onPress: () => router.navigate({ pathname: "/waiter/tables", params: { filter: "mine" } }),
+      onPress: () =>
+        router.navigate({ pathname: "/waiter/tables", params: { filter: "mine", status: "all" } }),
     },
     {
       caption: "Chờ nhận",
       label: "Chờ nhận bàn",
       count: pending.length,
       color: colors.warning,
-      onPress: () => router.navigate({ pathname: "/waiter/tables", params: { filter: "all" } }),
+      onPress: () =>
+        router.navigate({
+          pathname: "/waiter/tables",
+          params: { filter: "all", status: "waiting" },
+        }),
     },
     {
       caption: "Món sẵn",

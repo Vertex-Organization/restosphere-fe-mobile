@@ -314,3 +314,41 @@ export function serviceLabel(state: ReceptionState, session: TableSession) {
   if (session.paymentRequested || status === "PAYMENT_REQUESTED") return "Chờ thanh toán";
   return "Đang phục vụ";
 }
+
+/** Colour family of a table card: green serving, amber waiting for a waiter, red waiting to pay, grey otherwise. */
+export type TableTone = "serving" | "waiting" | "payment" | "idle";
+export const TABLE_FILTERS = {
+  all: "Tất cả",
+  waiting: "Chờ tiếp nhận",
+  serving: "Đang phục vụ",
+  payment: "Chờ thanh toán",
+} as const;
+export type TableFilter = keyof typeof TABLE_FILTERS;
+
+export function tableTone(state: ReceptionState, session: TableSession): TableTone {
+  const status = serviceLabel(state, groupLead(state, session));
+  if (status === "Đang phục vụ") return "serving";
+  if (status === "Chờ tiếp nhận") return "waiting";
+  if (status === "Chờ thanh toán") return "payment";
+  return "idle";
+}
+
+export const matchesTableFilter = (
+  state: ReceptionState,
+  session: TableSession,
+  filter: TableFilter,
+) => filter === "all" || tableTone(state, session) === filter;
+
+const UNSERVED: OrderItem["status"][] = ["SUBMITTED", "PREPARING", "READY"];
+
+/** What a table card shows besides its status: table code, group size, dishes still to serve and the running total. */
+export function tableCardSummary(state: ReceptionState, session: TableSession) {
+  const members = groupSessions(state, session);
+  const items = members.flatMap((s) => sessionItems(state, s.id));
+  return {
+    code: codeOf(state, representativeSession(state, session)),
+    tables: members.length,
+    unserved: items.filter((i) => UNSERVED.includes(i.status)).reduce((n, i) => n + i.quantity, 0),
+    total: members.reduce((sum, s) => sum + sessionTotal(state, s.id), 0),
+  };
+}

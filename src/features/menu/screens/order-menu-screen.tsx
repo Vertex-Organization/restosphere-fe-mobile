@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { FlatList, Pressable, ScrollView, View } from "react-native";
+import { FlatList, Pressable, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
-import { AppIcon, Button, EmptyState, FilterChip, Message, SearchInput, ui } from "@/components/ui";
+import { AppIcon, Button, EmptyState, Message, SearchInput, Select, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { colors, fonts, layout, radius, spacing } from "@/theme";
 import { normalizeSearch } from "@/utils/search";
@@ -74,27 +74,23 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
                 </View>
               )
             )}
-            <SearchInput
-              compact
-              value={query}
-              onChangeText={setQuery}
-              placeholder="Tìm tên món hoặc thành phần…"
-            />
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: spacing.sm }}
-              keyboardShouldPersistTaps="handled"
-            >
-              {[{ id: "all", name: "Tất cả" }, ...state.menuCategories].map((c) => (
-                <FilterChip
-                  key={c.id}
-                  title={c.name}
-                  selected={category === c.id}
-                  onPress={() => setCategory(c.id)}
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <SearchInput compact value={query} onChangeText={setQuery} placeholder="Tìm món…" />
+              </View>
+              <View style={{ width: "46%", maxWidth: 220 }}>
+                <Select
+                  compact
+                  label="Danh mục"
+                  value={category}
+                  options={[
+                    { value: "all", label: "Tất cả danh mục" },
+                    ...state.menuCategories.map((c) => ({ value: c.id, label: c.name })),
+                  ]}
+                  onChange={setCategory}
                 />
-              ))}
-            </ScrollView>
+              </View>
+            </View>
             <Text accessibilityLiveRegion="polite" style={ui.caption}>
               {data.length} món
               {category !== "all"

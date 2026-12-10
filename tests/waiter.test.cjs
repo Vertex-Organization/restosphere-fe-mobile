@@ -959,3 +959,43 @@ test("the whole group waits to be accepted in table order", () => {
     ["A07", "A08"],
   );
 });
+
+test("table cards and quick filters follow the table status", () => {
+  const waiting = seed();
+  const session = waiting.tableSessions.find((t) => t.id === pendingId(waiting));
+  assert.equal(selectors.tableTone(waiting, session), "waiting");
+  assert.equal(selectors.matchesTableFilter(waiting, session, "waiting"), true);
+  assert.equal(selectors.matchesTableFilter(waiting, session, "serving"), false);
+  assert.equal(selectors.matchesTableFilter(waiting, session, "all"), true);
+
+  const s = submitted();
+  const open = s.tableSessions.find((t) => t.id === pendingId(s));
+  assert.equal(selectors.tableTone(s, open), "serving");
+  const card = selectors.tableCardSummary(s, open);
+  const items = selectors.sessionItems(s, open.id);
+  assert.equal(card.tables, 1);
+  assert.equal(card.code, "A03");
+  assert.equal(
+    card.unserved,
+    items.reduce((n, i) => n + i.quantity, 0),
+  );
+  assert.equal(card.total, selectors.sessionTotal(s, open.id));
+  assert.ok(card.total > 0);
+
+  const done = served();
+  assert.equal(
+    selectors.tableCardSummary(
+      done,
+      done.tableSessions.find((t) => t.id === pendingId(done)),
+    ).unserved,
+    0,
+  );
+});
+
+test("a merged group card shows its representative table and the number of tables", () => {
+  const s = { ...paidGroup(), orders: [], orderItems: [] };
+  const card = selectors.tableCardSummary(s, s.tableSessions[0]);
+  assert.equal(card.code, "A07");
+  assert.equal(card.tables, 3);
+  assert.equal(selectors.tableTone(s, s.tableSessions[0]), "idle");
+});
