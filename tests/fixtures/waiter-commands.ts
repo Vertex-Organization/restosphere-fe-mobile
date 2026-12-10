@@ -62,7 +62,21 @@ export function executeWaiterCommand(
               : { type: "clean", sessionId, confirmed: command.confirmed },
           );
     if (!singles.length) throw new Error("Chưa chọn bàn.");
-    return singles.reduce((next, single) => executeWaiterCommand(next, single, now), state);
+    // Like the server: refuse when any listed table is already taken, then let the first table
+    // of a merged group take its siblings and skip those later in the same list.
+    if (
+      command.type === "accept-tables" &&
+      command.sessionIds.some(
+        (sessionId) => state.tableSessions.find((s) => s.id === sessionId)?.waiterId,
+      )
+    )
+      throw new Error("Bàn chưa được bàn giao hoặc đã có nhân viên tiếp nhận.");
+    return singles.reduce((next, single) => {
+      const taken =
+        single.type === "accept" &&
+        !!next.tableSessions.find((s) => s.id === single.sessionId)?.waiterId;
+      return taken ? next : executeWaiterCommand(next, single, now);
+    }, state);
   }
   const session = state.tableSessions.find((s) => s.id === command.sessionId);
   const afterPayment = command.type === "clean";
@@ -85,23 +99,37 @@ export function executeWaiterCommand(
       readBy: [],
     });
   if (command.type === "accept") {
-    if (
-      session.waiterId ||
-      session.acceptedAt ||
-      session.guestLeftAt ||
-      table.status !== "OCCUPIED" ||
-      reservation.status !== "SEATED" ||
-      !reservation.handedOverAt
-    )
+    // One merged group is one bill and one waiter: taking a table takes every table still
+    // waiting on the same bill, all at once, or none when any of them is refused.
+    const group = state.tableSessions.filter(
+      (s) => s.id === session.id || (!!session.billId && s.billId === session.billId),
+    );
+    const waiting = group.filter((s) => !s.waiterId && !s.acceptedAt && !s.closedAt);
+    for (const member of waiting) {
+      const memberTable = state.tables.find((t) => t.id === member.tableId);
+      const memberReservation = state.reservations.find((r) => r.id === member.reservationId);
+      if (
+        member.guestLeftAt ||
+        memberTable?.status !== "OCCUPIED" ||
+        memberReservation?.status !== "SEATED" ||
+        !memberReservation.handedOverAt
+      )
+        throw new Error("Bàn chưa được bàn giao hoặc đã có nhân viên tiếp nhận.");
+    }
+    if (!waiting.some((s) => s.id === session.id))
       throw new Error("Bàn chưa được bàn giao hoặc đã có nhân viên tiếp nhận.");
-    session.waiterId = staff.id;
-    session.acceptedAt = at;
-    reservation.history.push({ at, text: `${staff.name} tiếp nhận phục vụ.` });
-    state.drafts
-      .filter((d) => d.sessionId === session.id && !d.waiterId)
-      .forEach((d) => {
-        d.waiterId = staff.id;
-      });
+    for (const member of waiting) {
+      member.waiterId = staff.id;
+      member.acceptedAt = at;
+      state.reservations
+        .find((r) => r.id === member.reservationId)
+        ?.history.push({ at, text: `${staff.name} tiếp nhận phục vụ.` });
+      state.drafts
+        .filter((d) => d.sessionId === member.id && !d.waiterId)
+        .forEach((d) => {
+          d.waiterId = staff.id;
+        });
+    }
     notify("Đã tiếp nhận phục vụ");
     return state;
   }

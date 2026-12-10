@@ -201,25 +201,19 @@ function TableDetail({ session }: { session: TableSession }) {
   const total = scope.reduce((sum, s) => sum + sessionTotal(state, s.id), 0);
 
   const actions: ServiceAction[] = [];
-  const waiting = combined ? awaitingAcceptance(state, session) : [];
-  if (waiting.length > 1)
+  // One merged group is one bill and one waiter, so a single button takes every table of it,
+  // even while a single table is picked.
+  const waiting = awaitingAcceptance(state, session);
+  if (waiting.length)
     actions.push({
       id: "accept",
       key: "accept-group",
-      title: `Tiếp nhận cả ${waiting.length} bàn`,
+      title: waiting.length > 1 ? `Tiếp nhận cả ${waiting.length} bàn` : "Tiếp nhận phục vụ bàn",
       icon: "hand-left-outline",
       onPress: () => act({ type: "accept-tables", sessionIds: waiting.map((s) => s.id) }),
     });
   for (const s of scope) {
     const of = combined ? ` · Bàn ${codeOf(s)}` : "";
-    if (waiting.length <= 1 && !s.acceptedAt && !s.closedAt)
-      actions.push({
-        id: "accept",
-        key: `accept-${s.id}`,
-        title: `Tiếp nhận phục vụ bàn${of}`,
-        icon: "hand-left-outline",
-        onPress: () => act({ type: "accept", sessionId: s.id }),
-      });
     if (canOrder(state, s) && draftPortionsOf(s))
       actions.push({
         id: "cart",
