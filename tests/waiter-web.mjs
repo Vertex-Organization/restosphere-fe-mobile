@@ -177,13 +177,6 @@ try {
     await click("Bếp hoàn thành Cơm chiên hải sản, bàn A03");
     await route(`/waiter/tables/${sessionId}`);
     await click("Đã mang 2 phần Cơm chiên hải sản");
-    await route(`/waiter/payment?sessionId=${sessionId}`);
-    await click("Gửi yêu cầu thanh toán");
-    await click("Xác nhận");
-    await until(
-      `JSON.parse(localStorage.getItem('restosphere.staff.demo.v1')).bills.some(b => b.sessionId === ${JSON.stringify(sessionId)} && b.status === 'PAYMENT_REQUESTED')`,
-      "payment request",
-    );
     await route("/waiter/dev-workflow");
     await click("Thu ngân xác nhận bàn A03");
     await until(
@@ -192,7 +185,7 @@ try {
     );
     assert.equal((await saved()).tables.find((t) => t.id === "A03").status, "OCCUPIED");
     console.log(
-      "PASS controlled kitchen → READY → served → payment request → cashier PAID, table still OCCUPIED",
+      "PASS controlled kitchen → READY → served →  → cashier PAID, table still OCCUPIED",
     );
   } else {
     await until("location.pathname !== '/waiter/dev-workflow'", "production mock-tool guard");

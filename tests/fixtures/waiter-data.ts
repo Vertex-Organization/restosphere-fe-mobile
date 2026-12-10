@@ -422,9 +422,7 @@ export function isValidServiceData(state: ReceptionState): boolean {
         typeof m.targetId === "string" &&
         date(m.at) &&
         ((m.kind === "APPROVAL" && m.audience === "MANAGER") ||
-          ((m.kind === "CANCELLED" || m.kind === "PRIORITY") && m.audience === "KITCHEN") ||
-          ((m.kind === "PAYMENT_REQUEST" || m.kind === "PAYMENT_REQUEST_WITHDRAWN") &&
-            m.audience === "CASHIER")),
+          ((m.kind === "CANCELLED" || m.kind === "PRIORITY") && m.audience === "KITCHEN")),
     ) &&
     state.waiterNotifications.every(
       (n) =>

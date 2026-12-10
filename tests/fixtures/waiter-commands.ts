@@ -17,8 +17,6 @@ const permissions: Record<WaiterCommand["type"], WaiterPermission> = {
   "remove-draft": "order.create",
   submit: "order.submit",
   serve: "order.mark_served",
-  "request-payment": "payment.request",
-  "withdraw-payment-request": "payment.request",
   clean: "table.mark_cleaned",
   "clean-tables": "table.mark_cleaned",
   "accept-tables": "table.accept",
@@ -280,44 +278,6 @@ export function executeWaiterCommand(
       item.status = "SERVED";
       item.servedAt = at;
       item.servedBy = staff.id;
-      break;
-    }
-    case "request-payment": {
-      const reason = paymentBlockReason(state, session);
-      if (reason) throw new Error(reason);
-      const total = sessionTotal(state, session.id);
-      bill.status = "PAYMENT_REQUESTED";
-      bill.requestedAt = at;
-      bill.amount = total;
-      bill.requestedAmount = total;
-      bill.currentAmount = total;
-      state.outbox.unshift({
-        id: id("out"),
-        kind: "PAYMENT_REQUEST",
-        audience: "CASHIER",
-        targetId: bill.id,
-        at,
-        title: `Bàn ${session.tableId} yêu cầu thanh toán`,
-        body: `${total.toLocaleString("vi-VN")} ₫`,
-      });
-      notify("Đã gửi yêu cầu thanh toán");
-      break;
-    }
-    case "withdraw-payment-request": {
-      if (bill.status !== "PAYMENT_REQUESTED")
-        throw new Error("Chỉ rút yêu cầu khi hóa đơn đang chờ thanh toán.");
-      bill.status = "UNPAID";
-      delete bill.requestedAt;
-      state.outbox.unshift({
-        id: id("out"),
-        kind: "PAYMENT_REQUEST_WITHDRAWN",
-        audience: "CASHIER",
-        targetId: bill.id,
-        at,
-        title: `Bàn ${session.tableId} rút yêu cầu thanh toán`,
-        body: "Phục vụ tiếp tục gọi món.",
-      });
-      notify("Đã rút lại yêu cầu thanh toán");
       break;
     }
     case "clean": {

@@ -53,10 +53,6 @@ function served() {
   s = mock(s, { type: "kitchen-ready", itemId: item.id });
   return run(s, { type: "serve", sessionId: pendingId(s), itemId: item.id });
 }
-function requested() {
-  const s = served();
-  return run(s, { type: "request-payment", sessionId: pendingId(s) });
-}
 
 test("only the latest session can require cleaning for a reused table", () => {
   const s = seed();
@@ -87,7 +83,6 @@ test("every waiter command rejects unsigned and foreign roles", () => {
     { type: "remove-draft", sessionId: "waiter-s0", draftId: "x" },
     { type: "submit", sessionId: "waiter-s0" },
     { type: "serve", sessionId: "waiter-s0", itemId: "x" },
-    { type: "request-payment", sessionId: "waiter-s0" },
     { type: "clean", sessionId: "waiter-s0", confirmed: true },
     { type: "read-notification" },
   ];
@@ -422,15 +417,6 @@ test("kitchen refusal requires a reason and excludes only the rejected item from
   assert.equal(selectors.sessionTotal(s, sessionId), 0);
   assert.equal(selectors.sessionItems(s, sessionId)[0].rejectionReason, "Hết nguyên liệu");
   assert.ok(selectors.visibleNotifications(s).some((n) => n.kind === "ITEM_REJECTED"));
-  assert.throws(() => run(s, { type: "request-payment", sessionId }));
-});
-test("payment requires served items and no remaining draft", () => {
-  let s = submitted();
-  const sessionId = pendingId(s);
-  assert.throws(() => run(s, { type: "request-payment", sessionId }), /phục vụ hết/);
-  s = served();
-  s = run(s, { type: "add-draft", sessionId, menuItemId: "water" });
-  assert.throws(() => run(s, { type: "request-payment", sessionId }), /chưa gửi/);
 });
 test("sharedBillSessions lists other open sessions on the same bill with table codes", () => {
   const s = accepted();
@@ -532,40 +518,11 @@ test("payment is blocked while another table of the shared bill has unserved ite
   });
   const reason = selectors.paymentBlockReason(s, mine);
   assert.match(reason, new RegExp(`Bàn ${otherTable.code} còn món chưa phục vụ`));
-  assert.throws(() => run(s, { type: "request-payment", sessionId }), /mọi bàn trong hóa đơn/);
   s.orderItems.find((i) => i.id === "shared-item").status = "SERVED";
   assert.equal(selectors.paymentBlockReason(s, mine), "");
 });
-test("requesting payment freezes ordering and does not confirm PAID", () => {
-  const s = requested();
-  const sessionId = pendingId(s);
-  assert.equal(selectors.sessionBill(s, sessionId).status, "PAYMENT_REQUESTED");
-  assert.throws(() => run(s, { type: "add-draft", sessionId, menuItemId: "water" }));
-  assert.throws(() => run(s, { type: "submit", sessionId }));
-  assert.throws(() => run(s, { type: "request-payment", sessionId }));
-});
-test("waiter can withdraw payment request and cashier events update bill lifecycle", () => {
-  let s = requested();
-  const sessionId = pendingId(s);
-  const bill = selectors.sessionBill(s, sessionId);
-  assert.equal(bill.status, "PAYMENT_REQUESTED");
-  assert.equal(bill.requestedAmount, selectors.sessionTotal(s, sessionId));
-  s = run(s, { type: "withdraw-payment-request", sessionId });
-  assert.equal(selectors.sessionBill(s, sessionId).status, "UNPAID");
-  assert.equal(s.outbox[0].kind, "PAYMENT_REQUEST_WITHDRAWN");
-  assert.equal(s.outbox[0].audience, "CASHIER");
-  s = run(s, { type: "request-payment", sessionId });
-  assert.equal(s.outbox[0].kind, "PAYMENT_REQUEST");
-  assert.equal(s.outbox[0].audience, "CASHIER");
-  s = mock(s, { type: "cashier-bill-updated", billId: bill.id });
-  assert.ok(selectors.visibleNotifications(s).some((n) => n.kind === "BILL_UPDATED"));
-  s = mock(s, { type: "cashier-return", billId: bill.id, reason: "Bàn cần kiểm tra lại món" });
-  assert.equal(selectors.sessionBill(s, sessionId).status, "UNPAID");
-  assert.ok(selectors.visibleNotifications(s).some((n) => n.kind === "PAYMENT_RETURNED"));
-});
-
 test("cashier PAID closes the session at once and leaves the table to be cleaned", () => {
-  let s = requested();
+  let s = served();
   const sessionId = pendingId(s);
   const billId = selectors.sessionBill(s, sessionId).id;
   s = mock(s, { type: "cashier-paid", billId });
@@ -579,7 +536,7 @@ test("cashier PAID closes the session at once and leaves the table to be cleaned
   assert.throws(() => run(s, { type: "add-draft", sessionId, menuItemId: "water" }));
 });
 test("cleaning frees the table and records when the guests left", () => {
-  let s = requested();
+  let s = served();
   const sessionId = pendingId(s);
   s = mock(s, { type: "cashier-paid", billId: selectors.sessionBill(s, sessionId).id });
   assert.throws(() => run(s, { type: "clean", sessionId, confirmed: false }));
@@ -593,14 +550,14 @@ test("cleaning frees the table and records when the guests left", () => {
   assert.ok(s.notifications.some((n) => n.tableId === "A03" && n.title === "Bàn đã sẵn sàng"));
 });
 test("cleaning can be done without ever marking the guest as left", () => {
-  let s = requested();
+  let s = served();
   const sessionId = pendingId(s);
   s = mock(s, { type: "cashier-paid", billId: selectors.sessionBill(s, sessionId).id });
   s = run(s, { type: "clean", sessionId, confirmed: true });
   assert.equal(s.tables.find((t) => t.id === "A03").status, "AVAILABLE");
 });
 test("a second active turn prevents releasing a cleaned table", () => {
-  let s = requested();
+  let s = served();
   const sessionId = pendingId(s);
   s = mock(s, { type: "cashier-paid", billId: selectors.sessionBill(s, sessionId).id });
   const paid = s.tableSessions.find((t) => t.id === sessionId);
@@ -767,11 +724,7 @@ test("merge and split are offered only for the waiter's own plain sessions", () 
   assert.equal(selectors.canChangeSession(reception, session), false, "Q&A 47: reception cannot");
 });
 
-test("merge and split are blocked once payment is asked or a payOS link exists, not by a deposit", () => {
-  const asked = requested();
-  const askedSession = asked.tableSessions.find((t) => t.id === pendingId(asked));
-  assert.equal(selectors.canChangeSession(asked, askedSession), false, "payment requested");
-
+test("merge and split are blocked while a payOS link exists, not by a deposit", () => {
   const linked = accepted();
   const linkedSession = linked.tableSessions.find((t) => t.id === pendingId(linked));
   const bill = selectors.sessionBill(linked, linkedSession.id);
