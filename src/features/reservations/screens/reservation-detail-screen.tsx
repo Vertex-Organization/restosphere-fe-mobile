@@ -61,11 +61,7 @@ export default function ReservationDetailScreen() {
   const tableLabel = tables.map((t) => t.code).join(" + ");
   const actions = getReservationActions(r, now, state.session!.role, state.settings.noShowMinutes);
   const nextAction: ReservationAction | undefined =
-    r.status === "PENDING"
-      ? "confirm"
-      : r.status === "CONFIRMED"
-        ? "check-in"
-        : undefined;
+    r.status === "PENDING" ? "confirm" : r.status === "CONFIRMED" ? "check-in" : undefined;
   const awaitingDeposit = r.status === "PENDING" && !!r.deposit && !r.deposit.paidAt;
   const primaryAction =
     !awaitingDeposit && nextAction && actions.includes(nextAction) ? nextAction : undefined;
@@ -143,9 +139,7 @@ export default function ReservationDetailScreen() {
         </View>
       )}
       {needsGuestCall(r.preorder) && (
-        <Message>
-          Bếp đã từ chối một món đặt trước. Hãy gọi báo khách trước khi khách đến.
-        </Message>
+        <Message>Bếp đã từ chối một món đặt trước. Hãy gọi báo khách trước khi khách đến.</Message>
       )}
       {awaitingDeposit && (
         <Message kind="info">
@@ -256,33 +250,36 @@ export default function ReservationDetailScreen() {
         </Section>
       )}
       <Section title="Chi tiết lịch đặt" collapsible>
-        <DetailRow
-          label="Khách dự kiến / thực tế"
-          value={`${r.guests} / ${r.actualGuests ?? "Chưa đến"}`}
-        />
-        <DetailRow label="Thời lượng dự kiến" value={`${r.duration} phút`} />
-        <DetailRow
-          label="Bàn / khu vực"
-          value={table ? `${tableLabel} · ${area?.name}` : "Chưa gán bàn"}
-        />
-        {tables.map((t) => (
-          <Button
-            key={t.id}
-            title={`Xem trạng thái bàn ${t.code}`}
-            variant="secondary"
-            onPress={() => router.push(`/reception/tables/${t.id}`)}
+        <View style={[ui.panel, { gap: 0, paddingVertical: 6 }]}>
+          <DetailRow
+            label="Khách dự kiến / thực tế"
+            value={`${r.guests} / ${r.actualGuests ?? "Chưa đến"}`}
           />
-        ))}
-        <DetailRow
-          label="Khu vực mong muốn"
-          value={state.areas.find((a) => a.id === r.areaId)?.name ?? "Không yêu cầu"}
-        />
-        {r.email && <DetailRow label="Email" value={r.email} />}
-        {r.occasion && <DetailRow label="Dịp đặc biệt" value={r.occasion} />}
-        <DetailRow label="Nguồn đặt bàn" value={SOURCE_LABELS[r.source]} />
+          <DetailRow label="Thời lượng dự kiến" value={`${r.duration} phút`} />
+          <DetailRow
+            label="Bàn / khu vực"
+            value={table ? `${tableLabel} · ${area?.name}` : "Chưa gán bàn"}
+          />
+          {tables.map((t) => (
+            <View key={t.id} style={{ paddingVertical: 8 }}>
+              <Button
+                title={`Xem trạng thái bàn ${t.code}`}
+                variant="secondary"
+                onPress={() => router.push(`/reception/tables/${t.id}`)}
+              />
+            </View>
+          ))}
+          <DetailRow
+            label="Khu vực mong muốn"
+            value={state.areas.find((a) => a.id === r.areaId)?.name ?? "Không yêu cầu"}
+          />
+          {r.email && <DetailRow label="Email" value={r.email} />}
+          {r.occasion && <DetailRow label="Dịp đặc biệt" value={r.occasion} />}
+          <DetailRow label="Nguồn đặt bàn" value={SOURCE_LABELS[r.source]} />
 
-        {r.arrivedAt && <DetailRow label="Khách đến lúc" value={dateTimeLabel(r.arrivedAt)} />}
-        {r.reason && <DetailRow label="Lý do" value={r.reason} />}
+          {r.arrivedAt && <DetailRow label="Khách đến lúc" value={dateTimeLabel(r.arrivedAt)} />}
+          {r.reason && <DetailRow label="Lý do" value={r.reason} />}
+        </View>
       </Section>
       {depositOpen && r.deposit && (
         <ConfirmDialog
