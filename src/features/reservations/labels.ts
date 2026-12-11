@@ -13,3 +13,9 @@ export const SOURCE_LABELS = {
   PHONE: "Gọi điện",
   WALK_IN: "Đặt tại quầy",
 } as const;
+/** Short source names for list tags. */
+export const SOURCE_TAGS = {
+  WEB: "Web",
+  PHONE: "Điện thoại",
+  WALK_IN: "Tại quầy",
+} as const;

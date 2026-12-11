@@ -8,7 +8,7 @@ import { lateMinutes, timeLabel } from "@/utils/dates";
 import { STATUS_LABELS } from "../labels";
 import { reservationTableIds, samePhoneOverlaps, tableCodes } from "../rules";
 import type { Reservation } from "../types";
-import { StatusBadge, statusTone } from "./status-badge";
+import { SourceTag, StatusBadge, statusTone } from "./status-badge";
 
 export function ReservationListItem({
   reservation: r,
@@ -68,7 +68,10 @@ export function ReservationListItem({
               {timeLabel(r.startsAt)} · {r.actualGuests ?? r.guests} khách
               {tableIds.length ? ` · Bàn ${tableCodes(state.tables, tableIds)}` : ""}
             </Text>
-            <Text style={[ui.caption, { color: tone.ink }]}>{STATUS_LABELS[r.status]}</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <Text style={[ui.caption, { color: tone.ink }]}>{STATUS_LABELS[r.status]}</Text>
+              <SourceTag source={r.source} small />
+            </View>
           </>
         ) : (
           <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}>
@@ -87,7 +90,9 @@ export function ReservationListItem({
             <View style={{ width: 1, alignSelf: "stretch", backgroundColor: colors.border }} />
             <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
               <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-                <Text style={[ui.text, { fontFamily: fonts.medium, flex: 1 }]}>{r.customer.name}</Text>
+                <Text style={[ui.text, { fontFamily: fonts.medium, flex: 1 }]}>
+                  {r.customer.name}
+                </Text>
                 <AppIcon name="chevron-forward" size={16} color={colors.subtle} />
               </View>
               <View
@@ -113,7 +118,10 @@ export function ReservationListItem({
               gap: 8,
             }}
           >
-            <StatusBadge status={r.status} />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <StatusBadge status={r.status} />
+              <SourceTag source={r.source} />
+            </View>
             <Text style={[ui.caption, { fontVariant: ["tabular-nums"] }]}>{r.code}</Text>
           </View>
         )}
