@@ -61,6 +61,7 @@ export default function NotificationsScreen() {
             body={n.body}
             at={n.at}
             unread={!n.read}
+            alertDot
             category={
               KIND_CATEGORY[n.kind ?? ""] ??
               (n.reservationId ? "Đặt bàn" : n.tableId ? "Tình trạng bàn" : "Trong ca làm việc")

@@ -1,4 +1,5 @@
-import { Pressable, View } from "react-native";
+import { useEffect, useState } from "react";
+import { AccessibilityInfo, Animated, Easing, Platform, Pressable, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { AppIcon, FilterChip, type IconName, ui } from "@/components/ui";
 import { colors, fonts, radius, spacing } from "@/theme";
@@ -32,7 +33,10 @@ export function NotificationListHeader({
       >
         <Text style={ui.muted}>
           <Text
-            style={[ui.label, { color: unread ? colors.primary : colors.ink, fontFamily: fonts.bold }]}
+            style={[
+              ui.label,
+              { color: unread ? colors.primary : colors.ink, fontFamily: fonts.bold },
+            ]}
           >
             {unread} chưa đọc
           </Text>{" "}
@@ -77,6 +81,7 @@ export function NotificationRow({
   category,
   icon,
   tone = "primary",
+  alertDot = false,
   onPress,
 }: {
   title: string;
@@ -86,6 +91,8 @@ export function NotificationRow({
   category: string;
   icon: IconName;
   tone?: "primary" | "success" | "danger" | "warning";
+  /** Larger red unread dot with a soft pulse. */
+  alertDot?: boolean;
   onPress(): void;
 }) {
   const ink = colors[tone];
@@ -128,12 +135,17 @@ export function NotificationRow({
       </View>
       <View style={{ flex: 1, gap: 2 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text style={[ui.caption, { color: ink, fontFamily: fonts.medium, flex: 1 }]}>{category}</Text>
-          {unread && (
-            <View
-              style={{ width: 7, height: 7, borderRadius: radius.full, backgroundColor: ink }}
-            />
-          )}
+          <Text style={[ui.caption, { color: ink, fontFamily: fonts.medium, flex: 1 }]}>
+            {category}
+          </Text>
+          {unread &&
+            (alertDot ? (
+              <PulseDot />
+            ) : (
+              <View
+                style={{ width: 7, height: 7, borderRadius: radius.full, backgroundColor: ink }}
+              />
+            ))}
         </View>
         <Text style={[ui.text, { fontFamily: unread ? fonts.bold : fonts.medium }]}>{title}</Text>
         <Text style={ui.muted}>{body}</Text>
@@ -149,7 +161,10 @@ export function NotificationRow({
           <Text
             style={[
               ui.caption,
-              { color: unread ? colors.primary : colors.muted, fontFamily: unread ? fonts.medium : fonts.regular },
+              {
+                color: unread ? colors.primary : colors.muted,
+                fontFamily: unread ? fonts.medium : fonts.regular,
+              },
             ]}
           >
             {unread ? "Chưa đọc" : "Đã đọc"}
@@ -157,5 +172,49 @@ export function NotificationRow({
         </View>
       </View>
     </Pressable>
+  );
+}
+
+// Red unread marker; a halo grows and fades every 1.6s unless the user asked for reduced motion.
+function PulseDot() {
+  const [pulse] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    let loop: Animated.CompositeAnimation | undefined;
+    let cancelled = false;
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduced) => {
+      if (reduced || cancelled) return;
+      loop = Animated.loop(
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 1600,
+          easing: Easing.out(Easing.ease),
+          // The web driver stops after one pass when the native driver is requested.
+          useNativeDriver: Platform.OS !== "web",
+        }),
+      );
+      loop.start();
+    });
+    return () => {
+      cancelled = true;
+      loop?.stop();
+    };
+  }, [pulse]);
+  return (
+    <View style={{ width: 20, height: 20, alignItems: "center", justifyContent: "center" }}>
+      <Animated.View
+        style={{
+          position: "absolute",
+          width: 10,
+          height: 10,
+          borderRadius: radius.full,
+          backgroundColor: colors.danger,
+          opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.6, 0] }),
+          transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 2.2] }) }],
+        }}
+      />
+      <View
+        style={{ width: 10, height: 10, borderRadius: radius.full, backgroundColor: colors.danger }}
+      />
+    </View>
   );
 }
