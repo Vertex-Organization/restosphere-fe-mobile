@@ -8,9 +8,10 @@ import { ServerError } from "@/features/auth/api";
 import { TableGridList } from "@/features/tables/components/table-grid";
 import { TABLE_LABELS } from "@/features/tables/labels";
 import { useApp } from "@/store/app-store";
-import { loadWaiterTables } from "@/store/workspace-api";
+import { loadWaiterTables, markTableCleaned } from "@/store/workspace-api";
 import { colors, spacing } from "@/theme";
 import { dateTimeLabel } from "@/utils/dates";
+import { needsCleaning } from "../selectors";
 import type { WaiterTable } from "../types";
 
 function tableStatus(table: WaiterTable) {
@@ -104,6 +105,21 @@ export default function OpenTableScreen() {
   }
   const reload = () => setRequestId((id) => id + 1);
 
+  // A paid table is cleaned from its session; one that a party moved away from has none.
+  const movedFrom = (table: WaiterTable) =>
+    table.status === "CLEANING" &&
+    !state.tableSessions.some((s) => s.tableId === table.id && needsCleaning(state, s));
+
+  async function finishCleaning(tableId: string) {
+    setOpenError("");
+    try {
+      await markTableCleaned(tableId);
+    } catch {
+      setOpenError("Chưa xác nhận được đã dọn bàn. Vui lòng thử lại.");
+    }
+    reload();
+  }
+
   async function submit() {
     const tableIds = selected.map((table) => table.id);
     if (!tableIds.length || tableIds.length > 20 || guestError || !guests) return;
@@ -194,6 +210,14 @@ export default function OpenTableScreen() {
           const selectable = areaActive && table.openable;
           const checked = selectedIds.includes(table.id) && selectable;
           const status = areaActive ? tableStatus(table) : "Khu vực tạm ngưng";
+          if (areaActive && movedFrom(table))
+            return (
+              <View style={ui.panel}>
+                <Text style={ui.heading}>Bàn {table.code}</Text>
+                <Text style={ui.label}>{status}</Text>
+                <Button title="Đã dọn xong" size="sm" onPress={() => finishCleaning(table.id)} />
+              </View>
+            );
           return (
             <Pressable
               accessibilityRole="checkbox"

@@ -40,7 +40,6 @@ export default function ReservationDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { state, now, run, changeSession, busy } = useApp();
   const [dialog, setDialog] = useState<"confirm" | "reject" | "cancel" | "no-show" | null>(null);
-  const [exceptionOpen, setExceptionOpen] = useState(false);
   const [depositOpen, setDepositOpen] = useState(false);
   const [error, setError] = useState<{ text: string; at: "top" | "bottom" }>();
   const [origin, setOrigin] = useState<"top" | "bottom">("top");
@@ -74,7 +73,6 @@ export default function ReservationDetailScreen() {
   const otherActions = actions.filter(
     (action) => action !== primaryAction && !(awaitingDeposit && action === "confirm"),
   );
-  const canRequestException = ["PENDING", "CONFIRMED", "ARRIVED"].includes(r.status);
   const suggested = suggestTables(state, r, r.id, now);
   const duplicates = ["PENDING", "CONFIRMED", "ARRIVED"].includes(r.status)
     ? samePhoneOverlaps(state, r, r.id)
@@ -301,7 +299,7 @@ export default function ReservationDetailScreen() {
           }}
         />
       )}
-      {(!!otherActions.length || canRequestException) && (
+      {!!otherActions.length && (
         <Section title="Thao tác khác" collapsible>
           {bottomError}
           {otherActions.map((action) => (
@@ -312,17 +310,6 @@ export default function ReservationDetailScreen() {
               onPress={() => act(action, "bottom")}
             />
           ))}
-          {canRequestException && (
-            <Button
-              title="Nhờ quản lý duyệt"
-              variant="secondary"
-              onPress={() => {
-                setError(undefined);
-                setOrigin("bottom");
-                setExceptionOpen(true);
-              }}
-            />
-          )}
         </Section>
       )}
       <Section title="Lịch sử" collapsible>
@@ -336,22 +323,6 @@ export default function ReservationDetailScreen() {
             </View>
           ))}
       </Section>
-      {exceptionOpen && (
-        <ConfirmDialog
-          title="Nhờ quản lý duyệt"
-          requireReason
-          message={`Gửi lịch ${r.code} cho quản lý xem xét (ví dụ: khách đông hơn sức chứa, đổi giờ sát giờ). Ghi rõ lý do bên dưới.`}
-          onCancel={() => setExceptionOpen(false)}
-          onConfirm={async (reason) => {
-            try {
-              await run({ type: "request-exception", id: r.id, reason: reason ?? "" });
-            } catch (e) {
-              fail(e);
-            }
-            setExceptionOpen(false);
-          }}
-        />
-      )}
       {dialog && (
         <ConfirmDialog
           key={dialog}

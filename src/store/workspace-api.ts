@@ -96,6 +96,10 @@ export async function loadWaiterTables() {
   return tables;
 }
 
+/** A table left by a moved party has no session to `clean`, so it is freed by table id. */
+export const markTableCleaned = (tableId: string) =>
+  authenticatedRequest(`tables/${tableId}/status`, { status: "AVAILABLE" }, "PATCH");
+
 export async function openWaiterTables(input: OpenTablesInput) {
   const snapshot = await authenticatedRequest<
     Snapshot & { opened: { sessions: { id: string; tableId: string }[] } }

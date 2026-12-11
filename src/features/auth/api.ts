@@ -39,7 +39,11 @@ export class ServerError extends Error {
 }
 
 export const errorField = (e: unknown) => (e instanceof ServerError ? e.field : undefined);
-export async function authenticatedRequest<T>(path: string, body?: unknown): Promise<T> {
+export async function authenticatedRequest<T>(
+  path: string,
+  body?: unknown,
+  method = body === undefined ? "GET" : "POST",
+): Promise<T> {
   if (!tokens) throw new Error("Vui lòng đăng nhập lại.");
   const generation = sessionGeneration;
   const base = apiBaseUrl();
@@ -50,7 +54,7 @@ export async function authenticatedRequest<T>(path: string, body?: unknown): Pro
     const current = tokens;
     const send = () =>
       fetch(`${base}/${path}`, {
-        method: body === undefined ? "GET" : "POST",
+        method,
         body: body === undefined ? undefined : JSON.stringify(body),
         headers: {
           Authorization: `Bearer ${tokens?.accessToken}`,
