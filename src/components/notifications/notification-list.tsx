@@ -232,17 +232,20 @@ export function NotificationRow({
           }}
         >
           <Text style={ui.caption}>{dateTimeLabel(at)}</Text>
-          <Text
-            style={[
-              ui.caption,
-              {
-                color: unread ? colors.primary : colors.muted,
-                fontFamily: unread ? fonts.medium : fonts.regular,
-              },
-            ]}
-          >
-            {unread ? "Chưa đọc" : "Đã đọc"}
-          </Text>
+          {/* The red dot already marks unread rows, so the text label is dropped there. */}
+          {!alertDot && (
+            <Text
+              style={[
+                ui.caption,
+                {
+                  color: unread ? colors.primary : colors.muted,
+                  fontFamily: unread ? fonts.medium : fonts.regular,
+                },
+              ]}
+            >
+              {unread ? "Chưa đọc" : "Đã đọc"}
+            </Text>
+          )}
         </View>
       </View>
     </Pressable>
