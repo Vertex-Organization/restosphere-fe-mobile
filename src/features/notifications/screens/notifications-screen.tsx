@@ -53,6 +53,7 @@ export default function NotificationsScreen() {
             onFilter={setOnlyUnread}
             readAllLabel="Đánh dấu tất cả đã đọc"
             onReadAll={() => read()}
+            framed
           />
         }
         renderItem={({ item: n }) => (

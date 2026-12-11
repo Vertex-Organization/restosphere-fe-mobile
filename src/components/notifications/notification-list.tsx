@@ -12,6 +12,7 @@ export function NotificationListHeader({
   onFilter,
   onReadAll,
   readAllLabel,
+  framed = false,
 }: {
   unread: number;
   total: number;
@@ -19,7 +20,80 @@ export function NotificationListHeader({
   onFilter(value: boolean): void;
   onReadAll(): void;
   readAllLabel: string;
+  /** Summary in a card with a bordered "read all" button. */
+  framed?: boolean;
 }) {
+  if (framed)
+    return (
+      <View style={{ gap: 12, paddingBottom: 16 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing.compact,
+            padding: spacing.compact,
+            backgroundColor: colors.white,
+            borderRadius: radius.panel,
+            borderCurve: "continuous",
+            borderWidth: 1,
+            borderColor: colors.border,
+          }}
+        >
+          <View
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: radius.control,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: unread ? colors.dangerSoft : colors.surface,
+            }}
+          >
+            <AppIcon
+              name="notifications-outline"
+              size={20}
+              color={unread ? colors.danger : colors.muted}
+            />
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[ui.label, { fontFamily: fonts.bold, color: colors.ink }]}>
+              {unread ? `${unread} chưa đọc` : "Đã đọc hết"}
+            </Text>
+            <Text style={ui.caption}>Tổng {total} thông báo</Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={readAllLabel}
+            accessibilityState={{ disabled: !unread }}
+            disabled={!unread}
+            onPress={onReadAll}
+            style={({ pressed }) => ({
+              minHeight: 40,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              paddingHorizontal: 12,
+              borderRadius: radius.control,
+              borderWidth: 1,
+              borderColor: colors.primaryBorder,
+              backgroundColor: pressed ? colors.surface : colors.primarySoft,
+              opacity: !unread ? 0.45 : 1,
+            })}
+          >
+            <AppIcon name="checkmark-done-outline" size={18} color={colors.primary} />
+            <Text style={[ui.label, { color: colors.primary }]}>Đọc tất cả</Text>
+          </Pressable>
+        </View>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          <FilterChip title="Tất cả" selected={!onlyUnread} onPress={() => onFilter(false)} />
+          <FilterChip
+            title={`Chưa đọc (${unread})`}
+            selected={onlyUnread}
+            onPress={() => onFilter(true)}
+          />
+        </View>
+      </View>
+    );
   return (
     <View style={{ gap: 12, paddingBottom: 16 }}>
       <View
