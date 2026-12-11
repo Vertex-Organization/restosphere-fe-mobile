@@ -27,6 +27,7 @@ export function Select({
   placeholder,
   disabled,
   compact = false,
+  strong = false,
 }: {
   label: string;
   value: string;
@@ -35,6 +36,8 @@ export function Select({
   placeholder?: string;
   disabled?: boolean;
   compact?: boolean;
+  /** Solid primary trigger, for the main filters of a screen. */
+  strong?: boolean;
 }) {
   const triggerRef = useRef<ComponentRef<typeof Pressable>>(null);
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
@@ -110,11 +113,11 @@ export function Select({
           gap: 8,
           paddingHorizontal: compact ? spacing.sm : 14,
           paddingVertical: compact ? spacing.xs : 0,
-          backgroundColor: compact ? colors.primarySoft : colors.white,
+          backgroundColor: strong ? colors.primary : compact ? colors.primarySoft : colors.white,
           borderRadius: radius.control,
           borderCurve: "continuous",
           borderWidth: 1,
-          borderColor: compact ? colors.primaryBorder : colors.border,
+          borderColor: strong ? colors.primary : compact ? colors.primaryBorder : colors.border,
           opacity: disabled ? 0.5 : 1,
         }}
       >
@@ -123,7 +126,16 @@ export function Select({
           ellipsizeMode="tail"
           style={[
             compact ? ui.caption : ui.text,
-            { flex: 1, color: compact ? colors.primary : selected ? colors.ink : colors.muted },
+            {
+              flex: 1,
+              color: strong
+                ? colors.white
+                : compact
+                  ? colors.primary
+                  : selected
+                    ? colors.ink
+                    : colors.muted,
+            },
             compact && { fontFamily: fonts.medium },
           ]}
         >
@@ -132,7 +144,7 @@ export function Select({
         <AppIcon
           name={open ? "chevron-up" : "chevron-down"}
           size={compact ? 14 : 18}
-          color={compact ? colors.primary : colors.muted}
+          color={strong ? colors.white : compact ? colors.primary : colors.muted}
         />
       </Pressable>
       {open && (

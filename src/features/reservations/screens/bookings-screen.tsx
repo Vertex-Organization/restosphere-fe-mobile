@@ -58,7 +58,7 @@ export default function BookingsScreen() {
                   <IconButton
                     icon="add-outline"
                     label="Tạo đặt bàn"
-                    selected
+                    strong
                     onPress={() =>
                       router.push({ pathname: "/reception/reservations/form", params: { day } })
                     }
@@ -78,6 +78,7 @@ export default function BookingsScreen() {
               <View style={{ width: "38%" }}>
                 <Select
                   compact
+                  strong
                   label="Trạng thái lịch đặt"
                   value={status}
                   options={statuses}

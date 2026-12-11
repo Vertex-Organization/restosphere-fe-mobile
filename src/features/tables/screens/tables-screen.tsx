@@ -48,11 +48,19 @@ export default function TablesScreen() {
           <View style={{ gap: 8 }}>
             <View style={{ flexDirection: "row", alignItems: "stretch", gap: 6 }}>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Select compact label="Khu vực" value={area} options={areas} onChange={setArea} />
+                <Select
+                  compact
+                  strong
+                  label="Khu vực"
+                  value={area}
+                  options={areas}
+                  onChange={setArea}
+                />
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Select
                   compact
+                  strong
                   label="Trạng thái bàn"
                   value={status}
                   options={statuses}

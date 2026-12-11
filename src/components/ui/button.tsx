@@ -101,11 +101,14 @@ export function IconButton({
   label,
   onPress,
   selected = false,
+  strong = false,
 }: {
   icon: IconName;
   label: string;
   onPress(): void;
   selected?: boolean;
+  /** Solid primary button, for the main action next to a filter bar. */
+  strong?: boolean;
 }) {
   return (
     <Pressable
@@ -119,12 +122,24 @@ export function IconButton({
         borderRadius: radius.control,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: selected ? colors.primarySoft : pressed ? colors.surface : colors.white,
+        backgroundColor: strong
+          ? pressed
+            ? colors.primaryPressed
+            : colors.primary
+          : selected
+            ? colors.primarySoft
+            : pressed
+              ? colors.surface
+              : colors.white,
         borderWidth: 1,
-        borderColor: selected ? colors.primaryBorder : colors.border,
+        borderColor: strong ? colors.primary : selected ? colors.primaryBorder : colors.border,
       })}
     >
-      <AppIcon name={icon} color={selected ? colors.primary : colors.ink} size={21} />
+      <AppIcon
+        name={icon}
+        color={strong ? colors.white : selected ? colors.primary : colors.ink}
+        size={21}
+      />
     </Pressable>
   );
 }
