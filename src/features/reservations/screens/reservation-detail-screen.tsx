@@ -17,6 +17,7 @@ import { useApp } from "@/store/app-store";
 import { colors, fonts } from "@/theme";
 import { dateTimeLabel, timeLabel } from "@/utils/dates";
 import { StatusBadge } from "../components/status-badge";
+import { useOpenInStack } from "../hooks/use-open-in-stack";
 import { SOURCE_LABELS } from "../labels";
 import {
   getReservationActions,
@@ -39,6 +40,7 @@ const ACTION_LABELS: Record<ReservationAction, string> = {
 export default function ReservationDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { state, now, run, changeSession, busy } = useApp();
+  const openInStack = useOpenInStack();
   const [dialog, setDialog] = useState<"confirm" | "reject" | "cancel" | "no-show" | null>(null);
   const [depositOpen, setDepositOpen] = useState(false);
   const [error, setError] = useState<{ text: string; at: "top" | "bottom" }>();
@@ -159,7 +161,7 @@ export default function ReservationDetailScreen() {
           key={d.id}
           title={`Xem lịch ${d.code}`}
           variant="secondary"
-          onPress={() => router.push(`/reception/reservations/${d.id}`)}
+          onPress={() => openInStack("reservations/[id]", d.id)}
         />
       ))}
       {tables.length > 1 && ["CONFIRMED", "ARRIVED"].includes(r.status) && (
@@ -265,7 +267,7 @@ export default function ReservationDetailScreen() {
               <Button
                 title={`Xem trạng thái bàn ${t.code}`}
                 variant="secondary"
-                onPress={() => router.push(`/reception/tables/${t.id}`)}
+                onPress={() => openInStack("tables/[id]", t.id)}
               />
             </View>
           ))}

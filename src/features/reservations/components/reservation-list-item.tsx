@@ -1,10 +1,10 @@
-import { router } from "expo-router";
 import { Pressable, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { AppIcon, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { colors, fonts, radius, typography } from "@/theme";
 import { lateMinutes, timeLabel } from "@/utils/dates";
+import { useOpenInStack } from "../hooks/use-open-in-stack";
 import { STATUS_LABELS } from "../labels";
 import { reservationTableIds, samePhoneOverlaps, tableCodes } from "../rules";
 import type { Reservation } from "../types";
@@ -22,6 +22,7 @@ export function ReservationListItem({
   compact?: boolean;
 }) {
   const { now, state } = useApp();
+  const openInStack = useOpenInStack();
   const late = r.status === "CONFIRMED" ? lateMinutes(r, now) : 0;
   const tone = statusTone(r.status);
   const tableIds = reservationTableIds(r);
@@ -48,7 +49,7 @@ export function ReservationListItem({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${r.code}, ${r.customer.name}, ${STATUS_LABELS[r.status]}`}
-        onPress={onPress ?? (() => router.push(`/reception/reservations/${r.id}`))}
+        onPress={onPress ?? (() => openInStack("reservations/[id]", r.id))}
         style={({ pressed }) => ({
           flex: compact ? 1 : undefined,
           minWidth: 0,

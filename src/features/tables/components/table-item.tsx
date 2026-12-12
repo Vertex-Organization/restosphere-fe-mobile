@@ -1,8 +1,8 @@
-import { router } from "expo-router";
 import { Pressable, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { AppIcon, ui, type IconName } from "@/components/ui";
 import { statusTone } from "@/features/reservations/components/status-badge";
+import { useOpenInStack } from "@/features/reservations/hooks/use-open-in-stack";
 import { endsAt, heldRange, holdsTable, reservationTableIds } from "@/features/reservations/rules";
 import { useApp } from "@/store/app-store";
 import { colors, fonts } from "@/theme";
@@ -22,6 +22,7 @@ export function TableItem({
   selected?: boolean;
 }) {
   const { state, now } = useApp();
+  const openInStack = useOpenInStack();
   const next = state.reservations
     .filter(
       (r) =>
@@ -50,7 +51,7 @@ export function TableItem({
       accessibilityLabel={`Bàn ${t.code}, ${t.capacity} chỗ, ${TABLE_LABELS[t.status]}${held ? `, giữ lúc ${timeLabel(heldRange(next).startsAt)}` : ""}${reason ? `, ${reason}` : ""}`}
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
-      onPress={onPress ?? (() => router.push(`/reception/tables/${t.id}`))}
+      onPress={onPress ?? (() => openInStack("tables/[id]", t.id))}
       style={({ pressed }) => [
         ui.panel,
         {
