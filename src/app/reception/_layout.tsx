@@ -1,5 +1,5 @@
 import { Stack } from "expo-router";
-import { CloseToTabs } from "@/features/reservations/components/close-to-tabs";
+import { BackButton, HomeButton } from "@/features/reservations/components/header-buttons";
 import { colors, fonts } from "@/theme";
 
 // Reception (lễ tân) workspace: tabs plus the detail screens pushed on top.
@@ -10,10 +10,12 @@ export default function ReceptionLayout() {
         headerTintColor: colors.ink,
         headerStyle: { backgroundColor: colors.background },
         headerShadowVisible: false,
-        headerBackButtonDisplayMode: "minimal",
+        headerBackVisible: false,
+        headerTitleAlign: "center",
+        headerLeft: ({ canGoBack }) => (canGoBack ? <BackButton /> : null),
         headerTitleStyle: { color: colors.ink, fontSize: 18, fontFamily: fonts.bold },
         contentStyle: { backgroundColor: colors.background },
-        headerRight: () => <CloseToTabs routeKey={route.key ?? ""} />,
+        headerRight: () => <HomeButton routeKey={route.key ?? ""} />,
       })}
     >
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
