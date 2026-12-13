@@ -126,7 +126,9 @@ export default function OpenTableScreen() {
     setOpenError("");
     try {
       const id = await openTables({ tableIds, guests, guestName: guestName.trim() || undefined });
+      // Straight into ordering; back from the menu lands on the table.
       router.replace({ pathname: "/waiter/tables/[id]", params: { id } });
+      router.push({ pathname: "/waiter/menu", params: { sessionId: id } });
     } catch (error) {
       setOpenError(openErrorMessage(error));
       setReview(false);

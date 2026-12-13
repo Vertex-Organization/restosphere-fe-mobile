@@ -11,6 +11,7 @@
   },
   "include": [
     "src/features/reservations/rules.ts",
+    "src/features/menu/category-icon.ts",
     "tests/fixtures/*.ts",
     "src/utils/dates.ts"
   ]

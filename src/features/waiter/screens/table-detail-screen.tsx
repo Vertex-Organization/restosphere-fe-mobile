@@ -41,7 +41,6 @@ import {
   isOwner,
   money,
   needsCleaning,
-  pendingChange,
   representativeSession,
   sessionBill,
   sessionTotal,
@@ -137,7 +136,6 @@ function TableDetail({ session }: { session: TableSession }) {
   const scope = members;
   const focus = representativeSession(state, session);
   const canCoordinate = canChangeSession(state, session);
-  const pending = canCoordinate && pendingChange(state, session);
   const reservation = state.reservations.find((r) => r.id === session.reservationId);
   const ownerName = (s: TableSession) =>
     state.employees.find((e) => e.id === s.waiterId)?.name ??
@@ -199,7 +197,10 @@ function TableDetail({ session }: { session: TableSession }) {
       key: "accept-group",
       title: waiting.length > 1 ? `Tiếp nhận cả ${waiting.length} bàn` : "Tiếp nhận phục vụ bàn",
       icon: "hand-left-outline",
-      onPress: () => act({ type: "accept-tables", sessionIds: waiting.map((s) => s.id) }),
+      onPress: () =>
+        act({ type: "accept-tables", sessionIds: waiting.map((s) => s.id) }, () =>
+          openServiceScreen("menu", focus),
+        ),
     });
   if (orderable && draftPortions)
     actions.push({
@@ -381,7 +382,7 @@ function TableDetail({ session }: { session: TableSession }) {
           )}
           {canCoordinate && (
             <Section
-              title={pending ? "Ghép / tách bàn · Chờ duyệt" : "Ghép / tách bàn"}
+              title="Ghép / tách bàn"
               collapsible
             >
               <SessionOperations key={session.id} session={session} />

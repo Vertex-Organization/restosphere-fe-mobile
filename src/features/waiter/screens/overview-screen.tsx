@@ -13,13 +13,14 @@ import {
   mergedBefore,
   needsCleaning,
   pendingChange,
+  representativeSession,
   serviceLabel,
   sessionItems,
   sharedBillSessions,
   visibleNotifications,
   visibleSessions,
 } from "../selectors";
-import { SessionCard, useWaiterAction } from "../components/service-ui";
+import { SessionCard, openServiceScreen, useWaiterAction } from "../components/service-ui";
 import { notificationKinds } from "./notifications-screen";
 
 function relativeTime(at: string, now: Date) {
@@ -185,7 +186,9 @@ export default function WaiterOverviewScreen() {
                       size="sm"
                       variant="secondary"
                       onPress={() =>
-                        act({ type: "accept-tables", sessionIds: waiting.map((s) => s.id) })
+                        act({ type: "accept-tables", sessionIds: waiting.map((s) => s.id) }, () =>
+                          openServiceScreen("menu", representativeSession(state, session)),
+                        )
                       }
                     />
                   </View>

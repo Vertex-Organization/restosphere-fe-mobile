@@ -1,8 +1,17 @@
 import { useState } from "react";
-import { FlatList, Pressable, View } from "react-native";
+import { FlatList, Pressable, ScrollView, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
-import { AppIcon, Button, EmptyState, Message, SearchInput, Select, ui } from "@/components/ui";
+import {
+  AppIcon,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  Message,
+  SearchInput,
+  ui,
+} from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { colors, fonts, layout, radius, spacing } from "@/theme";
 import { normalizeSearch } from "@/utils/search";
@@ -14,15 +23,18 @@ import {
   useServiceSession,
 } from "@/features/waiter/components/service-ui";
 import { FoodThumbnail } from "../components/food-thumbnail";
+import { isDrinkGroup, menuFilters, menuDisplayGroup, visibleMenuItems } from "../category-icon";
+import { CategoryIcon } from "../components/category-icon";
 
 /** The consultation catalog and ordering screen share the same live menu and availability. */
 export default function OrderMenuScreen({ browse = false }: { browse?: boolean }) {
-  const { state, addDraft, adjustDraft, draftError } = useApp();
+  const { state, addDraft, adjustDraft, saveDraftNote, draftError } = useApp();
   const session = useServiceSession();
   const error = !browse && draftError?.sessionId === session?.id ? draftError?.message : undefined;
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("all");
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [category, setCategory] = useState<string>("all");
+  const [noteFor, setNoteFor] = useState<string>();
+  const [note, setNote] = useState("");
   if (!browse && !session) return <MissingSession />;
   if (!browse && session && !canOrder(state, session))
     return (
@@ -40,17 +52,51 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
     0,
   );
   const search = normalizeSearch(query);
-  const data = state.menuItems.filter(
+  const itemGroups = new Map(state.menuItems.map((item) => {
+    const source = state.menuCategories.find((c) => c.id === item.categoryId);
+    return [item.id, source ? menuDisplayGroup(item.name, source) : `category:${item.categoryId}`];
+  }));
+  const categories = menuFilters(state.menuItems, state.menuCategories);
+  const selectedCategory = categories.some((c) => c.id === category) ? category : "all";
+  const categoryRows = [
+    categories.filter((c) => !isDrinkGroup(c.id)),
+    categories.filter((c) => isDrinkGroup(c.id)),
+  ].filter((row) => row.length);
+  const data = visibleMenuItems(state.menuItems, state.menuCategories).filter(
     (m) =>
-      (category === "all" || m.categoryId === category) &&
+      (selectedCategory === "all" || itemGroups.get(m.id) === selectedCategory) &&
       normalizeSearch(`${m.name} ${m.notes}`).includes(search),
   );
+  const noteDraft = drafts.find((d) => d.id === noteFor);
+  const noteItem = state.menuItems.find((m) => m.id === noteDraft?.menuItemId);
   return (
     <Screen scroll={false}>
       {!!error && <Message>{error}</Message>}
+      {noteDraft && noteItem && (
+        <ConfirmDialog
+          title="Ghi chú"
+          confirmLabel="Lưu ghi chú"
+          message={`${noteItem.name} · ${noteDraft.quantity} phần trong giỏ`}
+          onCancel={() => setNoteFor(undefined)}
+          onConfirm={() => {
+            saveDraftNote(noteDraft, note);
+            setNoteFor(undefined);
+          }}
+        >
+          <Field
+            label="Ghi chú cho bếp"
+            placeholder="Ít cay, không hành, ít đá…"
+            multiline
+            autoFocus
+            maxLength={300}
+            value={note}
+            onChangeText={setNote}
+          />
+        </ConfirmDialog>
+      )}
       <FlatList
         data={data}
-        keyExtractor={(m) => m.id}
+        keyExtractor={(item) => item.id}
         contentContainerStyle={[ui.content, { gap: 8, paddingTop: 10 }]}
         keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="automatic"
@@ -74,27 +120,80 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
                 </View>
               )
             )}
-            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <SearchInput compact value={query} onChangeText={setQuery} placeholder="Tìm món…" />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+              <View style={{ flex: 1 }}>
+                <SearchInput value={query} onChangeText={setQuery} placeholder="Tìm tên món…" />
               </View>
-              <View style={{ width: "46%", maxWidth: 220 }}>
-                <Select
-                  compact
-                  label="Danh mục"
-                  value={category}
-                  options={[
-                    { value: "all", label: "Tất cả danh mục" },
-                    ...state.menuCategories.map((c) => ({ value: c.id, label: c.name })),
-                  ]}
-                  onChange={setCategory}
+              {!!query && (
+                <Button
+                  title="Xóa"
+                  accessibilityLabel="Xóa tìm kiếm"
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => setQuery("")}
                 />
-              </View>
+              )}
             </View>
+            {categoryRows.map((row, index) => (
+            <ScrollView
+              key={index}
+              accessibilityLabel={index === 0 ? "Danh mục món ăn" : "Danh mục đồ uống"}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: spacing.xs }}
+              keyboardShouldPersistTaps="handled"
+            >
+              {row.map((c) => {
+                const selected = selectedCategory === c.id;
+                return (
+                  <Pressable
+                    key={c.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Lọc ${c.name}`}
+                    accessibilityState={{ selected }}
+                    onPress={() => setCategory(c.id)}
+                    style={({ pressed }) => ({
+                      width: 64,
+                      minHeight: 52,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 1,
+                      paddingHorizontal: 2,
+                      paddingVertical: 4,
+                      borderRadius: radius.control,
+                      borderWidth: 1,
+                      borderColor: selected ? colors.primary : colors.border,
+                      backgroundColor: selected
+                        ? colors.primary
+                        : pressed
+                          ? colors.surface
+                          : colors.white,
+                    })}
+                  >
+                    <CategoryIcon group={c.id} color={selected ? colors.white : colors.primary} />
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        ui.caption,
+                        {
+                          fontSize: 10,
+                          lineHeight: 13,
+                          textAlign: "center",
+                          color: selected ? colors.white : colors.primaryDark,
+                        },
+                      ]}
+                    >
+                      {c.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            ))}
             <Text accessibilityLiveRegion="polite" style={ui.caption}>
               {data.length} món
-              {category !== "all"
-                ? ` · ${state.menuCategories.find((c) => c.id === category)?.name}`
+              {selectedCategory !== "all"
+                ? ` · ${categories.find((g) => g.id === selectedCategory)?.name}`
                 : " trong thực đơn"}
             </Text>
           </View>
@@ -104,82 +203,74 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
           const quantity = all.reduce((n, d) => n + d.quantity, 0);
           const rows = all.filter((d) => !d.preorder);
           const available = item.status === "AVAILABLE";
-          const detail = expanded === item.id;
           const last = rows[rows.length - 1];
+          const ordering = !browse && !!session;
+          const addable = ordering && available && quantity < 99;
           return (
-            <View
-              style={{
-                padding: spacing.sm,
-                gap: spacing.sm,
-                backgroundColor: colors.white,
-                borderRadius: radius.control,
-              }}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Thông tin món ${item.name}`}
-                  accessibilityState={{ expanded: detail }}
-                  onPress={() => setExpanded(detail ? null : item.id)}
-                  style={({ pressed }) => ({
-                    flexDirection: "row",
-                    flex: 1,
-                    minWidth: 0,
-                    minHeight: 44,
-                    gap: spacing.sm,
-                    alignItems: "center",
-                    opacity: pressed ? 0.7 : 1,
-                  })}
-                >
-                  <View style={{ opacity: available ? 1 : 0.6 }}>
-                    <FoodThumbnail itemId={item.id} name={item.name} size={36} />
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
-                    <View
-                      style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.xs }}
-                    >
-                      <Text style={[ui.label, { flex: 1, fontFamily: fonts.medium }]}>
-                        {item.name}
-                      </Text>
-                      <AppIcon
-                        name={detail ? "chevron-up-outline" : "chevron-down-outline"}
-                        size={16}
-                        color={colors.muted}
-                      />
+            <View style={{ gap: 8 }}>
+
+              <View
+                style={{
+                  padding: spacing.sm,
+                  gap: spacing.sm,
+                  backgroundColor: colors.white,
+                  borderRadius: radius.control,
+                }}
+              >
+                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={ordering ? `Thêm ${item.name}` : item.name}
+                    accessibilityState={{ disabled: !addable }}
+                    disabled={!addable}
+                    onPress={() => session && addDraft(session.id, item.id)}
+                    style={({ pressed }) => ({
+                      flexDirection: "row",
+                      flex: 1,
+                      minWidth: 160,
+                      minHeight: 44,
+                      gap: spacing.sm,
+                      alignItems: "center",
+                      opacity: pressed ? 0.7 : 1,
+                    })}
+                  >
+                    <View style={{ opacity: available ? 1 : 0.6 }}>
+                      <FoodThumbnail itemId={item.id} name={item.name} size={36} />
                     </View>
-                    <Text
-                      selectable
-                      style={[
-                        ui.label,
-                        {
-                          color: colors.primary,
-                          fontFamily: fonts.bold,
-                          fontVariant: ["tabular-nums"],
-                        },
-                      ]}
-                    >
-                      {money(item.price)}
-                    </Text>
-                    {!available && (
-                      <Text style={[ui.caption, { color: colors.warning }]}>
-                        {item.status === "SOLD_OUT" ? "Tạm hết món" : "Ngừng bán"}
+                    <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
+                      <Text style={[ui.label, { fontFamily: fonts.medium }]}>{item.name}</Text>
+                      <Text
+                        selectable
+                        style={[
+                          ui.label,
+                          {
+                            color: colors.primary,
+                            fontFamily: fonts.bold,
+                            fontVariant: ["tabular-nums"],
+                          },
+                        ]}
+                      >
+                        {money(item.price)}
                       </Text>
-                    )}
-                  </View>
-                </Pressable>
-                {!browse && session && (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
-                    {last && (
-                      <Button
-                        title="−"
-                        accessibilityLabel={`Giảm số lượng ${item.name}`}
-                        size="sm"
-                        variant="secondary"
-                        style={{ minWidth: 44 }}
-                        onPress={() => adjustDraft(last, -1)}
-                      />
-                    )}
-                    {quantity > 0 && (
+                      {!available && (
+                        <Text style={[ui.caption, { color: colors.warning }]}>
+                          {item.status === "SOLD_OUT" ? "Tạm hết món" : "Ngừng bán"}
+                        </Text>
+                      )}
+                    </View>
+                  </Pressable>
+                  {ordering && session && quantity > 0 && (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+                      {last && (
+                        <Button
+                          title="−"
+                          accessibilityLabel={`Giảm số lượng ${item.name}`}
+                          size="sm"
+                          variant="secondary"
+                          style={{ minWidth: 44 }}
+                          onPress={() => adjustDraft(last, -1)}
+                        />
+                      )}
                       <Text
                         accessibilityLabel={`${quantity} phần ${item.name} trong giỏ`}
                         style={[
@@ -198,45 +289,28 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
                       >
                         {quantity}
                       </Text>
-                    )}
-                    <Button
-                      title="Thêm"
-                      accessibilityLabel={`Thêm ${item.name}`}
-                      disabled={!available || quantity >= 99}
-                      size="sm"
-                      variant="secondary"
-                      onPress={() => addDraft(session.id, item.id)}
-                    />
-                  </View>
+                      {last && (
+                        <Button
+                          title="Ghi chú"
+                          accessibilityLabel={`Ghi chú cho ${item.name}`}
+                          size="sm"
+                          icon="create-outline"
+                          variant="secondary"
+                          onPress={() => {
+                            setNote(last.note);
+                            setNoteFor(last.id);
+                          }}
+                        />
+                      )}
+                    </View>
+                  )}
+                </View>
+                {ordering && !!last?.note && (
+                  <Text style={[ui.caption, { color: colors.muted }]} numberOfLines={2}>
+                    Ghi chú: {last.note}
+                  </Text>
                 )}
               </View>
-              {detail && (
-                <View
-                  style={{
-                    padding: spacing.compact,
-                    gap: spacing.sm,
-                    backgroundColor: colors.white,
-                    borderRadius: radius.control,
-                  }}
-                >
-                  <Text style={ui.caption}>
-                    Nhóm món · {state.menuCategories.find((c) => c.id === item.categoryId)?.name}
-                  </Text>
-                  <Text style={ui.text}>{item.notes}</Text>
-                </View>
-              )}
-              {detail && !!quantity && session && (
-                <View style={[ui.row, { gap: spacing.sm }]}>
-                  <Button
-                    title="Sửa ghi chú"
-                    accessibilityLabel={`Sửa ghi chú ${item.name} trong giỏ`}
-                    size="sm"
-                    icon="create-outline"
-                    variant="secondary"
-                    onPress={() => openServiceScreen("cart", session)}
-                  />
-                </View>
-              )}
             </View>
           );
         }}

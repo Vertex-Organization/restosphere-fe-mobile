@@ -12,6 +12,7 @@ export function ConfirmDialog({
   title,
   message,
   requireReason = false,
+  confirmLabel = "Xác nhận",
   children,
   validate,
   onConfirm,
@@ -20,6 +21,7 @@ export function ConfirmDialog({
   title: string;
   message: string;
   requireReason?: boolean;
+  confirmLabel?: string;
   children?: ReactNode;
   validate?(): string | undefined;
   onConfirm(reason: string): void;
@@ -62,7 +64,7 @@ export function ConfirmDialog({
               {children}
               {!!error && <Message>{error}</Message>}
               <Button
-                title="Xác nhận"
+                title={confirmLabel}
                 onPress={() => {
                   if (requireReason && !reason.trim()) return setError("Vui lòng nhập lý do.");
                   const invalid = validate?.();

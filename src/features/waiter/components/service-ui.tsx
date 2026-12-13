@@ -14,7 +14,7 @@ import { FoodThumbnail } from "@/features/menu/components/food-thumbnail";
 import {
   awaitingAcceptance,
   canCancelItem,
-  cancelBlockedNote,
+  cancelNeedsApproval,
   canViewSession,
   groupDrafts,
   groupLead,
@@ -372,6 +372,9 @@ const tableCardStyles = StyleSheet.create({
   alertText: { ...ui.caption, fontSize: 11, lineHeight: 15, fontFamily: fonts.medium },
 });
 
+/** Common reasons from the guest or the floor; the waiter can still type any other. */
+const CANCEL_REASONS = ["Khách đổi ý", "Khách chờ lâu", "Gọi nhầm món", "Món có vấn đề"];
+
 export function ItemRow({
   item,
   onServe,
@@ -390,7 +393,7 @@ export function ItemRow({
   const session = state.tableSessions.find((s) => s.id === order?.sessionId);
   const request = state.requests.find((r) => r.type === "CANCEL_ITEM" && r.itemId === item.id);
   const canCancel = session && canCancelItem(state, session, item) && request?.status !== "PENDING";
-  const cancelNote = session ? cancelBlockedNote(state, session, item) : "";
+  const needsApproval = cancelNeedsApproval(item);
   const statusColor =
     item.status === "READY" || item.status === "SERVED"
       ? colors.success
@@ -455,7 +458,9 @@ export function ItemRow({
       {expanded && (
         <View style={{ gap: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.border }}>
           {readyToServe && <Text style={ui.label}>{amount}</Text>}
-          {!!item.rejectionReason && <Message>Bếp từ chối vì {item.rejectionReason}</Message>}
+          {item.status === "REJECTED" && !!item.rejectionReason && (
+            <Message>Bếp từ chối vì {item.rejectionReason}</Message>
+          )}
           {request && (
             <Text style={ui.caption}>
               Yêu cầu hủy ·{" "}
@@ -470,15 +475,32 @@ export function ItemRow({
           {canCancel &&
             (cancelling ? (
               <View style={{ gap: 8 }}>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                  {CANCEL_REASONS.map((r) => (
+                    <Button
+                      key={r}
+                      title={r}
+                      size="sm"
+                      variant={reason === r ? "primary" : "secondary"}
+                      onPress={() => setReason(r)}
+                    />
+                  ))}
+                </View>
                 <Field
-                  label="Lý do hủy"
+                  label="Lý do hủy (chọn nhanh hoặc ghi rõ)"
                   multiline
                   maxLength={200}
                   value={reason}
                   onChangeText={setReason}
                 />
+                {needsApproval && (
+                  <Text style={ui.caption}>
+                    Món đã ra: quản lý hoặc thu ngân duyệt rồi mới trừ khỏi hóa đơn.
+                  </Text>
+                )}
                 <Button
-                  title="Hủy món ngay"
+                  title={needsApproval ? "Gửi yêu cầu hủy" : "Hủy món ngay"}
+                  disabled={!reason.trim()}
                   onPress={() =>
                     act(
                       { type: "request-cancel", sessionId: session.id, itemId: item.id, reason },
@@ -499,9 +521,8 @@ export function ItemRow({
                 onPress={() => setCancelling(true)}
               />
             ))}
-          {!!cancelNote && <Text style={ui.caption}>{cancelNote}</Text>}
-          {!!item.cancellationReason && !item.rejectionReason && (
-            <Message>{item.cancellationReason}</Message>
+          {item.status === "CANCELLED" && !!item.cancellationReason && (
+            <Message>Lý do hủy: {item.cancellationReason}</Message>
           )}
           <Text style={ui.caption}>
             Gửi {timeLabel(item.submittedAt)}

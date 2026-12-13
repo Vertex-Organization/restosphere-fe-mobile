@@ -303,7 +303,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
             </View>
             <View style={{ flex: 1 }}>
               <Button
-                title="Gửi yêu cầu ghép"
+                title="Ghép bàn"
                 disabled={busy || !source || !mergeable.length}
                 onPress={() => setConfirm("merge")}
               />
@@ -440,7 +440,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
             </View>
             <View style={{ flex: 1 }}>
               <Button
-                title="Gửi yêu cầu tách"
+                title="Tách bàn"
                 disabled={
                   busy || !target || session.guests == null || count < 1 || count >= session.guests
                 }
@@ -480,18 +480,12 @@ export function SessionOperations({ session }: { session: TableSession }) {
       )}
       {confirm && (
         <ConfirmDialog
-          title={
-            confirm === "merge"
-              ? "Gửi yêu cầu ghép"
-              : confirm === "split"
-                ? "Gửi yêu cầu tách"
-                : "Đổi bàn"
-          }
+          title={confirm === "merge" ? "Ghép bàn" : confirm === "split" ? "Tách bàn" : "Đổi bàn"}
           message={
             confirm === "merge"
-              ? "Yêu cầu sẽ chờ duyệt trước khi các bàn dùng chung hóa đơn."
+              ? "Các bàn dùng chung một hóa đơn ngay. Thu ngân được báo."
               : confirm === "split"
-                ? `Gửi yêu cầu chuyển ${count} khách${pickedList.length ? " và các món đã chọn" : ""} sang bàn mới. Chỉ có hiệu lực sau khi được duyệt.`
+                ? `Chuyển ${count} khách${pickedList.length ? " và các món đã chọn" : ""} sang bàn mới ngay. Thu ngân được báo.`
                 : `Chuyển cả bàn sang ${targetCode}?`
           }
           onCancel={() => setConfirm(undefined)}

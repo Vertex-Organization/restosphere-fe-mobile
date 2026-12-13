@@ -165,6 +165,22 @@ test("draft quantities, notes and removal are persisted together", () => {
   s = run(s, { type: "remove-draft", sessionId, draftId: d.id });
   assert.equal(selectors.sessionDrafts(s, sessionId).length, 0);
 });
+test("saving a note targets one draft, preserves quantity and allows more ordering", () => {
+  let s = withDraft();
+  const sessionId = pendingId(s);
+  const draft = selectors.sessionDrafts(s, sessionId)[0];
+  s = run(s, { type: "add-draft", sessionId, menuItemId: "water" });
+  const other = selectors.sessionDrafts(s, sessionId).find((d) => d.id !== draft.id);
+  s = run(s, { type: "edit-draft", sessionId, draftId: draft.id, quantity: draft.quantity, note: "Ít cay" });
+  const saved = selectors.sessionDrafts(s, sessionId).find((d) => d.id === draft.id);
+  assert.equal(saved.quantity, draft.quantity);
+  assert.equal(saved.note, "Ít cay");
+  assert.deepEqual(selectors.sessionDrafts(s, sessionId).find((d) => d.id === other.id), other);
+  s = run(s, { type: "add-draft", sessionId, menuItemId: "water" });
+  assert.equal(selectors.sessionDrafts(s, sessionId).find((d) => d.id === other.id).quantity, other.quantity + 1);
+  assert.equal(selectors.sessionDrafts(s, sessionId).find((d) => d.id === draft.id).note, "Ít cay");
+});
+
 test("invalid quantities and oversized notes fail without mutating state", () => {
   const s = withDraft();
   const d = selectors.sessionDrafts(s, pendingId(s))[0];
@@ -819,12 +835,12 @@ test("helping unlocks ordering but never cancelling or merging", () => {
   );
   const item = { status: "SUBMITTED" };
   assert.equal(selectors.canCancelItem(s, session, item), true);
-  assert.equal(selectors.canCancelItem(s, session, { status: "PREPARING" }), false);
-  assert.equal(selectors.canCancelItem(s, session, { status: "READY" }), false);
-  for (const status of ["PREPARING", "READY"])
-    assert.equal(selectors.cancelBlockedNote(s, session, { status }), "Món đã làm, không hủy được");
-  assert.equal(selectors.cancelBlockedNote(s, session, item), "");
-  assert.equal(selectors.cancelBlockedNote(s, session, { status: "SERVED" }), "");
+  assert.equal(selectors.cancelNeedsApproval(item), false);
+  for (const status of ["PREPARING", "READY", "SERVED"]) {
+    assert.equal(selectors.canCancelItem(s, session, { status }), true);
+    assert.equal(selectors.cancelNeedsApproval({ status }), status === "SERVED");
+  }
+  assert.equal(selectors.canCancelItem(s, session, { status: "CANCELLED" }), false);
 
   const other = { ...s, session: OTHER_WAITER };
   assert.equal(selectors.canOrder(other, session), false);
@@ -998,4 +1014,52 @@ test("a merged group card shows its representative table and the number of table
   assert.equal(card.code, "A07");
   assert.equal(card.tables, 3);
   assert.equal(selectors.tableTone(s, s.tableSessions[0]), "idle");
+});
+
+test("menu display groups use categories without reclassifying dish ingredients", () => {
+  const { categoryGroup, menuDisplayGroup } = require("../.cache/tests/src/features/menu/category-icon.js");
+  for (const [name, group] of [
+    ["Cua & tôm", "shellfish"], ["Mực & cá", "fish"], ["Lẩu", "hotpot"],
+    ["Cơm & mì", "rice"], ["Tráng miệng", "dessert"], ["Bia & rượu", "alcohol"],
+    ["Cà phê & trà", "coffee"], ["Nước ép", "water"], ["Dừa tươi", "water"],
+  ]) assert.equal(categoryGroup(name), group);
+  const source = { id: "special", name: "Đặc sản" };
+  assert.equal(menuDisplayGroup("Cua rang", source), "specialty");
+  assert.equal(menuDisplayGroup("Mì xào ga", source), "specialty");
+  assert.deepEqual(source, { id: "special", name: "Đặc sản" });
+  assert.equal(menuDisplayGroup("Cá kho nước dừa", { id: "fish", name: "Mực & cá" }), "fish");
+});
+
+test("food filters start with specialty, drinks stay separate and seasonal dishes are hidden", () => {
+  const { menuFilters, isDrinkGroup, categoryGroup, visibleMenuItems } = require("../.cache/tests/src/features/menu/category-icon.js");
+  const sources = [
+    { id: "seasonal", name: "Món theo mùa", visible: false },
+    { id: "special", name: "Đặc sản" },
+    { id: "shared", name: "Món dùng chung" },
+    { id: "drink", name: "Nước ép" },
+    { id: "other", name: "Món khác" },
+  ];
+  const items = sources.slice(1).map((c) => ({ id: c.id, categoryId: c.id, name: c.name, status: "AVAILABLE" }));
+  items.push({ id: "old", categoryId: "seasonal", name: "Món cũ", status: "DISCONTINUED" });
+  const before = JSON.stringify({ sources, items });
+  const filters = menuFilters(items, sources);
+  assert.deepEqual(filters.filter((c) => !isDrinkGroup(c.id)).map((c) => c.id), ["all", "specialty", "sharing", "category:other"]);
+  assert.deepEqual(filters.filter((c) => isDrinkGroup(c.id)).map((c) => c.id), ["water"]);
+  assert.equal(categoryGroup("Món chia sẻ"), "sharing");
+  assert.equal(JSON.stringify({ sources, items }), before);
+  for (const status of ["AVAILABLE", "SOLD_OUT"]) {
+    items[items.length - 1].status = status;
+    assert.ok(!menuFilters(items, sources).some((c) => c.id === "category:seasonal"));
+    assert.ok(!visibleMenuItems(items, sources).some((i) => i.categoryId === "seasonal"));
+  }
+});
+
+test("mixed beer and water categories split known drinks and preserve unknown source", () => {
+  const { menuDisplayGroup } = require("../.cache/tests/src/features/menu/category-icon.js");
+  const source = { id: "mixed", name: "Bia & nước suối" };
+  for (const name of ["Nước suối", "Aquafina", "LaVie", "Nước ép cam", "Dừa tươi"])
+    assert.equal(menuDisplayGroup(name, source), "water");
+  for (const name of ["Tiger", "Heineken", "Bia Sài Gòn", "333"])
+    assert.equal(menuDisplayGroup(name, source), "alcohol");
+  assert.equal(menuDisplayGroup("Chai đặc biệt", source), "category:mixed");
 });
