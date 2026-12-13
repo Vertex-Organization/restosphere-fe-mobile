@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Platform, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { colors } from "@/theme";
-import { dateLabel, timeLabel } from "@/utils/dates";
+import { dayKey, timeLabel } from "@/utils/dates";
 import { Button } from "./button";
 import { ui } from "./styles";
 export interface DateFieldProps {
@@ -31,7 +31,8 @@ export function DateField({
   trailing,
 }: DateFieldProps) {
   const [open, setOpen] = useState(false);
-  const formatted = mode === "date" ? dateLabel(value) : timeLabel(value);
+  const formatted =
+    mode === "date" ? dayKey(value).split("-").reverse().join("/") : timeLabel(value);
   return (
     <View style={{ gap: 6 }}>
       {!compact && <Text style={ui.label}>{label}</Text>}
