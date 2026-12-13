@@ -41,7 +41,7 @@ export function WorkspaceHeader({
         onPress={() => router.push(notificationsHref)}
         style={({ pressed }) => [
           styles.iconButton,
-          { backgroundColor: pressed ? colors.surface : colors.white },
+          { backgroundColor: pressed ? colors.surface : "transparent" },
         ]}
       >
         <AppIcon name="notifications-outline" size={22} color={colors.ink} />
