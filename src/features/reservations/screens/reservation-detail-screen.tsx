@@ -5,6 +5,7 @@ import { Text } from "@/components/ui/text";
 import { PaymentQr } from "@/components/ui/payment-qr";
 import { Screen } from "@/components/layout/screen";
 import {
+  AppIcon,
   Button,
   ConfirmDialog,
   DetailRow,
@@ -21,6 +22,7 @@ import { useOpenInStack } from "../hooks/use-open-in-stack";
 import { SOURCE_LABELS } from "../labels";
 import {
   getReservationActions,
+  guestChanges,
   needsGuestCall,
   preorderLines,
   reservationTableIds,
@@ -55,6 +57,7 @@ export default function ReservationDetailScreen() {
         />
       </Screen>
     );
+  const changes = guestChanges(r);
   const tables = reservationTableIds(r)
     .map((tableId) => state.tables.find((t) => t.id === tableId))
     .filter((t) => !!t);
@@ -119,6 +122,43 @@ export default function ReservationDetailScreen() {
           </Text>
         ) : null}
       </View>
+      {changes.length > 0 && (
+        <View
+          accessibilityLabel={`Khách đã tự đổi thông tin ${changes.length} lần`}
+          style={[
+            ui.panel,
+            { gap: 8, backgroundColor: colors.infoSoft, borderColor: colors.infoBorder },
+          ]}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <AppIcon name="create-outline" size={16} color={colors.info} />
+            <Text style={[ui.label, { color: colors.info, flex: 1 }]}>
+              Khách đã tự đổi thông tin{changes.length > 1 ? ` (${changes.length} lần)` : ""}
+            </Text>
+          </View>
+          {changes.map((change, index) => (
+            <View
+              key={change.at}
+              style={{
+                gap: 2,
+                paddingTop: index ? 8 : 0,
+                borderTopWidth: index ? 1 : 0,
+                borderTopColor: colors.infoBorder,
+              }}
+            >
+              <Text style={[ui.caption, { color: colors.info, fontFamily: fonts.medium }]}>
+                {index === 0 ? "Mới nhất · " : ""}
+                {dateTimeLabel(change.at)}
+              </Text>
+              {change.changes.map((line) => (
+                <Text key={line} style={ui.text}>
+                  • {line}
+                </Text>
+              ))}
+            </View>
+          ))}
+        </View>
+      )}
       {(r.deposit || !!preorderText) && (
         <View style={ui.panel}>
           {r.deposit && (

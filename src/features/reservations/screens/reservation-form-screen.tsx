@@ -136,10 +136,20 @@ function ReservationForm({
     setError("");
     setField("");
     try {
-      const id = r
-        ? (await run({ type: "edit", id: r.id, input }), r.id)
-        : await run({ type: "create", input });
-      if (id) router.replace(`/reception/reservations/${id}`);
+      if (r) {
+        await run({ type: "edit", id: r.id, input });
+        router.replace(`/reception/reservations/${r.id}`);
+        return;
+      }
+      const id = await run({ type: "create", input });
+      if (!id) return;
+      // Reception took this booking itself, so it needs no second approval: confirm it at once.
+      // A deposit still owed or no free table keeps it pending, as on the detail screen.
+      await run({ type: "confirm", id }).catch(() => undefined);
+      router.replace({
+        pathname: "/reception/bookings",
+        params: { day: dayKey(date), created: id },
+      });
     } catch (e) {
       setError((e as Error).message);
       setField(errorField(e) ?? "");
@@ -272,9 +282,7 @@ function ReservationForm({
           tableIds.length ? `Đã chọn ${tableIds.length} bàn · ${selectedCapacity} chỗ` : "Chọn bàn"
         }
       >
-        <Text style={ui.caption}>
-          Có thể chọn bàn ngay hoặc xếp bàn sau khi xác nhận lịch.
-        </Text>
+        <Text style={ui.caption}>Có thể chọn bàn ngay hoặc xếp bàn sau khi xác nhận lịch.</Text>
         {tableOptions.length === unavailableCount && (
           <Message kind="info">Không có bàn phù hợp với khu vực và khung giờ đã chọn.</Message>
         )}
@@ -310,10 +318,7 @@ function ReservationForm({
         )}
       </Section>
       {!!fieldError("tableId") && <Message>{fieldError("tableId")}</Message>}
-      <Button
-        title={r ? "Lưu thay đổi" : "Lưu đặt bàn"}
-        onPress={save}
-      />
+      <Button title={r ? "Lưu thay đổi" : "Lưu đặt bàn"} onPress={save} />
       <Button title="Hủy thao tác" variant="secondary" onPress={() => setDiscard(true)} />
       {discard && (
         <ConfirmDialog

@@ -58,6 +58,31 @@ const phoneKey = (raw: string) => {
   const phone = raw.replace(/[\s().-]/g, "");
   return phone.startsWith("+84") ? `0${phone.slice(3)}` : phone;
 };
+const GUEST_CHANGE_PREFIX = "Khách đổi:";
+export interface GuestChange {
+  at: string;
+  /** Each change on its own, e.g. "19:00 16/12/2026 → 20:00 16/12/2026" or "4 → 6 khách". */
+  changes: string[];
+}
+/** Changes the guest made themselves on the website (after an emailed code), newest first. */
+export function guestChanges(r: Pick<Reservation, "history">): GuestChange[] {
+  return r.history
+    .filter(
+      (event) =>
+        event.action === "guest-change" ||
+        (!event.action && event.text.startsWith(GUEST_CHANGE_PREFIX)),
+    )
+    .map((event) => ({
+      at: event.at,
+      changes: event.text
+        .replace(GUEST_CHANGE_PREFIX, "")
+        .split(" · ")
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1)),
+    }))
+    .sort((a, b) => b.at.localeCompare(a.at));
+}
 /** Other live bookings on the same phone whose time overlaps; a warning only, never a block. */
 export function samePhoneOverlaps(
   state: Pick<ReceptionState, "reservations">,

@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { FlatList, View } from "react-native";
 import { Screen } from "@/components/layout/screen";
@@ -19,7 +19,14 @@ import { selectReservations } from "../rules";
 
 export default function BookingsScreen() {
   const { state, now } = useApp();
-  const [day, setDay] = useState(dayKey(now));
+  // A booking just made on the form opens its day here, marked so reception can spot it.
+  const { day: createdDay, created } = useLocalSearchParams<{ day?: string; created?: string }>();
+  const [day, setDay] = useState(createdDay ?? dayKey(now));
+  const [shownCreated, setShownCreated] = useState(created);
+  if (created !== shownCreated) {
+    setShownCreated(created);
+    if (createdDay) setDay(createdDay);
+  }
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const data = selectReservations(state, day, query, status);
@@ -94,7 +101,9 @@ export default function BookingsScreen() {
             />
           </View>
         }
-        renderItem={({ item }) => <ReservationListItem reservation={item} />}
+        renderItem={({ item }) => (
+          <ReservationListItem reservation={item} justCreated={item.id === created} />
+        )}
         ListEmptyComponent={
           <EmptyState
             title={query || status ? "Không tìm thấy lịch phù hợp" : "Chưa có lịch trong ngày này"}

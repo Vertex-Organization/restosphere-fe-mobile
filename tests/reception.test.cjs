@@ -812,3 +812,25 @@ test("a rejected preorder dish is flagged so reception calls the guest", () => {
   assert.equal(rules.needsGuestCall([{ menuItemId: "a", quantity: 1, status: "READY" }]), false);
   assert.equal(rules.needsGuestCall(undefined), false);
 });
+
+test("a guest's own web changes are listed newest first, one line per change", () => {
+  const changes = rules.guestChanges({
+    history: [
+      { at: "2026-12-13T08:00:00Z", text: "Khách đặt bàn qua web", action: "CREATED" },
+      {
+        at: "2026-12-13T09:00:00Z",
+        text: "Khách đổi: 19:00 16/12/2026 → 20:00 16/12/2026 · 4 → 6 khách",
+        action: "guest-change",
+      },
+      { at: "2026-12-13T10:00:00Z", text: "Khách đổi: ghi chú mới" },
+    ],
+  });
+  assert.deepEqual(changes, [
+    { at: "2026-12-13T10:00:00Z", changes: ["Ghi chú mới"] },
+    {
+      at: "2026-12-13T09:00:00Z",
+      changes: ["19:00 16/12/2026 → 20:00 16/12/2026", "4 → 6 khách"],
+    },
+  ]);
+  assert.deepEqual(rules.guestChanges({ history: [{ at: "x", text: "Xác nhận" }] }), []);
+});

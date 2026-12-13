@@ -3,10 +3,10 @@ import { Text } from "@/components/ui/text";
 import { AppIcon, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { colors, fonts, radius, typography } from "@/theme";
-import { lateMinutes, timeLabel } from "@/utils/dates";
+import { dateTimeLabel, lateMinutes, timeLabel } from "@/utils/dates";
 import { useOpenInStack } from "../hooks/use-open-in-stack";
 import { STATUS_LABELS } from "../labels";
-import { reservationTableIds, samePhoneOverlaps, tableCodes } from "../rules";
+import { guestChanges, reservationTableIds, samePhoneOverlaps, tableCodes } from "../rules";
 import type { Reservation } from "../types";
 import { SourceTag, StatusBadge, statusTone } from "./status-badge";
 
@@ -15,8 +15,11 @@ export function ReservationListItem({
   onPress,
   trailing,
   compact = false,
+  justCreated = false,
 }: {
   reservation: Reservation;
+  /** The booking reception just made; marked so it stands out in the day's list. */
+  justCreated?: boolean;
   onPress?(): void;
   trailing?: React.ReactNode;
   compact?: boolean;
@@ -26,6 +29,8 @@ export function ReservationListItem({
   const late = r.status === "CONFIRMED" ? lateMinutes(r, now) : 0;
   const tone = statusTone(r.status);
   const tableIds = reservationTableIds(r);
+  // Only worth flagging while the booking is still ahead of reception.
+  const lastChange = ["PENDING", "CONFIRMED"].includes(r.status) ? guestChanges(r)[0] : undefined;
   const duplicates = ["PENDING", "CONFIRMED", "ARRIVED"].includes(r.status)
     ? samePhoneOverlaps(state, r, r.id)
     : [];
@@ -40,8 +45,8 @@ export function ReservationListItem({
         borderRadius: radius.control,
         borderCurve: "continuous",
         overflow: "hidden",
-        borderWidth: 1,
-        borderColor: colors.border,
+        borderWidth: justCreated ? 2 : 1,
+        borderColor: justCreated ? colors.primary : colors.border,
         borderLeftWidth: 3,
         borderLeftColor: late > 0 ? colors.warning : tone.ink,
       }}
@@ -122,6 +127,11 @@ export function ReservationListItem({
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <StatusBadge status={r.status} />
               <SourceTag source={r.source} />
+              {justCreated && (
+                <Text style={[ui.caption, { color: colors.primary, fontFamily: fonts.medium }]}>
+                  Vừa tạo
+                </Text>
+              )}
             </View>
             <Text style={[ui.caption, { fontVariant: ["tabular-nums"] }]}>{r.code}</Text>
           </View>
@@ -139,6 +149,14 @@ export function ReservationListItem({
             <AppIcon name="checkmark-circle-outline" size={14} color={colors.success} />
             <Text style={[ui.caption, { color: colors.success, flexShrink: 1 }]}>
               Đã cọc {r.deposit.amount.toLocaleString("vi-VN")}đ
+            </Text>
+          </View>
+        )}
+        {lastChange && (
+          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 5 }}>
+            <AppIcon name="create-outline" size={14} color={colors.info} />
+            <Text style={[ui.caption, { color: colors.info, flexShrink: 1 }]}>
+              Khách đổi lúc {dateTimeLabel(lastChange.at)}: {lastChange.changes.join(", ")}
             </Text>
           </View>
         )}
