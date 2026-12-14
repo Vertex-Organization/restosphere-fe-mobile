@@ -125,8 +125,8 @@ export function ReservationSummaryCard({
           accessibilityLabel={`Khách đã tự đổi thông tin ${changes.count} lần`}
           style={styles.notice}
         >
-          <AppIcon name="create-outline" size={16} color={colors.info} />
-          <Text style={[ui.caption, { color: colors.info, fontFamily: fonts.medium, flex: 1 }]}>
+          <AppIcon name="create-outline" size={16} color={colors.primary} />
+          <Text style={[ui.caption, { color: colors.ink, fontFamily: fonts.medium, flex: 1 }]}>
             Khách tự đổi{changes.count > 1 ? ` ${changes.count} lần` : ""} · gần nhất{" "}
             {dateTimeLabel(changes.lastAt)}
           </Text>
@@ -148,8 +148,8 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 2,
     paddingLeft: 10,
-    borderLeftWidth: 2,
-    borderLeftColor: colors.info,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.primary,
   },
   row: {
     flexDirection: "row",
@@ -160,7 +160,7 @@ const styles = StyleSheet.create({
   },
   // A changed value is two lines; its label lines up with the new value, not between the two.
   rowChanged: { alignItems: "flex-start", paddingVertical: 8 },
-  labelChanged: { paddingTop: 3 },
+  labelChanged: { paddingTop: 3, color: colors.primary, fontFamily: fonts.medium },
   rowLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   label: { ...StyleSheet.flatten(ui.caption), width: LABEL_WIDTH },
   value: {
@@ -177,8 +177,8 @@ const styles = StyleSheet.create({
     maxWidth: "100%",
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderWidth: 1,
-    borderColor: colors.ink,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
   },
-  chipText: { ...StyleSheet.flatten(ui.label), color: colors.ink },
+  chipText: { ...StyleSheet.flatten(ui.label), color: colors.primary, fontFamily: fonts.bold },
 });
