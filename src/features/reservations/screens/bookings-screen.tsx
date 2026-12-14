@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Animated, Easing, FlatList, Pressable, StyleSheet, View } from "react-native";
 import { Screen } from "@/components/layout/screen";
 import { AppIcon, DateField, EmptyState, SearchInput, ui } from "@/components/ui";
@@ -15,6 +15,66 @@ import {
   selectReservations,
   type BookingFilter,
 } from "../rules";
+
+const CELL_HEIGHT = 54;
+
+/** Pops in on its side; the circular arrow turns once before the day jumps back. */
+function TodayButton({ fromLeft, onPress }: { fromLeft: boolean; onPress(): void }) {
+  const [appear] = useState(() => new Animated.Value(0));
+  const [spin] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    Animated.spring(appear, {
+      toValue: 1,
+      damping: 14,
+      stiffness: 240,
+      useNativeDriver: true,
+    }).start();
+  }, [appear]);
+  return (
+    <Animated.View
+      style={{
+        opacity: appear,
+        transform: [
+          {
+            translateX: appear.interpolate({
+              inputRange: [0, 1],
+              outputRange: [fromLeft ? -16 : 16, 0],
+            }),
+          },
+          { scale: appear.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) },
+        ],
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Về hôm nay"
+        onPress={() => {
+          spin.setValue(0);
+          Animated.timing(spin, {
+            toValue: 1,
+            duration: 260,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }).start();
+          // Let the arrow turn before the button goes away with the jump back to today.
+          setTimeout(onPress, 180);
+        }}
+        style={({ pressed }) => [styles.today, pressed && styles.pressed]}
+      >
+        <Animated.View
+          style={{
+            transform: [
+              { rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] }) },
+            ],
+          }}
+        >
+          <AppIcon name="refresh" size={16} color={colors.white} />
+        </Animated.View>
+        <Text style={styles.todayText}>Hôm nay</Text>
+      </Pressable>
+    </Animated.View>
+  );
+}
 
 const WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 /** "Hôm nay · T3, 15/12" style label for the day bar; the year only when it is not this one. */
@@ -40,10 +100,14 @@ export default function BookingsScreen() {
   const [filter, setFilter] = useState<BookingFilter>("ALL");
   const [direction, setDirection] = useState(1);
   const [enter] = useState(() => new Animated.Value(1));
+  const [cellWidth, setCellWidth] = useState(0);
+  // The dark block behind the chosen filter glides to the next one.
+  const [highlight] = useState(() => new Animated.ValueXY({ x: 0, y: 0 }));
   if (created !== shownCreated) {
     setShownCreated(created);
     if (createdDay) setDay(createdDay);
     setFilter("ALL");
+    highlight.setValue({ x: 0, y: 0 });
   }
 
   // Search narrows the day first; the chips then split what is left.
@@ -67,6 +131,12 @@ export default function BookingsScreen() {
     const index = (key: BookingFilter) => BOOKING_FILTERS.findIndex((f) => f.key === key);
     setFilter(next);
     slideIn(index(next) > index(filter) ? 1 : -1);
+    Animated.spring(highlight, {
+      toValue: { x: (index(next) % 4) * cellWidth, y: Math.floor(index(next) / 4) * CELL_HEIGHT },
+      damping: 18,
+      stiffness: 260,
+      useNativeDriver: true,
+    }).start();
   };
   const goTo = (next: string) => {
     if (next === day) return;
@@ -75,17 +145,7 @@ export default function BookingsScreen() {
   };
 
   // "Hôm nay" sits on the side today lies on, away from the arrow just pressed.
-  const todayButton = (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Về hôm nay"
-      onPress={() => goTo(today)}
-      style={({ pressed }) => [styles.today, pressed && styles.pressed]}
-    >
-      <AppIcon name="refresh" size={16} color={colors.white} />
-      <Text style={styles.todayText}>Hôm nay</Text>
-    </Pressable>
-  );
+  const todayButton = <TodayButton fromLeft={day > today} onPress={() => goTo(today)} />;
   const filterLabel = BOOKING_FILTERS.find((f) => f.key === filter)?.label ?? "";
   return (
     <Screen tabbed scroll={false}>
@@ -107,7 +167,22 @@ export default function BookingsScreen() {
             >
               <AppIcon name="chevron-back" size={20} color={colors.ink} />
             </Pressable>
-            <View style={styles.dayPick}>
+            <Animated.View
+              style={[
+                styles.dayPick,
+                {
+                  opacity: enter.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] }),
+                  transform: [
+                    {
+                      translateX: enter.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [direction * 14, 0],
+                      }),
+                    },
+                  ],
+                },
+              ]}
+            >
               <DateField
                 compact
                 bare
@@ -116,7 +191,7 @@ export default function BookingsScreen() {
                 value={new Date(`${day}T12:00:00`)}
                 onChange={(d) => goTo(dayKey(d))}
               />
-            </View>
+            </Animated.View>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Ngày sau"
@@ -134,7 +209,24 @@ export default function BookingsScreen() {
         </View>
       </View>
       <View style={[ui.content, styles.gridWrap]}>
-        <View style={styles.grid}>
+        <View
+          style={styles.grid}
+          onLayout={(e) => {
+            const width = (e.nativeEvent.layout.width - 3) / 4;
+            const index = BOOKING_FILTERS.findIndex((f) => f.key === filter);
+            setCellWidth(width);
+            highlight.setValue({ x: (index % 4) * width, y: Math.floor(index / 4) * CELL_HEIGHT });
+          }}
+        >
+          {cellWidth > 0 && (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.highlight,
+                { width: cellWidth, transform: highlight.getTranslateTransform() },
+              ]}
+            />
+          )}
           {BOOKING_FILTERS.map((f, index) => {
             const active = f.key === filter;
             const empty = !counts[f.key];
@@ -150,7 +242,6 @@ export default function BookingsScreen() {
                   index % 4 === 3 && { borderRightWidth: 0 },
                   index >= 4 && { borderBottomWidth: 0 },
                   pressed && !active && styles.cellPressed,
-                  active && styles.cellActive,
                 ]}
               >
                 <Text
@@ -245,6 +336,7 @@ const styles = StyleSheet.create({
   stepPressed: { backgroundColor: colors.surface },
   dayPick: { flex: 1, minWidth: 0, justifyContent: "center" },
   today: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
@@ -260,9 +352,16 @@ const styles = StyleSheet.create({
     borderColor: colors.ink,
     backgroundColor: colors.white,
   },
+  highlight: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    height: CELL_HEIGHT,
+    backgroundColor: colors.ink,
+  },
   cell: {
     width: "25%",
-    minHeight: 54,
+    height: CELL_HEIGHT,
     paddingVertical: 6,
     paddingHorizontal: 2,
     alignItems: "center",
@@ -273,7 +372,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   cellPressed: { backgroundColor: colors.surface },
-  cellActive: { backgroundColor: colors.ink },
   cellCount: {
     fontSize: 18,
     lineHeight: 22,
