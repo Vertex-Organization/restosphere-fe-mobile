@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
-import { useEffect, useState } from "react";
-import { Linking, Modal, Pressable, Share, StyleSheet, View } from "react-native";
+import { type ReactNode, useEffect, useState } from "react";
+import { Animated, Easing, Linking, Modal, Pressable, Share, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/text";
 import { PaymentQr } from "@/components/ui/payment-qr";
@@ -51,6 +51,40 @@ const ACTION_ICONS: Record<ReservationAction, IconName> = {
   "no-show": "person-remove-outline",
 };
 const DANGER: ReservationAction[] = ["reject", "cancel", "no-show"];
+
+/** Rises 12px into place while fading in; blocks lower on the page start a little later. */
+function Appear({
+  delay = 0,
+  rise = 12,
+  children,
+}: {
+  delay?: number;
+  rise?: number;
+  children: ReactNode;
+}) {
+  const [shown] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    Animated.timing(shown, {
+      toValue: 1,
+      duration: 220,
+      delay,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [shown, delay]);
+  return (
+    <Animated.View
+      style={{
+        opacity: shown,
+        transform: [
+          { translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [rise, 0] }) },
+        ],
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
+}
 
 /** Label on the left, value on the right; tappable rows end in a chevron. */
 function InfoRow({ label, value, onPress }: { label: string; value: string; onPress?(): void }) {
@@ -214,13 +248,17 @@ export default function ReservationDetailScreen() {
     <View style={{ gap: 8 }}>
       {error && <Message>{error}</Message>}
       {primaryAction && (
-        <Button title={ACTION_LABELS[primaryAction]} onPress={() => act(primaryAction)} />
+        <Appear key={primaryAction} delay={120} rise={16}>
+          <Button title={ACTION_LABELS[primaryAction]} onPress={() => act(primaryAction)} />
+        </Appear>
       )}
     </View>
   );
   return (
     <Screen contentContainerStyle={{ gap: 12, paddingTop: 10 }} footer={footer || undefined}>
-      <ReservationSummaryCard reservation={r} tableLabel={tableLabel} />
+      <Appear>
+        <ReservationSummaryCard reservation={r} tableLabel={tableLabel} />
+      </Appear>
       {needsGuestCall(r.preorder) && (
         <Message>Bếp đã từ chối một món đặt trước. Hãy gọi báo khách trước khi khách đến.</Message>
       )}
@@ -328,49 +366,53 @@ export default function ReservationDetailScreen() {
           />
         </Section>
       )}
-      <View style={[ui.panel, styles.details]}>
-        <InfoRow
-          label="Số khách thực tế"
-          value={r.actualGuests ? `${r.actualGuests} khách` : "Chưa đến"}
-        />
-        <InfoRow label="Thời lượng dự kiến" value={durationLabel(r.duration)} />
-        {tables.length ? (
-          tables.map((t, index) => (
+      <Appear delay={70}>
+        <View style={[ui.panel, styles.details]}>
+          <InfoRow
+            label="Số khách thực tế"
+            value={r.actualGuests ? `${r.actualGuests} khách` : "Chưa đến"}
+          />
+          <InfoRow label="Thời lượng dự kiến" value={durationLabel(r.duration)} />
+          {tables.length ? (
+            tables.map((t, index) => (
+              <InfoRow
+                key={t.id}
+                label={index === 0 ? "Bàn / khu vực" : ""}
+                // "Khu A · Trong nhà" -> "Khu A" keeps the row on one line.
+                value={[t.code, areaName(t.areaId)?.split("·")[0].trim()]
+                  .filter(Boolean)
+                  .join(" · ")}
+                onPress={() => openInStack("tables/[id]", t.id)}
+              />
+            ))
+          ) : (
+            <InfoRow label="Bàn / khu vực" value="Chưa gán bàn" />
+          )}
+          <InfoRow label="Khu vực mong muốn" value={areaName(r.areaId) ?? "Không yêu cầu"} />
+          <InfoRow label="Nguồn đặt bàn" value={SOURCE_LABELS[r.source]} />
+          {r.deposit && (
             <InfoRow
-              key={t.id}
-              label={index === 0 ? "Bàn / khu vực" : ""}
-              // "Khu A · Trong nhà" -> "Khu A" keeps the row on one line.
-              value={[t.code, areaName(t.areaId)?.split("·")[0].trim()].filter(Boolean).join(" · ")}
-              onPress={() => openInStack("tables/[id]", t.id)}
+              label="Tiền cọc"
+              value={
+                r.deposit.paidAt
+                  ? `${depositAmount} · đã nhận ${dateTimeLabel(r.deposit.paidAt)}`
+                  : `${depositAmount} · chưa nhận`
+              }
             />
-          ))
-        ) : (
-          <InfoRow label="Bàn / khu vực" value="Chưa gán bàn" />
-        )}
-        <InfoRow label="Khu vực mong muốn" value={areaName(r.areaId) ?? "Không yêu cầu"} />
-        <InfoRow label="Nguồn đặt bàn" value={SOURCE_LABELS[r.source]} />
-        {r.deposit && (
-          <InfoRow
-            label="Tiền cọc"
-            value={
-              r.deposit.paidAt
-                ? `${depositAmount} · đã nhận ${dateTimeLabel(r.deposit.paidAt)}`
-                : `${depositAmount} · chưa nhận`
-            }
-          />
-        )}
-        {preorder.map((line, index) => (
-          <InfoRow
-            key={`${line.text}-${index}`}
-            label={index === 0 ? "Món đặt trước" : ""}
-            value={`${line.text} · ${line.label}`}
-          />
-        ))}
-        {!!r.email && <InfoRow label="Email" value={r.email} />}
-        {!!r.occasion && <InfoRow label="Dịp đặc biệt" value={r.occasion} />}
-        {!!r.arrivedAt && <InfoRow label="Khách đến lúc" value={dateTimeLabel(r.arrivedAt)} />}
-        {!!r.reason && <InfoRow label="Lý do" value={r.reason} />}
-      </View>
+          )}
+          {preorder.map((line, index) => (
+            <InfoRow
+              key={`${line.text}-${index}`}
+              label={index === 0 ? "Món đặt trước" : ""}
+              value={`${line.text} · ${line.label}`}
+            />
+          ))}
+          {!!r.email && <InfoRow label="Email" value={r.email} />}
+          {!!r.occasion && <InfoRow label="Dịp đặc biệt" value={r.occasion} />}
+          {!!r.arrivedAt && <InfoRow label="Khách đến lúc" value={dateTimeLabel(r.arrivedAt)} />}
+          {!!r.reason && <InfoRow label="Lý do" value={r.reason} />}
+        </View>
+      </Appear>
       {depositOpen && r.deposit && (
         <ConfirmDialog
           title="Chuyển thu ngân thu cọc"

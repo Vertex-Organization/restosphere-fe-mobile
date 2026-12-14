@@ -1,4 +1,5 @@
-import { Linking, Pressable, StyleSheet, View } from "react-native";
+import { useState } from "react";
+import { Animated, Easing, Linking, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { AppIcon, ui } from "@/components/ui";
 import { colors, fonts, radius } from "@/theme";
@@ -33,6 +34,80 @@ function Fact({
 }
 
 /**
+ * "Gọi": the handset rings for a moment and a ring pulses out, then the phone's dialer opens
+ * with the number already typed in. Devices that cannot call get a short note instead.
+ */
+function CallButton({ phone, onNote }: { phone: string; onNote(text: string): void }) {
+  const [ring] = useState(() => new Animated.Value(0));
+  const [pulse] = useState(() => new Animated.Value(0));
+  const call = () => {
+    onNote("");
+    ring.setValue(0);
+    pulse.setValue(0);
+    Animated.parallel([
+      Animated.timing(ring, {
+        toValue: 1,
+        duration: 420,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+      Animated.timing(pulse, {
+        toValue: 1,
+        duration: 520,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+    ]).start(async () => {
+      const url = `tel:${phone.replace(/[^\d+]/g, "")}`;
+      try {
+        if (await Linking.canOpenURL(url)) await Linking.openURL(url);
+        else onNote(`Thiết bị này không gọi được. Hãy bấm số ${phone} trên điện thoại.`);
+      } catch {
+        onNote(`Thiết bị này không gọi được. Hãy bấm số ${phone} trên điện thoại.`);
+      }
+    });
+  };
+  return (
+    <View>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.halo,
+          {
+            opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0] }),
+            transform: [
+              { scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.5] }) },
+            ],
+          },
+        ]}
+      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Gọi ${phone}`}
+        onPress={call}
+        style={({ pressed }) => [styles.call, pressed && { transform: [{ scale: 0.96 }] }]}
+      >
+        <Animated.View
+          style={{
+            transform: [
+              {
+                rotate: ring.interpolate({
+                  inputRange: [0, 0.2, 0.4, 0.6, 0.8, 1],
+                  outputRange: ["0deg", "-18deg", "16deg", "-12deg", "8deg", "0deg"],
+                }),
+              },
+            ],
+          }}
+        >
+          <AppIcon name="call" size={15} color={colors.white} />
+        </Animated.View>
+        <Text style={styles.callText}>Gọi</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/**
  * The booking at a glance: guest, status and code, then date, time, party and table in a
  * 2×2 grid, then the phone with a call button. Fields the guest changed online are outlined.
  */
@@ -44,6 +119,7 @@ export function ReservationSummaryCard({
   tableLabel: string;
 }) {
   const changes = summarizeGuestChanges(r);
+  const [callNote, setCallNote] = useState("");
   // Changes that have no cell in the grid are listed under it.
   const extra = [
     changes?.area && `Khu vực (trước: ${changes.area.from})`,
@@ -93,17 +169,10 @@ export function ReservationSummaryCard({
           <Text selectable style={styles.phone}>
             {r.customer.phone}
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Gọi ${r.customer.phone}`}
-            onPress={() => Linking.openURL(`tel:${r.customer.phone}`)}
-            style={({ pressed }) => [styles.call, pressed && { opacity: 0.8 }]}
-          >
-            <AppIcon name="call" size={15} color={colors.white} />
-            <Text style={styles.callText}>Gọi</Text>
-          </Pressable>
+          <CallButton phone={r.customer.phone} onNote={setCallNote} />
         </View>
       )}
+      {!!callNote && <Text style={styles.callNote}>{callNote}</Text>}
     </View>
   );
 }
@@ -172,5 +241,15 @@ const styles = StyleSheet.create({
     borderRadius: radius.control,
     backgroundColor: colors.primary,
   },
+  halo: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    borderRadius: radius.control,
+    backgroundColor: colors.primary,
+  },
+  callNote: { ...StyleSheet.flatten(ui.caption), color: colors.warning, marginTop: -6 },
   callText: { fontSize: 14, lineHeight: 18, fontFamily: fonts.bold, color: colors.white },
 });
