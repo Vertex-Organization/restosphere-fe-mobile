@@ -86,6 +86,33 @@ function Appear({
   );
 }
 
+const TAG_TONES = {
+  neutral: { ink: colors.muted, background: colors.surface },
+  info: { ink: colors.info, background: colors.infoSoft },
+  success: { ink: colors.success, background: colors.successSoft },
+  warning: { ink: colors.warning, background: colors.warningSoft },
+  danger: { ink: colors.danger, background: colors.dangerSoft },
+} as const;
+
+/** Small status label; the colour carries the state. */
+function Tag({
+  tone,
+  icon,
+  children,
+}: {
+  tone: keyof typeof TAG_TONES;
+  icon?: IconName;
+  children: ReactNode;
+}) {
+  const t = TAG_TONES[tone];
+  return (
+    <View style={[styles.tag, { backgroundColor: t.background }]}>
+      {icon && <AppIcon name={icon} size={14} color={t.ink} />}
+      <Text style={[styles.tagText, { color: t.ink }]}>{children}</Text>
+    </View>
+  );
+}
+
 /** Label on the left, value on the right; tappable rows end in a chevron. */
 function InfoRow({ label, value, onPress }: { label: string; value: string; onPress?(): void }) {
   const body = (
@@ -262,12 +289,6 @@ export default function ReservationDetailScreen() {
       {needsGuestCall(r.preorder) && (
         <Message>Bếp đã từ chối một món đặt trước. Hãy gọi báo khách trước khi khách đến.</Message>
       )}
-      {awaitingDeposit && (
-        <Message kind="info">
-          Hạn thu cọc {dateTimeLabel(r.deposit!.dueAt)}. Thu tiền mặt tại quầy thu ngân. Cọc không
-          hoàn khi hủy hoặc không đến.
-        </Message>
-      )}
       {duplicates.length > 0 && (
         <Message>
           Cùng số điện thoại có lịch trùng giờ:{" "}
@@ -295,79 +316,132 @@ export default function ReservationDetailScreen() {
           <Text style={ui.text}>{[r.notes, r.specialRequests].filter(Boolean).join("\n")}</Text>
         </View>
       )}
-      {awaitingDeposit && actions.length > 0 && (
-        <Section title="Thu cọc">
-          {r.deposit?.cashRequestedAt && (
-            <Message kind="info">Đã chuyển thu ngân thu cọc tiền mặt.</Message>
-          )}
-          <Button
-            title="Tạo link thu cọc payOS"
-            disabled={busy}
-            onPress={async () => {
-              try {
-                await run({ type: "deposit-link", id: r.id });
-              } catch (e) {
-                fail(e);
-              }
-            }}
-          />
-          {!!r.deposit?.payos?.checkoutUrl && (
-            <>
-              <PaymentQr value={r.deposit.payos.qrCode || r.deposit.payos.checkoutUrl} />
-              <Text selectable style={ui.text}>
-                {r.deposit.payos.checkoutUrl}
+      {r.deposit && (
+        <Appear delay={40}>
+          <View style={[ui.panel, styles.block]}>
+            <View style={styles.blockHead}>
+              <Text style={styles.blockTitle}>Tiền cọc</Text>
+              <Tag tone={r.deposit.paidAt ? "success" : "warning"}>
+                {r.deposit.paidAt ? "Đã nhận" : "Chưa nhận"}
+              </Tag>
+            </View>
+            <View style={{ gap: 2 }}>
+              <Text style={styles.amount}>{depositAmount}</Text>
+              <Text style={ui.caption}>
+                {r.deposit.paidAt
+                  ? `Nhận lúc ${dateTimeLabel(r.deposit.paidAt)}`
+                  : `Hạn thu: ${dateTimeLabel(r.deposit.dueAt)} · không hoàn khi khách hủy hoặc không đến`}
               </Text>
-              <Button
-                title="Gửi link cho khách (Zalo / SMS)"
-                onPress={async () => {
-                  try {
-                    await Share.share({
-                      message: `Thanh toán cọc đặt bàn ${r.code}: ${r.deposit!.payos!.checkoutUrl}`,
-                    });
-                  } catch (e) {
-                    fail(e);
-                  }
-                }}
-              />
-              <Text style={ui.muted}>Hoặc nhấn giữ liên kết để sao chép.</Text>
-              <Button
-                title="Mở thanh toán payOS / QR"
-                variant="secondary"
-                onPress={async () => {
-                  try {
-                    await Linking.openURL(r.deposit!.payos!.checkoutUrl);
-                  } catch (e) {
-                    fail(e);
-                  }
-                }}
-              />
-              <Button
-                title="Kiểm tra lại"
-                disabled={busy}
-                variant="secondary"
-                onPress={async () => {
-                  try {
-                    await changeSession({
-                      type: "refresh-payment",
-                      paymentId: r.deposit!.payos!.paymentId,
-                    });
-                  } catch (e) {
-                    fail(e);
-                  }
-                }}
-              />
-            </>
-          )}
-          <Button
-            title="Chuyển thu ngân thu cọc tiền mặt"
-            disabled={busy}
-            variant="secondary"
-            onPress={() => setDepositOpen(true)}
-          />
-        </Section>
+            </View>
+            {!!r.deposit.cashRequestedAt && !r.deposit.paidAt && (
+              <Tag tone="info" icon="cash-outline">
+                Đã chuyển thu ngân thu tiền mặt
+              </Tag>
+            )}
+            {awaitingDeposit && actions.length > 0 && (
+              <>
+                <View style={styles.pair}>
+                  <View style={{ flex: 1 }}>
+                    <Button
+                      title={r.deposit.payos?.checkoutUrl ? "Tạo lại link" : "Link payOS"}
+                      disabled={busy}
+                      onPress={async () => {
+                        try {
+                          await run({ type: "deposit-link", id: r.id });
+                        } catch (e) {
+                          fail(e);
+                        }
+                      }}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Button
+                      title="Thu tiền mặt"
+                      disabled={busy}
+                      variant="secondary"
+                      onPress={() => setDepositOpen(true)}
+                    />
+                  </View>
+                </View>
+                {!!r.deposit?.payos?.checkoutUrl && (
+                  <View style={styles.payos}>
+                    <Text style={ui.caption}>Khách quét mã hoặc mở link để chuyển cọc</Text>
+                    <PaymentQr
+                      size={168}
+                      value={r.deposit.payos.qrCode || r.deposit.payos.checkoutUrl}
+                    />
+                    <Button
+                      title="Gửi link cho khách (Zalo / SMS)"
+                      onPress={async () => {
+                        try {
+                          await Share.share({
+                            message: `Thanh toán cọc đặt bàn ${r.code}: ${r.deposit!.payos!.checkoutUrl}`,
+                          });
+                        } catch (e) {
+                          fail(e);
+                        }
+                      }}
+                    />
+                    <View style={styles.pair}>
+                      <View style={{ flex: 1 }}>
+                        <Button
+                          title="Mở payOS"
+                          variant="secondary"
+                          onPress={async () => {
+                            try {
+                              await Linking.openURL(r.deposit!.payos!.checkoutUrl);
+                            } catch (e) {
+                              fail(e);
+                            }
+                          }}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Button
+                          title="Kiểm tra lại"
+                          disabled={busy}
+                          variant="secondary"
+                          onPress={async () => {
+                            try {
+                              await changeSession({
+                                type: "refresh-payment",
+                                paymentId: r.deposit!.payos!.paymentId,
+                              });
+                            } catch (e) {
+                              fail(e);
+                            }
+                          }}
+                        />
+                      </View>
+                    </View>
+                  </View>
+                )}
+              </>
+            )}
+          </View>
+        </Appear>
+      )}
+      {preorder.length > 0 && (
+        <Appear delay={60}>
+          <View style={[ui.panel, styles.block]}>
+            <View style={styles.blockHead}>
+              <Text style={styles.blockTitle}>Món đặt trước</Text>
+              <Text style={ui.caption}>{preorder.length} món</Text>
+            </View>
+            {preorder.map((line, index) => (
+              <View key={`${line.text}-${index}`} style={styles.dish}>
+                <Text style={styles.dishName}>{line.text.replace(/ x (\d+)$/, " × $1")}</Text>
+                <Tag tone={line.tone}>{line.label}</Tag>
+              </View>
+            ))}
+          </View>
+        </Appear>
       )}
       <Appear delay={70}>
         <View style={[ui.panel, styles.details]}>
+          <Text style={[styles.blockTitle, { paddingTop: 8, paddingBottom: 2 }]}>
+            Thông tin đặt bàn
+          </Text>
           <InfoRow
             label="Số khách thực tế"
             value={r.actualGuests ? `${r.actualGuests} khách` : "Chưa đến"}
@@ -390,23 +464,6 @@ export default function ReservationDetailScreen() {
           )}
           <InfoRow label="Khu vực mong muốn" value={areaName(r.areaId) ?? "Không yêu cầu"} />
           <InfoRow label="Nguồn đặt bàn" value={SOURCE_LABELS[r.source]} />
-          {r.deposit && (
-            <InfoRow
-              label="Tiền cọc"
-              value={
-                r.deposit.paidAt
-                  ? `${depositAmount} · đã nhận ${dateTimeLabel(r.deposit.paidAt)}`
-                  : `${depositAmount} · chưa nhận`
-              }
-            />
-          )}
-          {preorder.map((line, index) => (
-            <InfoRow
-              key={`${line.text}-${index}`}
-              label={index === 0 ? "Món đặt trước" : ""}
-              value={`${line.text} · ${line.label}`}
-            />
-          ))}
           {!!r.email && <InfoRow label="Email" value={r.email} />}
           {!!r.occasion && <InfoRow label="Dịp đặc biệt" value={r.occasion} />}
           {!!r.arrivedAt && <InfoRow label="Khách đến lúc" value={dateTimeLabel(r.arrivedAt)} />}
@@ -484,6 +541,40 @@ export default function ReservationDetailScreen() {
 const styles = StyleSheet.create({
   note: { gap: 4, backgroundColor: colors.warningSoft, borderColor: colors.warningSoft },
   details: { gap: 0, paddingVertical: 4 },
+  block: { gap: 12 },
+  blockHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  blockTitle: { fontSize: 16, lineHeight: 22, fontFamily: fonts.bold, color: colors.ink },
+  amount: {
+    fontSize: 22,
+    lineHeight: 28,
+    fontFamily: fonts.bold,
+    color: colors.ink,
+    fontVariant: ["tabular-nums"],
+  },
+  pair: { flexDirection: "row", gap: 8 },
+  payos: {
+    gap: 10,
+    padding: 12,
+    borderRadius: radius.control,
+    backgroundColor: colors.background,
+  },
+  dish: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  dishName: { flex: 1, fontSize: 15, lineHeight: 21, fontFamily: fonts.medium, color: colors.ink },
+  tag: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.badge,
+  },
+  tagText: { fontSize: 12, lineHeight: 16, fontFamily: fonts.bold },
   row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, paddingVertical: 8 },
   rowLabel: { ...StyleSheet.flatten(ui.caption), color: colors.muted, width: 128 },
   rowValue: {
