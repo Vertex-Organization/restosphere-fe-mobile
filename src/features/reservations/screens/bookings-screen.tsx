@@ -82,7 +82,7 @@ export default function BookingsScreen() {
       onPress={() => goTo(today)}
       style={({ pressed }) => [styles.today, pressed && styles.pressed]}
     >
-      <AppIcon name={day > today ? "play-back" : "play-forward"} size={12} color={colors.white} />
+      <AppIcon name="refresh" size={16} color={colors.white} />
       <Text style={styles.todayText}>Hôm nay</Text>
     </Pressable>
   );
