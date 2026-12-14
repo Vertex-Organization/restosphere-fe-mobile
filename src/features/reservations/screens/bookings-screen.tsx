@@ -1,8 +1,8 @@
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Animated, Easing, FlatList, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Animated, Easing, FlatList, Pressable, StyleSheet, View } from "react-native";
 import { Screen } from "@/components/layout/screen";
-import { DateField, EmptyState, IconButton, SearchInput, ui } from "@/components/ui";
+import { AppIcon, DateField, EmptyState, SearchInput, ui } from "@/components/ui";
 import { Text } from "@/components/ui/text";
 import { useApp } from "@/store/app-store";
 import { colors, fonts } from "@/theme";
@@ -15,6 +15,19 @@ import {
   selectReservations,
   type BookingFilter,
 } from "../rules";
+
+const WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+/** "Hôm nay · T3, 15/12" style label for the day bar; the year only when it is not this one. */
+function dayTitle(day: string, today: string) {
+  const [y, m, d] = day.split("-").map(Number);
+  const weekday = WEEKDAYS[new Date(y, m - 1, d).getDay()];
+  const year = y === Number(today.slice(0, 4)) ? "" : `/${y}`;
+  const date = `${weekday}, ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}${year}`;
+  if (day === today) return `Hôm nay · ${date}`;
+  if (day === shiftDay(today, 1)) return `Ngày mai · ${date}`;
+  if (day === shiftDay(today, -1)) return `Hôm qua · ${date}`;
+  return date;
+}
 
 export default function BookingsScreen() {
   const { state, now } = useApp();
@@ -71,74 +84,80 @@ export default function BookingsScreen() {
           onChangeText={setQuery}
           placeholder="Tên, SĐT, mã lịch…"
         />
-        <DateField
-          compact
-          label="Ngày đặt bàn"
-          value={new Date(`${day}T12:00:00`)}
-          onChange={(d) => goTo(dayKey(d))}
-          leading={
-            <IconButton
-              icon="chevron-back"
-              label="Ngày trước"
+        <View style={styles.dayRow}>
+          <View style={styles.dayBar}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Ngày trước"
               onPress={() => goTo(shiftDay(day, -1))}
-            />
-          }
-          trailing={
-            <>
-              <IconButton
-                icon="chevron-forward"
-                label="Ngày sau"
-                onPress={() => goTo(shiftDay(day, 1))}
+              style={({ pressed }) => [styles.dayStep, pressed && styles.stepPressed]}
+            >
+              <AppIcon name="chevron-back" size={20} color={colors.ink} />
+            </Pressable>
+            <View style={styles.dayPick}>
+              <DateField
+                compact
+                bare
+                label="Ngày đặt bàn"
+                displayText={dayTitle(day, today)}
+                value={new Date(`${day}T12:00:00`)}
+                onChange={(d) => goTo(dayKey(d))}
               />
-              {day !== today && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Về hôm nay"
-                  onPress={() => goTo(today)}
-                  style={({ pressed }) => [styles.today, pressed && styles.pressed]}
-                >
-                  <Text style={styles.todayText}>Hôm nay</Text>
-                </Pressable>
-              )}
-            </>
-          }
-        />
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Ngày sau"
+              onPress={() => goTo(shiftDay(day, 1))}
+              style={({ pressed }) => [
+                styles.dayStep,
+                styles.dayStepRight,
+                pressed && styles.stepPressed,
+              ]}
+            >
+              <AppIcon name="chevron-forward" size={20} color={colors.ink} />
+            </Pressable>
+          </View>
+          {day !== today && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Về hôm nay"
+              onPress={() => goTo(today)}
+              style={({ pressed }) => [styles.today, pressed && styles.pressed]}
+            >
+              <Text style={styles.todayText}>Hôm nay</Text>
+            </Pressable>
+          )}
+        </View>
       </View>
-      <View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={[ui.content, styles.chips]}
-        >
-          {BOOKING_FILTERS.map((f) => {
-            const active = f.key === filter;
-            return (
-              <Pressable
-                key={f.key}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={`${f.label}, ${counts[f.key]} lịch`}
-                onPress={() => pick(f.key)}
-                style={({ pressed }) => [
-                  styles.chip,
-                  active && styles.chipActive,
-                  pressed && styles.pressed,
+      <View style={[ui.content, styles.chips]}>
+        {BOOKING_FILTERS.map((f) => {
+          const active = f.key === filter;
+          return (
+            <Pressable
+              key={f.key}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={`${f.label}, ${counts[f.key]} lịch`}
+              onPress={() => pick(f.key)}
+              style={({ pressed }) => [
+                styles.chip,
+                active && styles.chipActive,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={[styles.chipText, active && { color: colors.white }]}>{f.label}</Text>
+              <Text
+                style={[
+                  styles.chipCount,
+                  active && { color: colors.white },
+                  !counts[f.key] && !active && { color: colors.subtle },
                 ]}
               >
-                <Text style={[styles.chipText, active && { color: colors.white }]}>{f.label}</Text>
-                <Text
-                  style={[
-                    styles.chipCount,
-                    active && { color: colors.white },
-                    !counts[f.key] && !active && { color: colors.subtle },
-                  ]}
-                >
-                  {counts[f.key]}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+                {counts[f.key]}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
       <Animated.View
         style={{
@@ -186,28 +205,54 @@ export default function BookingsScreen() {
 
 const styles = StyleSheet.create({
   head: { paddingTop: 0, paddingBottom: 10, gap: 8, flexGrow: 0 },
-  today: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    justifyContent: "center",
+  dayRow: { flexDirection: "row", alignItems: "stretch", gap: 6 },
+  dayBar: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 46,
+    flexDirection: "row",
+    alignItems: "stretch",
     borderWidth: 1.5,
     borderColor: colors.ink,
     backgroundColor: colors.white,
   },
-  todayText: { fontSize: 14, lineHeight: 18, fontFamily: fonts.bold, color: colors.ink },
-  chips: { paddingTop: 0, paddingBottom: 10, flexDirection: "row", gap: 6, width: "auto" },
-  chip: {
-    minHeight: 38,
+  dayStep: {
+    width: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRightWidth: 1,
+    borderRightColor: colors.border,
+  },
+  dayStepRight: { borderRightWidth: 0, borderLeftWidth: 1, borderLeftColor: colors.border },
+  stepPressed: { backgroundColor: colors.surface },
+  dayPick: { flex: 1, minWidth: 0, justifyContent: "center" },
+  today: {
     flexDirection: "row",
     alignItems: "center",
+    paddingHorizontal: 10,
+    backgroundColor: colors.ink,
+  },
+  todayText: { fontSize: 14, lineHeight: 18, fontFamily: fonts.bold, color: colors.white },
+  chips: {
+    paddingTop: 0,
+    paddingBottom: 10,
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: 6,
-    paddingHorizontal: 12,
+    flexGrow: 0,
+  },
+  chip: {
+    minHeight: 34,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.white,
   },
   chipActive: { backgroundColor: colors.ink, borderColor: colors.ink },
-  chipText: { fontSize: 14, lineHeight: 18, fontFamily: fonts.medium, color: colors.ink },
-  chipCount: { fontSize: 13, lineHeight: 18, fontFamily: fonts.bold, color: colors.ink },
+  chipText: { fontSize: 13, lineHeight: 17, fontFamily: fonts.medium, color: colors.ink },
+  chipCount: { fontSize: 13, lineHeight: 17, fontFamily: fonts.bold, color: colors.ink },
   pressed: { opacity: 0.7, transform: [{ scale: 0.97 }] },
 });

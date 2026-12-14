@@ -20,6 +20,8 @@ export function DateField({
   compact = false,
   leading,
   trailing,
+  displayText,
+  bare = false,
 }: DateFieldProps) {
   const dateOnly = mode === "date";
   const picker = useRef<HTMLInputElement>(null);
@@ -45,6 +47,15 @@ export function DateField({
     minWidth: 0,
     fontFamily: fonts.regular,
     colorScheme: "light",
+    ...(bare && {
+      border: 0,
+      borderRadius: 0,
+      background: "transparent",
+      textAlign: "center",
+      fontFamily: fonts.bold,
+      fontSize: 14,
+      padding: 0,
+    }),
   };
   return (
     <View style={{ gap: 6 }}>
@@ -60,7 +71,7 @@ export function DateField({
               type="text"
               readOnly
               inputMode="none"
-              value={dayMonthYear(value)}
+              value={displayText ?? dayMonthYear(value)}
               style={{ ...fieldStyle, cursor: "pointer" }}
               onClick={openPicker}
               onKeyDown={(event) => {
