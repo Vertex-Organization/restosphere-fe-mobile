@@ -1,5 +1,6 @@
 import { router, type Href } from "expo-router";
-import { Pressable, StyleSheet, View } from "react-native";
+import type { ReactNode } from "react";
+import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Text } from "@/components/ui/text";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BrandLogo } from "@/components/brand-logo";
@@ -15,15 +16,22 @@ export function WorkspaceHeader({
   notificationsHref,
   profileHref,
   compact = false,
+  separated = false,
+  accessory,
 }: {
   title: string;
   notificationsHref: Href;
   profileHref: Href;
   compact?: boolean;
+  /** Brand and actions on a white strip of their own; the page title sits below on the page. */
+  separated?: boolean;
+  /** Optional control shown at the end of the page-title row (separated header only). */
+  accessory?: ReactNode;
 }) {
   const { state } = useApp();
   const insets = useSafeAreaInsets();
   const wide = useWideLayout();
+  const { width } = useWindowDimensions();
   const unread =
     state.session?.role === "WAITER"
       ? visibleNotifications(state).filter((n) => !n.readBy.includes(state.session!.id)).length
@@ -41,7 +49,7 @@ export function WorkspaceHeader({
         onPress={() => router.push(notificationsHref)}
         style={({ pressed }) => [
           styles.iconButton,
-          { backgroundColor: pressed ? colors.surface : colors.white },
+          { backgroundColor: pressed ? colors.surface : "transparent" },
         ]}
       >
         <AppIcon name="notifications-outline" size={22} color={colors.ink} />
@@ -55,12 +63,49 @@ export function WorkspaceHeader({
         accessibilityRole="button"
         accessibilityLabel="Mở thông tin cá nhân"
         onPress={() => router.navigate(profileHref)}
-        style={({ pressed }) => [styles.avatar, { opacity: pressed ? 0.65 : 1 }]}
+        style={({ pressed }) => [
+          styles.avatar,
+          separated && styles.avatarSolid,
+          { opacity: pressed ? 0.65 : 1 },
+        ]}
       >
-        <Text style={styles.initials}>{initials}</Text>
+        <Text style={[styles.initials, separated && { color: colors.white }]}>{initials}</Text>
       </Pressable>
     </View>
   );
+  const role = state.session && (
+    <View style={styles.role}>
+      <View style={styles.dot} />
+      <Text style={styles.roleText}>{ROLE_LABELS[state.session.role]}</Text>
+    </View>
+  );
+  if (separated)
+    return (
+      <View>
+        <View style={[styles.bar, { paddingTop: insets.top + 6 }]}>
+          <View style={[styles.inner, styles.topRow]}>
+            {wide ? (
+              role
+            ) : (
+              <View style={styles.brand}>
+                <BrandLogo width={132} />
+              </View>
+            )}
+            {/* Very small phones keep the logo and drop the role label rather than overlap. */}
+            {!wide && width >= 360 && role}
+            {actions}
+          </View>
+        </View>
+        <View style={styles.pageTitle}>
+          <View style={[styles.inner, styles.bottomRow]}>
+            <Text accessibilityRole="header" style={[styles.title, compact && typography.heading]}>
+              {title}
+            </Text>
+            {accessory}
+          </View>
+        </View>
+      </View>
+    );
   // On wide screens the sidebar already carries the brand and the role.
   if (wide)
     return (
@@ -86,12 +131,7 @@ export function WorkspaceHeader({
           <Text accessibilityRole="header" style={[styles.title, compact && typography.heading]}>
             {title}
           </Text>
-          {state.session && (
-            <View style={styles.role}>
-              <View style={styles.dot} />
-              <Text style={styles.roleText}>{ROLE_LABELS[state.session.role]}</Text>
-            </View>
-          )}
+          {role}
         </View>
       </View>
     </View>
@@ -131,7 +171,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.primaryBorder,
   },
-  initials: { color: colors.primary, fontSize: 14, fontFamily: fonts.medium },
+  avatarSolid: { backgroundColor: colors.primary, borderColor: colors.primary },
+  bar: {
+    backgroundColor: colors.white,
+    paddingHorizontal: layout.pagePadding,
+    paddingBottom: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  pageTitle: {
+    backgroundColor: colors.background,
+    paddingHorizontal: layout.pagePadding,
+    paddingTop: 14,
+    paddingBottom: 2,
+  },
+  initials: { color: colors.primary, fontSize: 14, fontFamily: fonts.bold },
   bottomRow: {
     flexDirection: "row",
     alignItems: "center",

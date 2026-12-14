@@ -50,7 +50,11 @@ export interface Reservation extends ReservationInput {
   handedOverAt?: string;
   reason?: string;
   deposit?: Deposit;
-  history: { at: string; text: string }[];
+  /**
+   * `action` names the event kind (e.g. `guest-change`); `byStaff` is false when the guest or the
+   * system did it. Older servers leave both out.
+   */
+  history: { at: string; text: string; action?: string; byStaff?: boolean }[];
 }
 export interface Deposit {
   /** Whole VND. */

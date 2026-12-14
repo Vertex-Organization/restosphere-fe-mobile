@@ -812,3 +812,264 @@ test("a rejected preorder dish is flagged so reception calls the guest", () => {
   assert.equal(rules.needsGuestCall([{ menuItemId: "a", quantity: 1, status: "READY" }]), false);
   assert.equal(rules.needsGuestCall(undefined), false);
 });
+
+test("a guest's own web changes are listed newest first, one line per change", () => {
+  const changes = rules.guestChanges({
+    history: [
+      { at: "2026-12-13T08:00:00Z", text: "Khách đặt bàn qua web", action: "CREATED" },
+      {
+        at: "2026-12-13T09:00:00Z",
+        text: "Khách đổi: 19:00 16/12/2026 → 20:00 16/12/2026 · 4 → 6 khách",
+        action: "guest-change",
+      },
+      { at: "2026-12-13T10:00:00Z", text: "Khách đổi: ghi chú mới" },
+    ],
+  });
+  assert.deepEqual(changes, [
+    { at: "2026-12-13T10:00:00Z", changes: ["Ghi chú mới"] },
+    {
+      at: "2026-12-13T09:00:00Z",
+      changes: ["19:00 16/12/2026 → 20:00 16/12/2026", "4 → 6 khách"],
+    },
+  ]);
+  assert.deepEqual(rules.guestChanges({ history: [{ at: "x", text: "Xác nhận" }] }), []);
+});
+
+test("a guest's changes mark each changed field with its value before the first change", () => {
+  const summary = rules.summarizeGuestChanges({
+    history: [
+      {
+        at: "2026-12-13T09:00:00Z",
+        text: "Khách đổi: 18:00 15/12/2026 → 19:30 15/12/2026 · 4 → 6 khách · ghi chú mới",
+        action: "guest-change",
+      },
+      {
+        at: "2026-12-13T10:00:00Z",
+        text: "Khách đổi: 19:30 15/12/2026 → 19:30 16/12/2026 · 6 → 8 khách · chờ lễ tân xếp lại bàn",
+        action: "guest-change",
+      },
+    ],
+  });
+  assert.equal(summary.count, 2);
+  assert.equal(summary.lastAt, "2026-12-13T10:00:00Z");
+  assert.deepEqual(summary.time, { from: "18:00" });
+  assert.deepEqual(summary.date, { from: "15/12/2026" });
+  assert.deepEqual(summary.guests, { from: "4" });
+  assert.equal(summary.note, true);
+  assert.deepEqual(summary.other, ["Chờ lễ tân xếp lại bàn"]);
+  assert.equal(rules.summarizeGuestChanges({ history: [] }), null);
+});
+
+test("dashboard queues: every pending booking oldest first, arrivals by time", () => {
+  const day = dayKey(now);
+  const at = (min) => addMinutes(now, min).toISOString();
+  const base = {
+    customer: { name: "A", phone: "0912345678" },
+    guests: 2,
+    duration: 90,
+    notes: "",
+    specialRequests: "",
+    source: "WEB",
+  };
+  const state = {
+    reservations: [
+      {
+        ...base,
+        id: "p-new",
+        code: "P1",
+        status: "PENDING",
+        startsAt: at(60),
+        history: [{ at: at(-10), text: "Tạo" }],
+      },
+      {
+        ...base,
+        id: "p-old",
+        code: "P2",
+        status: "PENDING",
+        startsAt: at(600),
+        history: [{ at: at(-300), text: "Tạo" }],
+      },
+      {
+        ...base,
+        id: "p-past",
+        code: "P3",
+        status: "PENDING",
+        startsAt: at(-1500),
+        history: [{ at: at(-2000), text: "Tạo" }],
+      },
+      { ...base, id: "c-late", code: "C1", status: "CONFIRMED", startsAt: at(-20), history: [] },
+      { ...base, id: "c-soon", code: "C2", status: "CONFIRMED", startsAt: at(30), history: [] },
+      {
+        ...base,
+        id: "c-in",
+        code: "C3",
+        status: "CONFIRMED",
+        startsAt: at(10),
+        arrivedAt: at(0),
+        history: [],
+      },
+      {
+        ...base,
+        id: "c-tomorrow",
+        code: "C4",
+        status: "CONFIRMED",
+        startsAt: at(1440),
+        history: [],
+      },
+    ],
+  };
+  assert.equal(day, dayKey(now));
+  assert.deepEqual(
+    rules.pendingQueue(state).map((r) => r.id),
+    ["p-past", "p-old", "p-new"],
+  );
+  assert.deepEqual(
+    rules.arrivalQueue(state, now).map((r) => r.id),
+    ["c-late", "c-soon"],
+  );
+});
+
+test("booking chips split guest and restaurant cancellations and sort per chip", () => {
+  const at = (min) => addMinutes(now, min).toISOString();
+  const base = {
+    customer: { name: "A", phone: "0912345678" },
+    guests: 2,
+    duration: 90,
+    notes: "",
+    specialRequests: "",
+    source: "WEB",
+  };
+  const list = [
+    {
+      ...base,
+      id: "p2",
+      code: "P2",
+      status: "PENDING",
+      startsAt: at(60),
+      history: [{ at: at(-5), text: "Tạo" }],
+    },
+    {
+      ...base,
+      id: "p1",
+      code: "P1",
+      status: "PENDING",
+      startsAt: at(120),
+      history: [{ at: at(-50), text: "Tạo" }],
+    },
+    { ...base, id: "c2", code: "C2", status: "CONFIRMED", startsAt: at(90), history: [] },
+    { ...base, id: "c1", code: "C1", status: "CONFIRMED", startsAt: at(30), history: [] },
+    {
+      ...base,
+      id: "g",
+      code: "G",
+      status: "CANCELLED",
+      startsAt: at(30),
+      history: [{ at: at(-3), text: "Hủy lịch: Bận", action: "cancel", byStaff: false }],
+    },
+    {
+      ...base,
+      id: "s",
+      code: "S",
+      status: "CANCELLED",
+      startsAt: at(30),
+      history: [{ at: at(-9), text: "Hủy lịch: Hết bàn", action: "cancel", byStaff: true }],
+    },
+    {
+      ...base,
+      id: "auto",
+      code: "AU",
+      status: "CANCELLED",
+      startsAt: at(30),
+      history: [
+        { at: at(-1), text: "Hủy lịch: Quá giờ chưa xác nhận", action: "cancel", byStaff: false },
+      ],
+    },
+    {
+      ...base,
+      id: "old",
+      code: "OL",
+      status: "CANCELLED",
+      startsAt: at(30),
+      history: [{ at: at(-20), text: "Hủy lịch", action: "cancel" }],
+    },
+    {
+      ...base,
+      id: "rj",
+      code: "RJ",
+      status: "REJECTED",
+      startsAt: at(30),
+      history: [{ at: at(-30), text: "Từ chối", action: "reject", byStaff: true }],
+    },
+    { ...base, id: "in", code: "IN", status: "SEATED", startsAt: at(-30), history: [] },
+  ];
+  assert.deepEqual(
+    rules.filterBookings(list, "PENDING").map((r) => r.id),
+    ["p1", "p2"],
+  );
+  assert.deepEqual(
+    rules.filterBookings(list, "CONFIRMED").map((r) => r.id),
+    ["c1", "c2"],
+  );
+  assert.deepEqual(
+    rules.filterBookings(list, "GUEST_CANCELLED").map((r) => r.id),
+    ["g"],
+  );
+  assert.deepEqual(
+    rules.filterBookings(list, "RESTAURANT_CANCELLED").map((r) => r.id),
+    ["auto", "s", "old", "rj"],
+  );
+  const counts = rules.countBookingFilters(list);
+  assert.equal(counts.ALL, 10);
+  assert.equal(counts.IN, 1);
+  assert.equal(counts.NO_SHOW, 0);
+});
+
+test("a table with guests now only blocks bookings within one sitting from now", () => {
+  const state = seed();
+  state.reservations = [];
+  const table = {
+    id: "busy",
+    code: "A01",
+    areaId: state.areas[0].id,
+    capacity: 4,
+    status: "OCCUPIED",
+  };
+  state.tables = [table];
+  const soon = rules.isTableAvailableForTimeRange(
+    state,
+    table,
+    input({ startsAt: addMinutes(now, 60).toISOString() }),
+    undefined,
+    now,
+  );
+  assert.equal(soon.ok, false);
+  const tomorrow = rules.isTableAvailableForTimeRange(
+    state,
+    table,
+    input({ startsAt: addMinutes(now, 24 * 60).toISOString() }),
+    undefined,
+    now,
+  );
+  assert.equal(tomorrow.ok, true);
+  const cleaning = { ...table, status: "CLEANING" };
+  assert.equal(
+    rules.isTableAvailableForTimeRange(
+      state,
+      cleaning,
+      input({ startsAt: addMinutes(now, 60).toISOString() }),
+      undefined,
+      now,
+    ).ok,
+    false,
+  );
+  assert.equal(
+    rules.isTableAvailableForTimeRange(
+      state,
+      cleaning,
+      input({ startsAt: addMinutes(now, 300).toISOString() }),
+      undefined,
+      now,
+    ).ok,
+    true,
+  );
+});

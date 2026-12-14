@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Platform, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { colors } from "@/theme";
-import { dateLabel, timeLabel } from "@/utils/dates";
+import { dayKey, timeLabel } from "@/utils/dates";
 import { Button } from "./button";
 import { ui } from "./styles";
 export interface DateFieldProps {
@@ -17,6 +17,10 @@ export interface DateFieldProps {
   compact?: boolean;
   leading?: ReactNode;
   trailing?: ReactNode;
+  /** Text shown instead of the plain date (e.g. with the weekday). */
+  displayText?: string;
+  /** No box of its own: sits inside a bar the caller draws. */
+  bare?: boolean;
 }
 export function DateField({
   label,
@@ -29,9 +33,13 @@ export function DateField({
   compact = false,
   leading,
   trailing,
+  displayText,
+  bare = false,
 }: DateFieldProps) {
   const [open, setOpen] = useState(false);
-  const formatted = mode === "date" ? dateLabel(value) : timeLabel(value);
+  const formatted =
+    displayText ??
+    (mode === "date" ? dayKey(value).split("-").reverse().join("/") : timeLabel(value));
   return (
     <View style={{ gap: 6 }}>
       {!compact && <Text style={ui.label}>{label}</Text>}
@@ -43,7 +51,7 @@ export function DateField({
           variant="secondary"
           size={compact ? "sm" : "md"}
           icon={compact ? undefined : mode === "date" ? "calendar-outline" : "time-outline"}
-          style={{ flex: 1 }}
+          style={[{ flex: 1 }, bare && { borderWidth: 0, borderRadius: 0 }]}
           onPress={() => setOpen(!open)}
         />
         {trailing}

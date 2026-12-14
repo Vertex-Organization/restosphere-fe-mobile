@@ -32,10 +32,16 @@ export function WorkspaceTabs({
   tabs,
   notificationsHref,
   profileHref,
+  hideTabBar = false,
+  separatedHeader = false,
 }: {
   tabs: WorkspaceTab[];
   notificationsHref: Href;
   profileHref: Href;
+  /** The workspace draws its own navigation around the tabs (reception does). */
+  hideTabBar?: boolean;
+  /** Brand bar on its own white strip, page title below it on the page (reception). */
+  separatedHeader?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const wide = useWideLayout();
@@ -50,7 +56,12 @@ export function WorkspaceTabs({
         tabBarStyle: styles.sidebarTabs,
       }
     : {
-        tabBarLabelStyle: { fontSize: 12, fontFamily: fonts.medium, paddingBottom: 0, marginTop: 4 },
+        tabBarLabelStyle: {
+          fontSize: 12,
+          fontFamily: fonts.medium,
+          paddingBottom: 0,
+          marginTop: 4,
+        },
         tabBarStyle: {
           backgroundColor: colors.white,
           borderTopColor: colors.border,
@@ -62,7 +73,7 @@ export function WorkspaceTabs({
       };
   return (
     <Tabs
-      tabBar={wide ? renderSidebar : undefined}
+      tabBar={hideTabBar ? renderNothing : wide ? renderSidebar : undefined}
       screenOptions={{
         header: ({ options, route }) => (
           <WorkspaceHeader
@@ -70,6 +81,8 @@ export function WorkspaceTabs({
             notificationsHref={notificationsHref}
             profileHref={profileHref}
             compact={tabs.find((tab) => tab.name === route.name)?.compactHeader}
+            separated={separatedHeader}
+            accessory={options.headerRight?.({ canGoBack: false, tintColor: colors.ink })}
           />
         ),
         sceneStyle: { backgroundColor: colors.background },
@@ -102,6 +115,7 @@ export function WorkspaceTabs({
 }
 
 const renderSidebar = (props: BottomTabBarProps) => <Sidebar {...props} />;
+const renderNothing = () => null;
 
 function Sidebar(props: BottomTabBarProps) {
   const { state } = useApp();

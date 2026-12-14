@@ -58,6 +58,84 @@ const phoneKey = (raw: string) => {
   const phone = raw.replace(/[\s().-]/g, "");
   return phone.startsWith("+84") ? `0${phone.slice(3)}` : phone;
 };
+const GUEST_CHANGE_PREFIX = "Khách đổi:";
+export interface GuestChange {
+  at: string;
+  /** Each change on its own, e.g. "19:00 16/12/2026 → 20:00 16/12/2026" or "4 → 6 khách". */
+  changes: string[];
+}
+/** Changes the guest made themselves on the website (after an emailed code), newest first. */
+export function guestChanges(r: Pick<Reservation, "history">): GuestChange[] {
+  return r.history
+    .filter(
+      (event) =>
+        event.action === "guest-change" ||
+        (!event.action && event.text.startsWith(GUEST_CHANGE_PREFIX)),
+    )
+    .map((event) => ({
+      at: event.at,
+      changes: event.text
+        .replace(GUEST_CHANGE_PREFIX, "")
+        .split(" · ")
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1)),
+    }))
+    .sort((a, b) => b.at.localeCompare(a.at));
+}
+export interface ChangedValue {
+  /** What it was before the guest's first change. */
+  from: string;
+}
+/** Which fields the guest changed, across all their changes, keyed for the detail rows. */
+export interface GuestChangeSummary {
+  count: number;
+  lastAt: string;
+  time?: ChangedValue;
+  date?: ChangedValue;
+  guests?: ChangedValue;
+  area?: ChangedValue;
+  name?: ChangedValue;
+  note: boolean;
+  email: boolean;
+  dishes: boolean;
+  /** Anything the rows above cannot show. */
+  other: string[];
+}
+export function summarizeGuestChanges(r: Pick<Reservation, "history">): GuestChangeSummary | null {
+  const all = guestChanges(r);
+  if (!all.length) return null;
+  const summary: GuestChangeSummary = {
+    count: all.length,
+    lastAt: all[0].at,
+    note: false,
+    email: false,
+    dishes: false,
+    other: [],
+  };
+  // Oldest first, so each field keeps the value it had before the guest touched it.
+  for (const change of all.slice().reverse()) {
+    for (const line of change.changes) {
+      const text = line.toLowerCase();
+      const slot =
+        /^(\d{2}:\d{2}) (\d{2}\/\d{2}\/\d{4}) → (\d{2}:\d{2}) (\d{2}\/\d{2}\/\d{4})$/.exec(line);
+      const guests = /^(\d+) → \d+ khách$/.exec(text);
+      const area = /^khu (.+) → .+$/.exec(line.replace(/^Khu/, "khu"));
+      const name = /^tên (.+) → .+$/.exec(line.replace(/^Tên/, "tên"));
+      if (slot) {
+        if (slot[1] !== slot[3]) summary.time ??= { from: slot[1] };
+        if (slot[2] !== slot[4]) summary.date ??= { from: slot[2] };
+      } else if (guests) summary.guests ??= { from: guests[1] };
+      else if (area) summary.area ??= { from: area[1] };
+      else if (name) summary.name ??= { from: name[1] };
+      else if (text === "ghi chú mới") summary.note = true;
+      else if (text === "email mới") summary.email = true;
+      else if (text.startsWith("món:")) summary.dishes = true;
+      else if (!summary.other.includes(line)) summary.other.push(line);
+    }
+  }
+  return summary;
+}
 /** Other live bookings on the same phone whose time overlaps; a warning only, never a block. */
 export function samePhoneOverlaps(
   state: Pick<ReceptionState, "reservations">,
@@ -87,6 +165,9 @@ export function hasTimeConflict(
   );
 }
 
+/** One sitting, as the server counts it when a table with guests can take a booking. */
+export const SITTING_MINUTES = 120;
+
 export function isTableAvailableForTimeRange(
   state: ReceptionState,
   table: RestaurantTable,
@@ -109,20 +190,18 @@ export function isTableAvailableForTimeRange(
     return no(
       `Bàn ${table.code} đã có lịch khác trùng khung giờ (tính cả ${buffer} phút dọn bàn).`,
     );
-  // Physical state is separate from timed holds. A seated guest still present blocks
-  // the table until their expected end + buffer, or at least now + buffer if overdue.
-  if (table.status === "OCCUPIED") {
-    const seated = conflicts.filter((r) => r.status === "SEATED");
-    const release = Math.max(
-      now.getTime() + buffer * 60_000,
-      ...seated.map((r) => endsAt(heldRange(r)).getTime() + buffer * 60_000),
-    );
-    if (!seated.length || new Date(input.startsAt).getTime() < release)
-      return no(`Bàn ${table.code} đang có khách sử dụng, chưa thể tiếp nhận trong khung giờ này.`);
+  // Guests sitting now (or a table still being cleaned) only block bookings that start
+  // within one sitting plus the buffer from now, as the server's table check does; a
+  // booking for later tonight or tomorrow can still take the table.
+  if (table.status === "OCCUPIED" || table.status === "CLEANING") {
+    const freeAt = now.getTime() + (SITTING_MINUTES + buffer) * 60_000;
+    if (new Date(input.startsAt).getTime() < freeAt)
+      return no(
+        table.status === "CLEANING"
+          ? `Bàn ${table.code} đang dọn, chưa nhận lịch trong ${SITTING_MINUTES} phút tới.`
+          : `Bàn ${table.code} đang có khách, chưa nhận lịch trong ${SITTING_MINUTES} phút tới.`,
+      );
   }
-  // Cleaning has no known completion time; a receptionist cannot promise its release.
-  if (table.status === "CLEANING")
-    return no(`Bàn ${table.code} đang dọn, chưa có thời gian sẵn sàng.`);
   return yes;
 }
 export function canAssignTable(
@@ -386,6 +465,100 @@ export function selectReservations(state: ReceptionState, day: string, query = "
         matchesReservation(r, query),
     )
     .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
+}
+/** When the booking was made: its first history entry, else its start time. */
+const bookedAt = (r: Reservation) => new Date(r.history[0]?.at ?? r.startsAt).getTime();
+/** Every booking still waiting for reception (past days included), the one waiting longest first. */
+export function pendingQueue(state: ReceptionState) {
+  return state.reservations
+    .filter((r) => r.status === "PENDING")
+    .sort((a, b) => bookedAt(a) - bookedAt(b) || a.startsAt.localeCompare(b.startsAt));
+}
+/** Confirmed guests still expected today, the soonest (or latest overdue) first. */
+export function arrivalQueue(state: ReceptionState, now = new Date()) {
+  const today = dayKey(now);
+  return state.reservations
+    .filter((r) => r.status === "CONFIRMED" && !r.arrivedAt && dayKey(r.startsAt) === today)
+    .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
+}
+/** Cancellations the system makes on the restaurant's side, not the guest's. */
+const SYSTEM_CANCEL_REASONS = ["Quá giờ chưa xác nhận", "Quá hạn chuyển tiền cọc"];
+/** A cancelled booking the guest called off themselves (not staff, not the system). */
+export function cancelledByGuest(r: Reservation): boolean {
+  if (r.status !== "CANCELLED") return false;
+  const cancel = [...r.history].reverse().find((h) => h.action === "cancel");
+  return (
+    cancel?.byStaff === false &&
+    !SYSTEM_CANCEL_REASONS.some((reason) => cancel.text.includes(reason))
+  );
+}
+export type BookingFilter =
+  | "ALL"
+  | "PENDING"
+  | "CONFIRMED"
+  | "IN"
+  | "DONE"
+  | "GUEST_CANCELLED"
+  | "RESTAURANT_CANCELLED"
+  | "NO_SHOW";
+export const BOOKING_FILTERS: { key: BookingFilter; label: string }[] = [
+  { key: "ALL", label: "Tất cả" },
+  { key: "PENDING", label: "Chờ xác nhận" },
+  { key: "CONFIRMED", label: "Đã xác nhận" },
+  { key: "IN", label: "Đã đến" },
+  { key: "DONE", label: "Đã xong" },
+  { key: "GUEST_CANCELLED", label: "Khách hủy" },
+  { key: "RESTAURANT_CANCELLED", label: "Nhà hàng hủy" },
+  { key: "NO_SHOW", label: "Không đến" },
+];
+/** The filter chip a booking falls under (never "ALL"). */
+export function bookingFilterOf(r: Reservation): Exclude<BookingFilter, "ALL"> {
+  switch (r.status) {
+    case "PENDING":
+    case "CONFIRMED":
+    case "NO_SHOW":
+      return r.status;
+    case "ARRIVED":
+    case "SEATED":
+      return "IN";
+    case "COMPLETED":
+      return "DONE";
+    case "CANCELLED":
+      return cancelledByGuest(r) ? "GUEST_CANCELLED" : "RESTAURANT_CANCELLED";
+    case "REJECTED":
+      return "RESTAURANT_CANCELLED";
+  }
+}
+const lastEventAt = (r: Reservation) => new Date(r.history.at(-1)?.at ?? r.startsAt).getTime();
+const startTime = (r: Reservation) => new Date(r.startsAt).getTime();
+/**
+ * One chip's bookings in the order reception works them: waiting longest first for pending,
+ * by arrival time for live bookings, most recent first for finished or called-off ones.
+ */
+export function filterBookings(list: readonly Reservation[], filter: BookingFilter) {
+  const picked = filter === "ALL" ? [...list] : list.filter((r) => bookingFilterOf(r) === filter);
+  switch (filter) {
+    case "PENDING":
+      return picked.sort((a, b) => bookedAt(a) - bookedAt(b) || startTime(a) - startTime(b));
+    case "DONE":
+      return picked.sort((a, b) => startTime(b) - startTime(a));
+    case "GUEST_CANCELLED":
+    case "RESTAURANT_CANCELLED":
+    case "NO_SHOW":
+      return picked.sort((a, b) => lastEventAt(b) - lastEventAt(a));
+    default:
+      return picked.sort((a, b) => startTime(a) - startTime(b));
+  }
+}
+/** How many bookings each chip holds. */
+export function countBookingFilters(list: readonly Reservation[]) {
+  const counts = Object.fromEntries(BOOKING_FILTERS.map((f) => [f.key, 0])) as Record<
+    BookingFilter,
+    number
+  >;
+  counts.ALL = list.length;
+  for (const r of list) counts[bookingFilterOf(r)] += 1;
+  return counts;
 }
 export function getReceptionDashboardSummary(state: ReceptionState, now = new Date()) {
   const today = selectReservations(state, dayKey(now));

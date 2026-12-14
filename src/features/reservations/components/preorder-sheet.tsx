@@ -1,0 +1,274 @@
+import { useState } from "react";
+import { FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Text } from "@/components/ui/text";
+import { AppIcon, Button, Field, FilterChip, SearchInput, ui } from "@/components/ui";
+import { FoodThumbnail } from "@/features/menu/components/food-thumbnail";
+import { money } from "@/features/waiter/selectors";
+import { useApp } from "@/store/app-store";
+import { colors, fonts, layout, radius } from "@/theme";
+import { normalizeSearch } from "@/utils/search";
+import type { PreorderItem } from "../types";
+
+export const isEmail = (text: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(text.trim());
+
+/**
+ * Full-screen menu for a phone booking: the guest's email (the deposit link goes there) and
+ * the dishes they want ready. Nothing reaches the form until "Xác nhận".
+ */
+export function PreorderSheet({
+  initialItems,
+  initialEmail,
+  onCancel,
+  onDone,
+}: {
+  initialItems: PreorderItem[];
+  initialEmail: string;
+  onCancel(): void;
+  onDone(items: PreorderItem[], email: string): void;
+}) {
+  const { state } = useApp();
+  const insets = useSafeAreaInsets();
+  const [email, setEmail] = useState(initialEmail);
+  const [lines, setLines] = useState<Record<string, number>>(() =>
+    Object.fromEntries(initialItems.map((item) => [item.menuItemId, item.quantity])),
+  );
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("all");
+  const [tried, setTried] = useState(false);
+  const search = normalizeSearch(query);
+  const menu = state.menuItems.filter(
+    (m) =>
+      m.status === "AVAILABLE" &&
+      (category === "all" || m.categoryId === category) &&
+      normalizeSearch(`${m.name} ${m.notes}`).includes(search),
+  );
+  const chosen = Object.entries(lines).filter(([, quantity]) => quantity > 0);
+  const count = chosen.reduce((n, [, quantity]) => n + quantity, 0);
+  const total = chosen.reduce(
+    (n, [id, quantity]) => n + quantity * (state.menuItems.find((m) => m.id === id)?.price ?? 0),
+    0,
+  );
+  const emailError =
+    count > 0 && !isEmail(email)
+      ? email.trim()
+        ? "Email chưa đúng định dạng."
+        : "Cần email để gửi link thanh toán cọc."
+      : "";
+  const step = (id: string, by: number) =>
+    setLines((current) => ({
+      ...current,
+      [id]: Math.max(0, Math.min(99, (current[id] ?? 0) + by)),
+    }));
+  function confirm() {
+    setTried(true);
+    if (emailError) return;
+    onDone(
+      chosen.map(([menuItemId, quantity]) => ({ menuItemId, quantity })),
+      email.trim(),
+    );
+  }
+  return (
+    <Modal visible animationType="slide" onRequestClose={onCancel}>
+      <View style={[styles.page, { paddingTop: insets.top }]}>
+        <View style={styles.top}>
+          <Text accessibilityRole="header" style={ui.heading}>
+            Đặt món trước
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Đóng, không lưu món"
+            onPress={onCancel}
+            style={({ pressed }) => [styles.close, pressed && { backgroundColor: colors.surface }]}
+          >
+            <AppIcon name="close" size={22} />
+          </Pressable>
+        </View>
+        <FlatList
+          data={menu}
+          keyExtractor={(m) => m.id}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.list}
+          ListHeaderComponent={
+            <View style={styles.head}>
+              <Field
+                label="Email khách *"
+                value={email}
+                onChangeText={setEmail}
+                placeholder="ten@email.com"
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                error={tried ? emailError || undefined : undefined}
+              />
+              <Text style={ui.caption}>
+                Lưu đặt bàn xong, link thanh toán cọc payOS gửi tới email này.
+              </Text>
+              <SearchInput value={query} onChangeText={setQuery} placeholder="Tìm món…" compact />
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8 }}
+              >
+                <FilterChip
+                  title="Tất cả"
+                  selected={category === "all"}
+                  onPress={() => setCategory("all")}
+                />
+                {state.menuCategories.map((c) => (
+                  <FilterChip
+                    key={c.id}
+                    title={c.name}
+                    selected={category === c.id}
+                    onPress={() => setCategory(c.id)}
+                  />
+                ))}
+              </ScrollView>
+            </View>
+          }
+          ListEmptyComponent={<Text style={ui.caption}>Không có món phù hợp.</Text>}
+          renderItem={({ item }) => {
+            const quantity = lines[item.id] ?? 0;
+            return (
+              <View style={[ui.panel, styles.dish, quantity > 0 && styles.dishOn]}>
+                <FoodThumbnail itemId={item.id} name={item.name} size={56} />
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text style={styles.dishName}>{item.name}</Text>
+                  <Text style={styles.price}>{money(item.price)}</Text>
+                </View>
+                {quantity === 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Thêm ${item.name}`}
+                    onPress={() => step(item.id, 1)}
+                    style={({ pressed }) => [styles.add, pressed && styles.pressed]}
+                  >
+                    <AppIcon name="add" size={20} color={colors.primary} />
+                  </Pressable>
+                ) : (
+                  <View style={styles.counter}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Bớt ${item.name}`}
+                      onPress={() => step(item.id, -1)}
+                      style={({ pressed }) => [styles.countBtn, pressed && styles.pressed]}
+                    >
+                      <AppIcon name="remove" size={18} color={colors.primary} />
+                    </Pressable>
+                    <Text style={styles.count}>{quantity}</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Thêm ${item.name}`}
+                      onPress={() => step(item.id, 1)}
+                      style={({ pressed }) => [styles.countBtn, pressed && styles.pressed]}
+                    >
+                      <AppIcon name="add" size={18} color={colors.primary} />
+                    </Pressable>
+                  </View>
+                )}
+              </View>
+            );
+          }}
+        />
+        <View style={[styles.footer, { paddingBottom: 12 + insets.bottom }]}>
+          <View style={styles.sum}>
+            <Text style={ui.caption}>{count ? `${count} món` : "Chưa chọn món"}</Text>
+            <Text style={styles.total}>{money(total)}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button title="Xác nhận" onPress={confirm} />
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: colors.background },
+  top: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingHorizontal: layout.pagePadding,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.white,
+  },
+  close: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.control,
+  },
+  list: {
+    gap: 8,
+    padding: layout.pagePadding,
+    paddingBottom: 24,
+    width: "100%",
+    maxWidth: layout.maxWidth,
+    alignSelf: "center",
+  },
+  head: { gap: 10, paddingBottom: 6 },
+  dish: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  dishOn: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+  dishName: { fontSize: 15, lineHeight: 21, fontFamily: fonts.medium, color: colors.ink },
+  price: { fontSize: 14, lineHeight: 20, fontFamily: fonts.bold, color: colors.primary },
+  add: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    borderRadius: radius.control,
+    backgroundColor: colors.white,
+  },
+  counter: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    borderRadius: radius.control,
+    backgroundColor: colors.white,
+  },
+  countBtn: { width: 36, height: 38, alignItems: "center", justifyContent: "center" },
+  count: {
+    minWidth: 24,
+    textAlign: "center",
+    fontSize: 15,
+    lineHeight: 20,
+    fontFamily: fonts.bold,
+    color: colors.ink,
+    fontVariant: ["tabular-nums"],
+  },
+  pressed: { transform: [{ scale: 0.94 }] },
+  footer: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    paddingHorizontal: layout.pagePadding,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    backgroundColor: colors.white,
+  },
+  sum: { gap: 0 },
+  total: {
+    fontSize: 18,
+    lineHeight: 24,
+    fontFamily: fonts.bold,
+    color: colors.ink,
+    fontVariant: ["tabular-nums"],
+  },
+});
