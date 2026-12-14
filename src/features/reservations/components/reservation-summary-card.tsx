@@ -10,16 +10,19 @@ import { StatusBadge } from "./status-badge";
 
 const LABEL_WIDTH = 92;
 
-/** Old value struck through, an arrow, then the new value outlined like a chip. */
+/** New value outlined like a chip; the old one sits under it, small and struck through. */
 function Changed({ from, to }: { from?: string; to: string }) {
   return (
-    <>
-      {from ? <Text style={styles.from}>{from}</Text> : null}
-      {from ? <AppIcon name="arrow-forward" size={14} color={colors.info} /> : null}
+    <View style={styles.changed}>
       <View style={styles.chip}>
         <Text style={styles.chipText}>{to}</Text>
       </View>
-    </>
+      {from ? (
+        <Text style={ui.caption}>
+          Trước: <Text style={styles.from}>{from}</Text>
+        </Text>
+      ) : null}
+    </View>
   );
 }
 
@@ -36,8 +39,8 @@ function Row({
   first?: boolean;
 }) {
   return (
-    <View style={[styles.row, !first && styles.rowLine]}>
-      <Text style={styles.label}>{label}</Text>
+    <View style={[styles.row, !first && styles.rowLine, !!changed && styles.rowChanged]}>
+      <Text style={[styles.label, !!changed && styles.labelChanged]}>{label}</Text>
       <View style={styles.value}>
         {changed && typeof value === "string" ? (
           <Changed from={changed === true ? undefined : changed.from} to={value} />
@@ -155,6 +158,9 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     gap: 8,
   },
+  // A changed value is two lines; its label lines up with the new value, not between the two.
+  rowChanged: { alignItems: "flex-start", paddingVertical: 8 },
+  labelChanged: { paddingTop: 3 },
   rowLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   label: { ...StyleSheet.flatten(ui.caption), width: LABEL_WIDTH },
   value: {
@@ -165,11 +171,10 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 6,
   },
-  from: {
-    ...StyleSheet.flatten(ui.caption),
-    textDecorationLine: "line-through",
-  },
+  changed: { flexShrink: 1, alignItems: "flex-start", gap: 3 },
+  from: { textDecorationLine: "line-through" },
   chip: {
+    maxWidth: "100%",
     paddingHorizontal: 10,
     paddingVertical: 2,
     borderRadius: radius.full,
