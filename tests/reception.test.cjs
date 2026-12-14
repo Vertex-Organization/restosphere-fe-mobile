@@ -860,7 +860,7 @@ test("a guest's changes mark each changed field with its value before the first 
   assert.equal(rules.summarizeGuestChanges({ history: [] }), null);
 });
 
-test("dashboard queues: pending oldest booking first, arrivals by time", () => {
+test("dashboard queues: every pending booking oldest first, arrivals by time", () => {
   const day = dayKey(now);
   const at = (min) => addMinutes(now, min).toISOString();
   const base = {
@@ -920,8 +920,8 @@ test("dashboard queues: pending oldest booking first, arrivals by time", () => {
   };
   assert.equal(day, dayKey(now));
   assert.deepEqual(
-    rules.pendingQueue(state, now).map((r) => r.id),
-    ["p-old", "p-new"],
+    rules.pendingQueue(state).map((r) => r.id),
+    ["p-past", "p-old", "p-new"],
   );
   assert.deepEqual(
     rules.arrivalQueue(state, now).map((r) => r.id),

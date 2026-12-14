@@ -3,7 +3,7 @@ import { Text } from "@/components/ui/text";
 import { AppIcon, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { colors, fonts, radius, typography } from "@/theme";
-import { dateTimeLabel, lateMinutes, timeLabel } from "@/utils/dates";
+import { addMinutes, dateTimeLabel, dayKey, lateMinutes, timeLabel } from "@/utils/dates";
 import { useOpenInStack } from "../hooks/use-open-in-stack";
 import { STATUS_LABELS } from "../labels";
 import { guestChanges, reservationTableIds, samePhoneOverlaps, tableCodes } from "../rules";
@@ -16,6 +16,7 @@ export function ReservationListItem({
   trailing,
   compact = false,
   justCreated = false,
+  showDate = false,
 }: {
   reservation: Reservation;
   /** The booking reception just made; marked so it stands out in the day's list. */
@@ -23,6 +24,8 @@ export function ReservationListItem({
   onPress?(): void;
   trailing?: React.ReactNode;
   compact?: boolean;
+  /** Compact cards from several days: tag the day, light red when it has already passed. */
+  showDate?: boolean;
 }) {
   const { now, state } = useApp();
   const openInStack = useOpenInStack();
@@ -70,10 +73,13 @@ export function ReservationListItem({
             <Text style={[ui.label, { fontFamily: fonts.medium }]} numberOfLines={2}>
               {r.customer.name}
             </Text>
-            <Text style={ui.caption}>
-              {timeLabel(r.startsAt)} · {r.actualGuests ?? r.guests} khách
-              {tableIds.length ? ` · Bàn ${tableCodes(state.tables, tableIds)}` : ""}
-            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              {showDate && <DayTag startsAt={r.startsAt} now={now} />}
+              <Text style={ui.caption}>
+                {timeLabel(r.startsAt)} · {r.actualGuests ?? r.guests} khách
+                {tableIds.length ? ` · Bàn ${tableCodes(state.tables, tableIds)}` : ""}
+              </Text>
+            </View>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <Text style={[ui.caption, { color: tone.ink }]}>{STATUS_LABELS[r.status]}</Text>
               <SourceTag source={r.source} small />
@@ -182,6 +188,41 @@ export function ReservationListItem({
           {trailing}
         </View>
       )}
+    </View>
+  );
+}
+
+/** "Hôm nay", "Ngày mai" or dd/mm; a day already gone is light red. */
+function DayTag({ startsAt, now }: { startsAt: string; now: Date }) {
+  const day = dayKey(startsAt);
+  const today = dayKey(now);
+  const past = day < today;
+  const label =
+    day === today
+      ? "Hôm nay"
+      : day === dayKey(addMinutes(now, 24 * 60))
+        ? "Ngày mai"
+        : day.split("-").slice(1).reverse().join("/");
+  return (
+    <View
+      style={{
+        paddingHorizontal: 6,
+        paddingVertical: 1,
+        borderWidth: 1,
+        borderColor: past ? colors.dangerSoft : colors.border,
+        backgroundColor: past ? colors.dangerSoft : colors.white,
+      }}
+    >
+      <Text
+        style={{
+          fontSize: 12,
+          lineHeight: 17,
+          fontFamily: fonts.bold,
+          color: past ? colors.danger : colors.ink,
+        }}
+      >
+        {label}
+      </Text>
     </View>
   );
 }

@@ -40,7 +40,7 @@ export default function DashboardScreen() {
   const [enter] = useState(() => new Animated.Value(1));
   const [direction, setDirection] = useState(1);
 
-  const pending = pendingQueue(state, now);
+  const pending = pendingQueue(state);
   const arrivals = arrivalQueue(state, now);
   const ready = pending.filter(confirmable);
   const list = tab === "pending" ? pending : arrivals;
@@ -183,6 +183,7 @@ export default function DashboardScreen() {
               <ReservationListItem
                 reservation={r}
                 compact
+                showDate={tab === "pending"}
                 trailing={
                   tab === "pending" ? (
                     confirmable(r) ? (
