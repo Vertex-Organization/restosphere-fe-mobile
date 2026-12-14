@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
-import { Button, EmptyState, Field, IconButton, ui } from "@/components/ui";
+import { AppIcon, Button, EmptyState, Field, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { colors, fonts, radius, shadows } from "@/theme";
 import { tableRows, useTableColumns } from "../components/table-grid";
@@ -208,12 +208,29 @@ export default function TablesScreen() {
               );
             })}
           </View>
-          <IconButton
-            icon="options-outline"
-            label={capacity ? `Lọc sức chứa: từ ${capacity} chỗ` : "Lọc theo sức chứa"}
-            selected={capacityOpen || !!capacity}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={capacity ? `Lọc số khách: từ ${capacity} chỗ` : "Lọc theo số khách"}
+            accessibilityState={{ expanded: capacityOpen }}
             onPress={() => setCapacityOpen((shown) => !shown)}
-          />
+            style={({ pressed }) => [
+              styles.filter,
+              styles.seatsFilter,
+              (capacityOpen || !!capacity) && styles.filterOn,
+              pressed && styles.pressed,
+            ]}
+          >
+            <AppIcon
+              name="people-outline"
+              size={20}
+              color={capacityOpen || capacity ? colors.white : colors.ink}
+            />
+            <Text
+              style={[styles.filterLabel, (capacityOpen || !!capacity) && { color: colors.white }]}
+            >
+              {capacity && valid ? `từ ${capacity}` : "Số chỗ"}
+            </Text>
+          </Pressable>
         </View>
         {capacityOpen && (
           <View style={ui.panel}>
@@ -338,6 +355,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     boxShadow: shadows.card,
   },
+  seatsFilter: { flexGrow: 0, flexShrink: 0, flexBasis: 60, width: 60, gap: 2 },
   filterOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   filterCount: {
     fontSize: 16,
