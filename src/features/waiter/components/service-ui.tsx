@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { AppIcon, Button, EmptyState, Field, Message, ui, type IconName } from "@/components/ui";
@@ -223,10 +223,13 @@ export function SessionCard({
   session,
   onPress = () => openTable(session),
   showOwner = false,
+  footer,
 }: {
   session: TableSession;
   onPress?(): void;
   showOwner?: boolean;
+  /** Actions shown inside the card, pinned to its bottom so cards in one row stay even. */
+  footer?: ReactNode;
 }) {
   const { state } = useApp();
   const members = groupSessions(state, session);
@@ -255,25 +258,18 @@ export function SessionCard({
         ? "Có món trong giỏ"
         : "Chưa gọi món";
 
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={[
-        `Mở bàn ${code}`,
-        tables > 1 && `ghép ${tables} bàn`,
-        status,
-        summary,
-        ...alerts.map((a) => a.label),
-        owners && `Phụ trách: ${owners}`,
-      ]
-        .filter(Boolean)
-        .join(", ")}
-      onPress={onPress}
-      style={({ pressed }) => [
-        tableCardStyles.card,
-        { borderLeftColor: tone.ink, backgroundColor: pressed ? colors.surface : colors.white },
-      ]}
-    >
+  const label = [
+    `Mở bàn ${code}`,
+    tables > 1 && `ghép ${tables} bàn`,
+    status,
+    summary,
+    ...alerts.map((a) => a.label),
+    owners && `Phụ trách: ${owners}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const content = (
+    <>
       <View style={tableCardStyles.identity}>
         <Text numberOfLines={1} ellipsizeMode="tail" style={tableCardStyles.code}>
           {code}
@@ -322,7 +318,38 @@ export function SessionCard({
           ))}
         </View>
       )}
-    </Pressable>
+    </>
+  );
+  const cardStyle = [tableCardStyles.card, { borderLeftColor: tone.ink }];
+
+  if (!footer)
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={onPress}
+        style={({ pressed }) => [
+          cardStyle,
+          { backgroundColor: pressed ? colors.surface : colors.white },
+        ]}
+      >
+        {content}
+      </Pressable>
+    );
+
+  // The footer's buttons sit outside the card's own pressable so screen readers reach them.
+  return (
+    <View style={[cardStyle, { backgroundColor: colors.white }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={onPress}
+        style={({ pressed }) => [tableCardStyles.body, pressed && { opacity: 0.7 }]}
+      >
+        {content}
+      </Pressable>
+      <View style={tableCardStyles.footer}>{footer}</View>
+    </View>
   );
 }
 
@@ -340,6 +367,8 @@ const tableCardStyles = StyleSheet.create({
     borderColor: colors.border,
     borderLeftWidth: 3,
   },
+  body: { gap: 4 },
+  footer: { marginTop: "auto", paddingTop: spacing.xs, gap: spacing.xs },
   identity: { flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 },
   code: {
     ...ui.label,

@@ -302,8 +302,6 @@ function TableDetail({ session }: { session: TableSession }) {
               title={primary.title}
               icon={primary.icon}
               onPress={primary.onPress}
-              size="sm"
-              style={styles.compactButton}
             />
           )}
         </View>
@@ -363,31 +361,24 @@ function TableDetail({ session }: { session: TableSession }) {
           {money(total)}
         </Text>
       </View>
-      {(!!more.length || canCoordinate) && (
-        <Section title="Thao tác khác" collapsible>
-          {!!more.length && (
-            <View style={styles.moreActions}>
-              {more.map((action) => (
-                <Button
-                  key={action.key}
-                  title={action.title}
-                  icon={action.icon}
-                  onPress={action.onPress}
-                  variant="secondary"
-                  size="sm"
-                  style={styles.compactButton}
-                />
-              ))}
-            </View>
-          )}
-          {canCoordinate && (
-            <Section
-              title="Ghép / tách bàn"
-              collapsible
-            >
-              <SessionOperations key={session.id} session={session} />
-            </Section>
-          )}
+      {!!more.length && (
+        <View style={styles.moreActions}>
+          {more.map((action) => (
+            <Button
+              key={action.key}
+              title={action.title}
+              icon={action.icon}
+              onPress={action.onPress}
+              variant="secondary"
+              size="sm"
+              style={styles.compactButton}
+            />
+          ))}
+        </View>
+      )}
+      {canCoordinate && (
+        <Section title="Ghép / tách bàn" collapsible>
+          <SessionOperations key={session.id} session={session} />
         </Section>
       )}
       <Section title="Thông tin lượt phục vụ" collapsible>
@@ -403,18 +394,11 @@ function TableDetail({ session }: { session: TableSession }) {
 
 const styles = StyleSheet.create({
   content: { maxWidth: 720, paddingTop: spacing.compact, gap: spacing.compact },
-  focus: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
+  // Text on top, the primary action full width underneath, so long copy never squeezes the button.
+  focus: { gap: spacing.sm },
   taskSummary: {
     flexDirection: "row",
     alignItems: "flex-start",
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 210,
     minWidth: 0,
     gap: spacing.sm,
   },

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FlatList, Pressable, ScrollView, View } from "react-native";
+import { FlatList, Pressable, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
 import {
@@ -23,8 +23,7 @@ import {
   useServiceSession,
 } from "@/features/waiter/components/service-ui";
 import { FoodThumbnail } from "../components/food-thumbnail";
-import { isDrinkGroup, menuFilters, menuDisplayGroup, visibleMenuItems } from "../category-icon";
-import { CategoryIcon } from "../components/category-icon";
+import { visibleMenuItems } from "../category-icon";
 
 /** The consultation catalog and ordering screen share the same live menu and availability. */
 export default function OrderMenuScreen({ browse = false }: { browse?: boolean }) {
@@ -32,7 +31,6 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
   const session = useServiceSession();
   const error = !browse && draftError?.sessionId === session?.id ? draftError?.message : undefined;
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState<string>("all");
   const [noteFor, setNoteFor] = useState<string>();
   const [note, setNote] = useState("");
   if (!browse && !session) return <MissingSession />;
@@ -52,20 +50,8 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
     0,
   );
   const search = normalizeSearch(query);
-  const itemGroups = new Map(state.menuItems.map((item) => {
-    const source = state.menuCategories.find((c) => c.id === item.categoryId);
-    return [item.id, source ? menuDisplayGroup(item.name, source) : `category:${item.categoryId}`];
-  }));
-  const categories = menuFilters(state.menuItems, state.menuCategories);
-  const selectedCategory = categories.some((c) => c.id === category) ? category : "all";
-  const categoryRows = [
-    categories.filter((c) => !isDrinkGroup(c.id)),
-    categories.filter((c) => isDrinkGroup(c.id)),
-  ].filter((row) => row.length);
   const data = visibleMenuItems(state.menuItems, state.menuCategories).filter(
-    (m) =>
-      (selectedCategory === "all" || itemGroups.get(m.id) === selectedCategory) &&
-      normalizeSearch(`${m.name} ${m.notes}`).includes(search),
+    (m) => normalizeSearch(`${m.name} ${m.notes}`).includes(search),
   );
   const noteDraft = drafts.find((d) => d.id === noteFor);
   const noteItem = state.menuItems.find((m) => m.id === noteDraft?.menuItemId);
@@ -134,67 +120,8 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
                 />
               )}
             </View>
-            {categoryRows.map((row, index) => (
-            <ScrollView
-              key={index}
-              accessibilityLabel={index === 0 ? "Danh mục món ăn" : "Danh mục đồ uống"}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: spacing.xs }}
-              keyboardShouldPersistTaps="handled"
-            >
-              {row.map((c) => {
-                const selected = selectedCategory === c.id;
-                return (
-                  <Pressable
-                    key={c.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Lọc ${c.name}`}
-                    accessibilityState={{ selected }}
-                    onPress={() => setCategory(c.id)}
-                    style={({ pressed }) => ({
-                      width: 64,
-                      minHeight: 52,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 1,
-                      paddingHorizontal: 2,
-                      paddingVertical: 4,
-                      borderRadius: radius.control,
-                      borderWidth: 1,
-                      borderColor: selected ? colors.primary : colors.border,
-                      backgroundColor: selected
-                        ? colors.primary
-                        : pressed
-                          ? colors.surface
-                          : colors.white,
-                    })}
-                  >
-                    <CategoryIcon group={c.id} color={selected ? colors.white : colors.primary} />
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        ui.caption,
-                        {
-                          fontSize: 10,
-                          lineHeight: 13,
-                          textAlign: "center",
-                          color: selected ? colors.white : colors.primaryDark,
-                        },
-                      ]}
-                    >
-                      {c.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-            ))}
             <Text accessibilityLiveRegion="polite" style={ui.caption}>
-              {data.length} món
-              {selectedCategory !== "all"
-                ? ` · ${categories.find((g) => g.id === selectedCategory)?.name}`
-                : " trong thực đơn"}
+              {data.length} món trong thực đơn
             </Text>
           </View>
         }
@@ -317,7 +244,7 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
         ListEmptyComponent={
           <EmptyState
             title="Không tìm thấy món"
-            description="Thử tên món khác hoặc chọn danh mục Tất cả."
+            description="Thử tìm bằng tên món khác."
           />
         }
       />

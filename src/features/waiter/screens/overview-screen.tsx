@@ -176,38 +176,44 @@ export default function WaiterOverviewScreen() {
                 const waiting = awaitingAcceptance(state, session);
                 const several = waiting.length > 1;
                 return (
-                  <View style={styles.tasks}>
-                    <SessionCard session={session} />
-                    <Button
-                      title={several ? `Tiếp nhận cả ${waiting.length} bàn` : "Nhận bàn"}
-                      accessibilityLabel={`Nhận bàn · Bàn ${waiting
-                        .map((s) => tableCode(state.tables, s.tableId))
-                        .join(", ")}`}
-                      size="sm"
-                      variant="secondary"
-                      onPress={() =>
-                        act({ type: "accept-tables", sessionIds: waiting.map((s) => s.id) }, () =>
-                          openServiceScreen("menu", representativeSession(state, session)),
-                        )
-                      }
-                    />
-                  </View>
+                  <SessionCard
+                    session={session}
+                    footer={
+                      <Button
+                        title={several ? `Tiếp nhận cả ${waiting.length} bàn` : "Nhận bàn"}
+                        accessibilityLabel={`Nhận bàn · Bàn ${waiting
+                          .map((s) => tableCode(state.tables, s.tableId))
+                          .join(", ")}`}
+                        size="sm"
+                        variant="secondary"
+                        onPress={() =>
+                          act({ type: "accept-tables", sessionIds: waiting.map((s) => s.id) }, () =>
+                            openServiceScreen("menu", representativeSession(state, session)),
+                          )
+                        }
+                      />
+                    }
+                  />
                 );
               }
               if (task === "serve") {
                 return (
-                  <View style={styles.tasks}>
-                    <SessionCard session={session} />
-                    <Text style={styles.readySummary} numberOfLines={2}>
-                      {readySummary(session)}
-                    </Text>
-                    <Button
-                      title="Xem món chờ"
-                      accessibilityLabel={`Xem món chờ · Bàn ${tableCode(state.tables, session.tableId)}`}
-                      size="sm"
-                      onPress={() => router.navigate("/waiter/ready")}
-                    />
-                  </View>
+                  <SessionCard
+                    session={session}
+                    footer={
+                      <>
+                        <Text style={styles.readySummary} numberOfLines={2}>
+                          {readySummary(session)}
+                        </Text>
+                        <Button
+                          title="Xem món chờ"
+                          accessibilityLabel={`Xem món chờ · Bàn ${tableCode(state.tables, session.tableId)}`}
+                          size="sm"
+                          onPress={() => router.navigate("/waiter/ready")}
+                        />
+                      </>
+                    }
+                  />
                 );
               }
               return <SessionCard session={session} />;
