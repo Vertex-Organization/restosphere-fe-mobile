@@ -36,6 +36,7 @@ export default function ReceptionTabsLayout() {
       tabs={tabs}
       notificationsHref="/reception/notifications"
       profileHref="/reception/profile"
+      hideTabBar
     />
   );
 }
