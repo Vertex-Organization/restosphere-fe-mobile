@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Linking, StyleSheet, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { AppIcon, ui } from "@/components/ui";
-import { colors, fonts, radius } from "@/theme";
+import { colors, fonts } from "@/theme";
 import { dateLabel, dateTimeLabel, timeLabel } from "@/utils/dates";
 import { summarizeGuestChanges, type ChangedValue } from "../rules";
 import type { Reservation } from "../types";
@@ -146,10 +146,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderRadius: radius.control,
-    backgroundColor: colors.infoSoft,
+    paddingVertical: 2,
+    paddingLeft: 10,
+    borderLeftWidth: 2,
+    borderLeftColor: colors.info,
   },
   row: {
     flexDirection: "row",
@@ -175,12 +175,10 @@ const styles = StyleSheet.create({
   from: { textDecorationLine: "line-through" },
   chip: {
     maxWidth: "100%",
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: radius.full,
-    borderWidth: 1.5,
-    borderColor: colors.info,
-    backgroundColor: colors.infoSoft,
+    borderWidth: 1,
+    borderColor: colors.ink,
   },
-  chipText: { ...StyleSheet.flatten(ui.label), color: colors.info },
+  chipText: { ...StyleSheet.flatten(ui.label), color: colors.ink },
 });
