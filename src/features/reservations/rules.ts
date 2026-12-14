@@ -465,6 +465,22 @@ export function selectReservations(state: ReceptionState, day: string, query = "
     )
     .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
 }
+/** When the booking was made: its first history entry, else its start time. */
+const bookedAt = (r: Reservation) => new Date(r.history[0]?.at ?? r.startsAt).getTime();
+/** Bookings waiting for reception, from today on, the one waiting longest first. */
+export function pendingQueue(state: ReceptionState, now = new Date()) {
+  const today = dayKey(now);
+  return state.reservations
+    .filter((r) => r.status === "PENDING" && dayKey(r.startsAt) >= today)
+    .sort((a, b) => bookedAt(a) - bookedAt(b) || a.startsAt.localeCompare(b.startsAt));
+}
+/** Confirmed guests still expected today, the soonest (or latest overdue) first. */
+export function arrivalQueue(state: ReceptionState, now = new Date()) {
+  const today = dayKey(now);
+  return state.reservations
+    .filter((r) => r.status === "CONFIRMED" && !r.arrivedAt && dayKey(r.startsAt) === today)
+    .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
+}
 export function getReceptionDashboardSummary(state: ReceptionState, now = new Date()) {
   const today = selectReservations(state, dayKey(now));
   return {

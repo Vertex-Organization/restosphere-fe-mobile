@@ -859,3 +859,72 @@ test("a guest's changes mark each changed field with its value before the first 
   assert.deepEqual(summary.other, ["Chờ lễ tân xếp lại bàn"]);
   assert.equal(rules.summarizeGuestChanges({ history: [] }), null);
 });
+
+test("dashboard queues: pending oldest booking first, arrivals by time", () => {
+  const day = dayKey(now);
+  const at = (min) => addMinutes(now, min).toISOString();
+  const base = {
+    customer: { name: "A", phone: "0912345678" },
+    guests: 2,
+    duration: 90,
+    notes: "",
+    specialRequests: "",
+    source: "WEB",
+  };
+  const state = {
+    reservations: [
+      {
+        ...base,
+        id: "p-new",
+        code: "P1",
+        status: "PENDING",
+        startsAt: at(60),
+        history: [{ at: at(-10), text: "Tạo" }],
+      },
+      {
+        ...base,
+        id: "p-old",
+        code: "P2",
+        status: "PENDING",
+        startsAt: at(600),
+        history: [{ at: at(-300), text: "Tạo" }],
+      },
+      {
+        ...base,
+        id: "p-past",
+        code: "P3",
+        status: "PENDING",
+        startsAt: at(-1500),
+        history: [{ at: at(-2000), text: "Tạo" }],
+      },
+      { ...base, id: "c-late", code: "C1", status: "CONFIRMED", startsAt: at(-20), history: [] },
+      { ...base, id: "c-soon", code: "C2", status: "CONFIRMED", startsAt: at(30), history: [] },
+      {
+        ...base,
+        id: "c-in",
+        code: "C3",
+        status: "CONFIRMED",
+        startsAt: at(10),
+        arrivedAt: at(0),
+        history: [],
+      },
+      {
+        ...base,
+        id: "c-tomorrow",
+        code: "C4",
+        status: "CONFIRMED",
+        startsAt: at(1440),
+        history: [],
+      },
+    ],
+  };
+  assert.equal(day, dayKey(now));
+  assert.deepEqual(
+    rules.pendingQueue(state, now).map((r) => r.id),
+    ["p-old", "p-new"],
+  );
+  assert.deepEqual(
+    rules.arrivalQueue(state, now).map((r) => r.id),
+    ["c-late", "c-soon"],
+  );
+});
