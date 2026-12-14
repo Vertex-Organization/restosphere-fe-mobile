@@ -1,5 +1,5 @@
 import { router, usePathname, type Href } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Animated,
   Easing,
@@ -241,6 +241,23 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
     },
   };
 
+  // The half being pointed at grows and bounces out; the other settles back.
+  const [popLeft] = useState(() => new Animated.Value(0));
+  const [popRight] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    for (const [side, value] of [
+      ["left", popLeft],
+      ["right", popRight],
+    ] as const)
+      Animated.spring(value, {
+        toValue: hovered === side ? 1 : 0,
+        damping: 8,
+        stiffness: 320,
+        mass: 0.7,
+        useNativeDriver: true,
+      }).start();
+  }, [hovered, popLeft, popRight]);
+
   // Moving to another page closes the choice at once.
   const [seenPath, setSeenPath] = useState(pathname);
   if (pathname !== seenPath) {
@@ -284,31 +301,44 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
 
   const half = (side: Side) => {
     const choice = CHOICES[side];
-    const active = hovered === side;
+    const pop = side === "left" ? popLeft : popRight;
+    const out = side === "left" ? -1 : 1;
     return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={choice.label}
-        onPress={() => choose(side)}
-        onHoverIn={() => setHovered(side)}
-        onHoverOut={() => setHovered(null)}
-        style={[
-          styles.half,
-          side === "left" ? { borderTopLeftRadius: radius } : { borderTopRightRadius: radius },
-          active && styles.halfActive,
-        ]}
+      <Animated.View
+        key={side}
+        style={{
+          flex: 1,
+          zIndex: hovered === side ? 1 : 0,
+          transform: [
+            { translateX: pop.interpolate({ inputRange: [0, 1], outputRange: [0, out * 10] }) },
+            { translateY: pop.interpolate({ inputRange: [0, 1], outputRange: [0, -14] }) },
+            { scale: pop.interpolate({ inputRange: [0, 1], outputRange: [1, 1.08] }) },
+          ],
+        }}
       >
-        <View
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={choice.label}
+          onPress={() => choose(side)}
+          onHoverIn={() => setHovered(side)}
+          onHoverOut={() => setHovered(null)}
           style={[
-            styles.halfContent,
-            { top: radius * 0.3 },
-            side === "left" ? { right: radius * 0.18 } : { left: radius * 0.18 },
+            styles.half,
+            side === "left" ? { borderTopLeftRadius: radius } : { borderTopRightRadius: radius },
           ]}
         >
-          <AppIcon name={choice.icon} size={wide ? 24 : 28} color={colors.white} />
-          <Text style={styles.halfText}>{choice.label}</Text>
-        </View>
-      </Pressable>
+          <View
+            style={[
+              styles.halfContent,
+              { top: radius * 0.3 },
+              side === "left" ? { right: radius * 0.18 } : { left: radius * 0.18 },
+            ]}
+          >
+            <AppIcon name={choice.icon} size={wide ? 24 : 28} color={colors.white} />
+            <Text style={styles.halfText}>{choice.label}</Text>
+          </View>
+        </Pressable>
+      </Animated.View>
     );
   };
 
@@ -433,7 +463,6 @@ const styles = StyleSheet.create({
   },
   halves: { flexDirection: "row", gap: 4 },
   half: { flex: 1, backgroundColor: colors.primary, overflow: "hidden" },
-  halfActive: { backgroundColor: colors.ink },
   halfContent: { position: "absolute", width: 96, alignItems: "center", gap: 4 },
   halfText: {
     fontSize: 15,
