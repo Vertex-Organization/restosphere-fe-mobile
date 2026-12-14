@@ -18,15 +18,15 @@ import {
 
 const CELL_HEIGHT = 54;
 
-/** Pops in on its side; the circular arrow turns once before the day jumps back. */
+/** Slides in on its side; the circular arrow turns once before the day jumps back. */
 function TodayButton({ fromLeft, onPress }: { fromLeft: boolean; onPress(): void }) {
   const [appear] = useState(() => new Animated.Value(0));
   const [spin] = useState(() => new Animated.Value(0));
   useEffect(() => {
-    Animated.spring(appear, {
+    Animated.timing(appear, {
       toValue: 1,
-      damping: 30,
-      stiffness: 280,
+      duration: 220,
+      easing: Easing.bezier(0.2, 0, 0, 1),
       useNativeDriver: true,
     }).start();
   }, [appear]);
@@ -38,10 +38,9 @@ function TodayButton({ fromLeft, onPress }: { fromLeft: boolean; onPress(): void
           {
             translateX: appear.interpolate({
               inputRange: [0, 1],
-              outputRange: [fromLeft ? -16 : 16, 0],
+              outputRange: [fromLeft ? -24 : 24, 0],
             }),
           },
-          { scale: appear.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) },
         ],
       }}
     >
@@ -131,10 +130,10 @@ export default function BookingsScreen() {
     const index = (key: BookingFilter) => BOOKING_FILTERS.findIndex((f) => f.key === key);
     setFilter(next);
     slideIn(index(next) > index(filter) ? 1 : -1);
-    Animated.spring(highlight, {
+    Animated.timing(highlight, {
       toValue: { x: (index(next) % 4) * cellWidth, y: Math.floor(index(next) / 4) * CELL_HEIGHT },
-      damping: 32,
-      stiffness: 300,
+      duration: 200,
+      easing: Easing.bezier(0.2, 0, 0, 1),
       useNativeDriver: true,
     }).start();
   };
