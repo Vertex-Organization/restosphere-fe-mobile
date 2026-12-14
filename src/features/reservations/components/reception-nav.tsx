@@ -126,13 +126,24 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
   const [drag] = useState(() => new Animated.ValueXY({ x: 0, y: 0 }));
   const radius = wide ? WIDE_RADIUS : RADIUS;
   const reach = radius - FAB_SIZE / 2 - 6;
-  const settle = () =>
+  // The button shrinks while dragged so the half circle stays readable.
+  const [shrink] = useState(() => new Animated.Value(1));
+  const resize = (toValue: number) =>
+    Animated.spring(shrink, {
+      toValue,
+      damping: 16,
+      stiffness: 320,
+      useNativeDriver: true,
+    }).start();
+  const settle = () => {
+    resize(1);
     Animated.spring(drag, {
       toValue: { x: 0, y: 0 },
       damping: 16,
       stiffness: 280,
       useNativeDriver: true,
     }).start();
+  };
 
   const toggle = (next: boolean) => {
     setOpen(next);
@@ -199,6 +210,7 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
       if (!press.current.dragged && Math.hypot(dx, dy) > DRAG_START) {
         press.current.dragged = true;
         openFromPress();
+        resize(0.62);
       }
       if (!press.current.dragged) return;
       // The button follows the finger, held inside the half circle.
@@ -251,7 +263,7 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
         styles.fab,
         wide && styles.fabWide,
         (open || hovered) && styles.fabOpen,
-        { transform: drag.getTranslateTransform() },
+        { transform: [...drag.getTranslateTransform(), { scale: shrink }] },
       ]}
     >
       <Animated.View style={{ transform: [{ rotate }] }}>
