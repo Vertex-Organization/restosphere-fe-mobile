@@ -3,9 +3,9 @@ import { WorkspaceTabs, type WorkspaceTab } from "@/components/layout/workspace-
 const tabs: WorkspaceTab[] = [
   {
     name: "overview",
-    title: "Tổng quan",
-    icon: "grid-outline",
-    activeIcon: "grid",
+    title: "Trang chủ",
+    icon: "home-outline",
+    activeIcon: "home",
     compactHeader: true,
   },
   {
@@ -37,6 +37,7 @@ export default function ReceptionTabsLayout() {
       notificationsHref="/reception/notifications"
       profileHref="/reception/profile"
       hideTabBar
+      separatedHeader
     />
   );
 }

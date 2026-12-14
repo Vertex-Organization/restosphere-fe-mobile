@@ -21,9 +21,9 @@ const ITEMS: NavItem[] = [
   {
     href: "/reception/overview",
     path: "/reception/overview",
-    label: "Tổng quan",
-    icon: "grid-outline",
-    activeIcon: "grid",
+    label: "Trang chủ",
+    icon: "home-outline",
+    activeIcon: "home",
   },
   {
     href: "/reception/bookings",

@@ -33,12 +33,15 @@ export function WorkspaceTabs({
   notificationsHref,
   profileHref,
   hideTabBar = false,
+  separatedHeader = false,
 }: {
   tabs: WorkspaceTab[];
   notificationsHref: Href;
   profileHref: Href;
   /** The workspace draws its own navigation around the tabs (reception does). */
   hideTabBar?: boolean;
+  /** Brand bar on its own white strip, page title below it on the page (reception). */
+  separatedHeader?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const wide = useWideLayout();
@@ -78,6 +81,7 @@ export function WorkspaceTabs({
             notificationsHref={notificationsHref}
             profileHref={profileHref}
             compact={tabs.find((tab) => tab.name === route.name)?.compactHeader}
+            separated={separatedHeader}
           />
         ),
         sceneStyle: { backgroundColor: colors.background },
