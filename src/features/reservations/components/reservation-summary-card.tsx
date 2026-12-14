@@ -45,7 +45,7 @@ function Row({
         {changed && typeof value === "string" ? (
           <Changed from={changed === true ? undefined : changed.from} to={value} />
         ) : typeof value === "string" ? (
-          <Text style={ui.label}>{value}</Text>
+          <Text style={styles.plain}>{value}</Text>
         ) : (
           value
         )}
@@ -105,9 +105,9 @@ export function ReservationSummaryCard({
           accessibilityRole="link"
           accessibilityLabel={`Gọi ${r.customer.phone}`}
           onPress={() => Linking.openURL(`tel:${r.customer.phone}`)}
-          style={[ui.label, { color: colors.primary }]}
+          style={styles.plain}
         >
-          Gọi {r.customer.phone}
+          <AppIcon name="call-outline" size={15} color={colors.primary} /> {r.customer.phone}
         </Text>
       ),
     });
@@ -171,6 +171,8 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 6,
   },
+  // Unchanged values: plain ink, bold, so they read as firmly as the changed ones.
+  plain: { ...StyleSheet.flatten(ui.label), color: colors.ink, fontFamily: fonts.bold },
   changed: { flexShrink: 1, alignItems: "flex-start", gap: 3 },
   from: { textDecorationLine: "line-through" },
   chip: {
