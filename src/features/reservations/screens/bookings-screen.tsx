@@ -74,6 +74,18 @@ export default function BookingsScreen() {
     slideIn(next > day ? 1 : -1);
   };
 
+  // "Hôm nay" sits on the side today lies on, away from the arrow just pressed.
+  const todayButton = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Về hôm nay"
+      onPress={() => goTo(today)}
+      style={({ pressed }) => [styles.today, pressed && styles.pressed]}
+    >
+      <AppIcon name={day > today ? "play-back" : "play-forward"} size={12} color={colors.white} />
+      <Text style={styles.todayText}>Hôm nay</Text>
+    </Pressable>
+  );
   const filterLabel = BOOKING_FILTERS.find((f) => f.key === filter)?.label ?? "";
   return (
     <Screen tabbed scroll={false}>
@@ -85,6 +97,7 @@ export default function BookingsScreen() {
           placeholder="Tên, SĐT, mã lịch…"
         />
         <View style={styles.dayRow}>
+          {day > today && todayButton}
           <View style={styles.dayBar}>
             <Pressable
               accessibilityRole="button"
@@ -117,47 +130,52 @@ export default function BookingsScreen() {
               <AppIcon name="chevron-forward" size={20} color={colors.ink} />
             </Pressable>
           </View>
-          {day !== today && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Về hôm nay"
-              onPress={() => goTo(today)}
-              style={({ pressed }) => [styles.today, pressed && styles.pressed]}
-            >
-              <Text style={styles.todayText}>Hôm nay</Text>
-            </Pressable>
-          )}
+          {day < today && todayButton}
         </View>
       </View>
-      <View style={[ui.content, styles.chips]}>
-        {BOOKING_FILTERS.map((f) => {
-          const active = f.key === filter;
-          return (
-            <Pressable
-              key={f.key}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={`${f.label}, ${counts[f.key]} lịch`}
-              onPress={() => pick(f.key)}
-              style={({ pressed }) => [
-                styles.chip,
-                active && styles.chipActive,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={[styles.chipText, active && { color: colors.white }]}>{f.label}</Text>
-              <Text
-                style={[
-                  styles.chipCount,
-                  active && { color: colors.white },
-                  !counts[f.key] && !active && { color: colors.subtle },
+      <View style={[ui.content, styles.gridWrap]}>
+        <View style={styles.grid}>
+          {BOOKING_FILTERS.map((f, index) => {
+            const active = f.key === filter;
+            const empty = !counts[f.key];
+            return (
+              <Pressable
+                key={f.key}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={`${f.label}, ${counts[f.key]} lịch`}
+                onPress={() => pick(f.key)}
+                style={({ pressed }) => [
+                  styles.cell,
+                  index % 4 === 3 && { borderRightWidth: 0 },
+                  index >= 4 && { borderBottomWidth: 0 },
+                  pressed && !active && styles.cellPressed,
+                  active && styles.cellActive,
                 ]}
               >
-                {counts[f.key]}
-              </Text>
-            </Pressable>
-          );
-        })}
+                <Text
+                  style={[
+                    styles.cellCount,
+                    empty && { color: colors.subtle },
+                    active && { color: colors.white },
+                  ]}
+                >
+                  {counts[f.key]}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.cellLabel,
+                    empty && { color: colors.subtle },
+                    active && { color: colors.white },
+                  ]}
+                >
+                  {f.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
       <Animated.View
         style={{
@@ -229,30 +247,40 @@ const styles = StyleSheet.create({
   today: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 4,
     paddingHorizontal: 10,
     backgroundColor: colors.ink,
   },
   todayText: { fontSize: 14, lineHeight: 18, fontFamily: fonts.bold, color: colors.white },
-  chips: {
-    paddingTop: 0,
-    paddingBottom: 10,
+  gridWrap: { paddingTop: 0, paddingBottom: 10, flexGrow: 0 },
+  grid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 6,
-    flexGrow: 0,
-  },
-  chip: {
-    minHeight: 34,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderWidth: 1.5,
+    borderColor: colors.ink,
     backgroundColor: colors.white,
   },
-  chipActive: { backgroundColor: colors.ink, borderColor: colors.ink },
-  chipText: { fontSize: 13, lineHeight: 17, fontFamily: fonts.medium, color: colors.ink },
-  chipCount: { fontSize: 13, lineHeight: 17, fontFamily: fonts.bold, color: colors.ink },
+  cell: {
+    width: "25%",
+    minHeight: 54,
+    paddingVertical: 6,
+    paddingHorizontal: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 1,
+    borderRightWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: colors.border,
+  },
+  cellPressed: { backgroundColor: colors.surface },
+  cellActive: { backgroundColor: colors.ink },
+  cellCount: {
+    fontSize: 18,
+    lineHeight: 22,
+    fontFamily: fonts.bold,
+    color: colors.ink,
+    fontVariant: ["tabular-nums"],
+  },
+  cellLabel: { fontSize: 12, lineHeight: 16, fontFamily: fonts.medium, color: colors.ink },
   pressed: { opacity: 0.7, transform: [{ scale: 0.97 }] },
 });
