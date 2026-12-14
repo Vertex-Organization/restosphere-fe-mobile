@@ -62,12 +62,15 @@ const RADIUS = 150;
 const WIDE_RADIUS = 124;
 const HOLD_MS = 220;
 const DRAG_START = 8;
+/** How far past the edge of the half circle a drag still picks a half. */
+const FAR_MARGIN = 64;
 
 /** Which half a finger dragged from the button points at, if any. */
 function pickSide(dx: number, dy: number, radius: number): Side | null {
   const distance = Math.hypot(dx, dy);
   // Too close to the button, below it, or dragged well past the half circle: nothing picked.
-  if (distance < FAB_SIZE / 2 + 6 || dy > FAB_SIZE / 2 || distance > radius + 24) return null;
+  if (distance < FAB_SIZE / 2 + 6 || dy > FAB_SIZE / 2 || distance > radius + FAR_MARGIN)
+    return null;
   return dx < 0 ? "left" : "right";
 }
 
@@ -286,15 +289,22 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
         {
           transform: [
             ...drag.getTranslateTransform(),
-            { scale: shrink },
-            {
-              rotate: shrink.interpolate({ inputRange: [0, 1], outputRange: ["-180deg", "0deg"] }),
-            },
+            { scale: shrink.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) },
           ],
         },
       ]}
     >
-      <Animated.View style={{ transform: [{ rotate }] }}>
+      <Animated.View
+        style={{
+          transform: [
+            { rotate },
+            {
+              rotate: shrink.interpolate({ inputRange: [0, 1], outputRange: ["-180deg", "0deg"] }),
+            },
+            { scale: shrink },
+          ],
+        }}
+      >
         <AppIcon name="add" size={32} color={colors.white} />
       </Animated.View>
     </Animated.View>
