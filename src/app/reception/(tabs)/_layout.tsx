@@ -6,7 +6,7 @@ const tabs: WorkspaceTab[] = [
     title: "Trang chủ",
     icon: "home-outline",
     activeIcon: "home",
-    compactHeader: true,
+    compactHeader: false,
   },
   {
     name: "bookings",

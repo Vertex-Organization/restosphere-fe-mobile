@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Animated, Easing, FlatList, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
-import { Button, ConfirmDialog, EmptyState, Message, ui } from "@/components/ui";
+import { AppIcon, Button, ConfirmDialog, EmptyState, Message, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { colors, fonts } from "@/theme";
 import { ReservationListItem } from "../components/reservation-list-item";
@@ -18,6 +18,11 @@ import {
 import type { Reservation } from "../types";
 
 type Tab = "pending" | "arrivals";
+const WEEKDAYS = ["Chủ nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
+const two = (n: number) => String(n).padStart(2, "0");
+/** e.g. "Thứ Ba, 15/12/2026": shown only, not a filter. */
+const todayLabel = (d: Date) =>
+  `${WEEKDAYS[d.getDay()]}, ${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()}`;
 const TABS: { key: Tab; label: string }[] = [
   { key: "pending", label: "Chờ xác nhận" },
   { key: "arrivals", label: "Sắp đến" },
@@ -99,7 +104,11 @@ export default function DashboardScreen() {
   return (
     <Screen tabbed scroll={false}>
       <View style={[ui.content, styles.head]}>
-        <View style={{ gap: 10 }}>
+        <View style={{ gap: 12 }}>
+          <View style={styles.today}>
+            <AppIcon name="calendar-clear-outline" size={16} color={colors.ink} />
+            <Text style={styles.todayText}>Hôm nay · {todayLabel(now)}</Text>
+          </View>
           <View
             accessibilityRole="tablist"
             style={styles.tabs}
@@ -253,7 +262,9 @@ export default function DashboardScreen() {
 }
 
 const styles = StyleSheet.create({
-  head: { paddingTop: 6, paddingBottom: 10, flexGrow: 0 },
+  today: { flexDirection: "row", alignItems: "center", gap: 6 },
+  todayText: { fontSize: 15, lineHeight: 20, fontFamily: fonts.medium, color: colors.ink },
+  head: { paddingTop: 0, paddingBottom: 10, flexGrow: 0 },
   tabs: {
     flexDirection: "row",
     borderWidth: 1.5,
