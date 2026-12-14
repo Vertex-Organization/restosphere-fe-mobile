@@ -209,6 +209,7 @@ function DayTag({ startsAt, now }: { startsAt: string; now: Date }) {
         paddingHorizontal: 6,
         paddingVertical: 1,
         borderWidth: 1,
+        borderRadius: radius.badge,
         borderColor: past ? colors.dangerSoft : colors.border,
         backgroundColor: past ? colors.dangerSoft : colors.white,
       }}

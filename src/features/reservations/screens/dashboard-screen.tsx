@@ -5,7 +5,7 @@ import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
 import { AppIcon, Button, ConfirmDialog, EmptyState, Message, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
-import { colors, fonts } from "@/theme";
+import { colors, fonts, radius, shadows } from "@/theme";
 import { ReservationListItem } from "../components/reservation-list-item";
 import {
   arrivalQueue,
@@ -145,7 +145,7 @@ export default function DashboardScreen() {
                 >
                   <Text style={[styles.tabText, active && styles.tabTextActive]}>{t.label}</Text>
                   <View style={[styles.count, active && styles.countActive]}>
-                    <Text style={[styles.countText, active && { color: colors.ink }]}>
+                    <Text style={[styles.countText, active && { color: colors.primary }]}>
                       {counts[t.key]}
                     </Text>
                   </View>
@@ -166,7 +166,7 @@ export default function DashboardScreen() {
                 pressed && { backgroundColor: colors.surface, transform: [{ scale: 0.99 }] },
               ]}
             >
-              <AppIcon name="checkmark-done-outline" size={20} color={colors.ink} />
+              <AppIcon name="checkmark-done-outline" size={20} color={colors.primary} />
               <Text style={styles.bulkText}>Xác nhận tất cả {ready.length} lịch</Text>
             </Pressable>
           )}
@@ -269,9 +269,12 @@ const styles = StyleSheet.create({
   head: { paddingTop: 0, paddingBottom: 10, flexGrow: 0 },
   tabs: {
     flexDirection: "row",
-    borderWidth: 1.5,
-    borderColor: colors.ink,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.control,
+    overflow: "hidden",
     backgroundColor: colors.white,
+    boxShadow: shadows.card,
   },
   tab: {
     flex: 1,
@@ -288,7 +291,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 1,
     alignItems: "center",
-    backgroundColor: colors.ink,
+    borderRadius: radius.badge,
+    backgroundColor: colors.primary,
   },
   countActive: { backgroundColor: colors.white },
   countText: { fontSize: 13, lineHeight: 18, fontFamily: fonts.bold, color: colors.white },
@@ -297,7 +301,7 @@ const styles = StyleSheet.create({
     left: 0,
     top: 0,
     bottom: 0,
-    backgroundColor: colors.ink,
+    backgroundColor: colors.primary,
   },
   bulk: {
     minHeight: 46,
@@ -305,9 +309,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    borderWidth: 1.5,
-    borderColor: colors.ink,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    borderRadius: radius.control,
     backgroundColor: colors.white,
+    boxShadow: shadows.card,
   },
-  bulkText: { fontSize: 15, lineHeight: 20, fontFamily: fonts.bold, color: colors.ink },
+  bulkText: { fontSize: 15, lineHeight: 20, fontFamily: fonts.bold, color: colors.primary },
 });
