@@ -10,7 +10,7 @@ import { useApp } from "@/store/app-store";
 import { colors, fonts, radius } from "@/theme";
 import { addMinutes, dayKey, shiftDay, timeLabel } from "@/utils/dates";
 import { BookingTableCard } from "../components/booking-table-card";
-import { WheelSheet, type WheelColumn } from "../components/wheel-picker";
+import { Stepper, WheelSheet, type WheelColumn } from "../components/wheel-picker";
 import {
   bookingDay,
   closedDayMessage,
@@ -207,6 +207,8 @@ function ReservationForm({
     setDraft(date);
     setSheet(kind);
   }
+  const lastDay = lastBookableDay(state.settings);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   function turn(key: string, value: number) {
     setDraft((current) => {
       const next = new Date(current);
@@ -218,6 +220,12 @@ function ReservationForm({
         // 31/01 turned to February lands on its last day instead of rolling into March.
         const last = new Date(parts.year, parts.month + 1, 0).getDate();
         next.setFullYear(parts.year, parts.month, Math.min(parts.day, last));
+        // A new month or year may fall outside the bookable days: keep the nearest one.
+        const time = [next.getHours(), next.getMinutes()] as const;
+        if (next < today) next.setFullYear(today.getFullYear(), today.getMonth(), today.getDate());
+        if (lastDay && dayKey(next) > dayKey(lastDay))
+          next.setFullYear(lastDay.getFullYear(), lastDay.getMonth(), lastDay.getDate());
+        next.setHours(...time);
       }
       return next;
     });
@@ -227,7 +235,6 @@ function ReservationForm({
     setSheet("");
     clearDateError();
   }
-  const lastDay = lastBookableDay(state.settings);
   const draftLate = !!lastDay && dayKey(draft) > dayKey(lastDay);
   const draftPast = sheet === "date" ? dayKey(draft) < dayKey(now) : draft < now;
   const sheetNote = draftPast
@@ -243,8 +250,18 @@ function ReservationForm({
       return { value, label: label(value) };
     });
   const pad = (n: number) => String(n).padStart(2, "0");
-  const firstYear = now.getFullYear();
-  const lastYear = Math.max(firstYear, lastDay?.getFullYear() ?? firstYear + 1);
+  // Only bookable days are offered: from today to the last day the restaurant takes bookings.
+  const year = draft.getFullYear();
+  const month = draft.getMonth();
+  const inRange = (from: Date, to: Date) => to >= today && (!lastDay || from <= lastDay);
+  const months = range(0, 11, (m) => `Tháng ${m + 1}`).filter(({ value }) =>
+    inRange(new Date(year, value, 1), new Date(year, value + 1, 0)),
+  );
+  const firstDay = year === today.getFullYear() && month === today.getMonth() ? today.getDate() : 1;
+  const endDay =
+    lastDay && year === lastDay.getFullYear() && month === lastDay.getMonth()
+      ? lastDay.getDate()
+      : new Date(year, month + 1, 0).getDate();
   const sheetColumns: WheelColumn[] =
     sheet === "time"
       ? [
@@ -260,24 +277,20 @@ function ReservationForm({
           {
             key: "day",
             label: "Ngày",
-            items: range(1, new Date(draft.getFullYear(), draft.getMonth() + 1, 0).getDate(), pad),
+            items: range(firstDay, endDay, pad),
             value: draft.getDate(),
           },
-          {
-            key: "month",
-            label: "Tháng",
-            items: range(0, 11, (m) => `Tháng ${m + 1}`),
-            value: draft.getMonth(),
-            flex: 1.6,
-          },
-          {
-            key: "year",
-            label: "Năm",
-            items: range(firstYear, lastYear, String),
-            value: draft.getFullYear(),
-            flex: 1.2,
-          },
+          { key: "month", label: "Tháng", items: months, value: month, flex: 1.6 },
         ];
+  const yearStepper = sheet === "date" && (
+    <Stepper
+      label="Năm"
+      value={year}
+      canBack={year > today.getFullYear()}
+      canForward={!lastDay || year < lastDay.getFullYear()}
+      onChange={(value) => turn("year", value)}
+    />
+  );
   function pickArea(id: string) {
     setArea(id);
     clearNotice();
@@ -507,6 +520,7 @@ function ReservationForm({
             : `${WEEKDAYS[draft.getDay()]}, ${pad(draft.getDate())}/${pad(draft.getMonth() + 1)}/${draft.getFullYear()}`
         }
         note={sheetNote}
+        header={yearStepper || undefined}
         columns={sheetColumns}
         onChange={turn}
         onCancel={() => setSheet("")}

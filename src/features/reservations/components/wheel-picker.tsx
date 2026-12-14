@@ -1,8 +1,8 @@
-import { useRef, useState, type ComponentRef } from "react";
+import { useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/text";
-import { Button, ui } from "@/components/ui";
+import { AppIcon, Button, ui } from "@/components/ui";
 import { colors, fonts, radius, shadows } from "@/theme";
 
 const ITEM = 44;
@@ -85,18 +85,66 @@ export type WheelColumn = {
   flex?: number;
 };
 
+/** "‹ 2026 ›": steps a value one at a time, each way stopping at its limit. */
+export function Stepper({
+  label,
+  value,
+  canBack,
+  canForward,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  canBack: boolean;
+  canForward: boolean;
+  onChange(value: number): void;
+}) {
+  const arrow = (dir: -1 | 1, enabled: boolean) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={dir < 0 ? `${label} trước` : `${label} sau`}
+      accessibilityState={{ disabled: !enabled }}
+      disabled={!enabled}
+      onPress={() => onChange(value + dir)}
+      style={({ pressed }) => [
+        styles.arrow,
+        !enabled && styles.arrowOff,
+        pressed && { backgroundColor: colors.primarySoft },
+      ]}
+    >
+      <AppIcon
+        name={dir < 0 ? "chevron-back" : "chevron-forward"}
+        size={20}
+        color={enabled ? colors.primary : colors.subtle}
+      />
+    </Pressable>
+  );
+  return (
+    <View style={styles.stepper}>
+      {arrow(-1, canBack)}
+      <Text accessibilityLabel={`${label} ${value}`} style={styles.stepperValue}>
+        {label} {value}
+      </Text>
+      {arrow(1, canForward)}
+    </View>
+  );
+}
+
 /** A sheet of scrolling columns with a fixed band marking the chosen row. */
 export function WheelSheet({
   visible,
   title,
   preview,
   note,
+  header,
   columns,
   onChange,
   onCancel,
   onDone,
   doneDisabled,
 }: {
+  /** Shown above the columns, e.g. a year stepper. */
+  header?: ReactNode;
   visible: boolean;
   title: string;
   /** The value as chosen so far, e.g. "Thứ ba, 15/12/2026". */
@@ -119,12 +167,13 @@ export function WheelSheet({
           <Text style={styles.preview}>{preview}</Text>
           {!!note && <Text style={styles.note}>{note}</Text>}
         </View>
+        {header}
         <View style={styles.columns}>
           <View pointerEvents="none" style={styles.band} />
           {columns.map((column) => (
             <View key={column.key} style={{ flex: column.flex ?? 1 }}>
               <Wheel
-                key={`${column.key}-${column.items.length}`}
+                key={`${column.key}-${column.items[0]?.value}-${column.items.length}`}
                 label={column.label}
                 items={column.items}
                 value={column.value}
@@ -188,4 +237,17 @@ const styles = StyleSheet.create({
   },
   itemOn: { fontFamily: fonts.bold, color: colors.primary },
   actions: { flexDirection: "row", gap: 10 },
+  stepper: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  stepperValue: { fontSize: 17, lineHeight: 24, fontFamily: fonts.bold, color: colors.ink },
+  arrow: {
+    width: 44,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.control,
+    backgroundColor: colors.white,
+  },
+  arrowOff: { backgroundColor: colors.background, borderColor: colors.background },
 });
