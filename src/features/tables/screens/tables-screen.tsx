@@ -34,15 +34,20 @@ function areaShort(name: string) {
 }
 
 /** A | B | C next to the page title: jumps to an area and marks the one in view. */
+type JumpApi = { set(id: string): void };
+
 function AreaJump({
   areas,
-  active,
   onJump,
+  register,
 }: {
   areas: { id: string; name: string }[];
-  active: string;
-  onJump(index: number): void;
+  onJump(id: string): void;
+  register(api: JumpApi): void;
 }) {
+  // The highlight lives here so scrolling only re-renders these three buttons.
+  const [active, setActive] = useState(areas[0]?.id ?? "");
+  useEffect(() => register({ set: setActive }), [register]);
   return (
     <View style={styles.jump}>
       {areas.map((a, index) => {
@@ -53,7 +58,7 @@ function AreaJump({
             accessibilityRole="button"
             accessibilityLabel={`Tới ${a.name}`}
             accessibilityState={{ selected: on }}
-            onPress={() => onJump(index)}
+            onPress={() => onJump(a.id)}
             style={({ pressed }) => [
               styles.jumpItem,
               index > 0 && styles.jumpDivider,
@@ -81,22 +86,33 @@ export default function TablesScreen() {
     : "";
   const [capacityOpen, setCapacityOpen] = useState(false);
   const [capacity, setCapacity] = useState("");
-  const [visibleArea, setVisibleArea] = useState("");
   const [fade] = useState(() => new Animated.Value(1));
   const scroller = useRef<ScrollViewInstance>(null);
   // Top of each area inside the scroll content, measured on layout and read only in handlers.
   const offsets = useRef<Record<string, number>>({});
   const heads = useRef<Record<string, number>>({});
+  const jumpApi = useRef<JumpApi | null>(null);
+  const shownArea = useRef("");
+  // While a jump scrolls, the areas it passes must not light up on the way.
+  const jumpTarget = useRef("");
+  const scrollY = useRef(0);
+  const [register] = useState(() => (api: JumpApi) => {
+    jumpApi.current = api;
+  });
 
   const valid = !capacity || /^\d+$/.test(capacity);
   const areas = [...state.areas]
     .filter((a) => a.active !== false)
     .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  // Tables taken out of service are not offered to reception at all; the rest read A01, A02…
+  const usable = state.tables
+    .filter((t) => t.status !== "OUT_OF_SERVICE")
+    .sort((a, b) => a.code.localeCompare(b.code, "vi", { numeric: true }));
   const fits = (t: RestaurantTable) => valid && (!capacity || t.capacity >= Number(capacity));
   const count = (value: StatusFilter) =>
-    state.tables.filter((t) => fits(t) && (!value || t.status === value)).length;
+    usable.filter((t) => fits(t) && (!value || t.status === value)).length;
   const sections = areas.map((a) => {
-    const inArea = state.tables.filter((t) => t.areaId === a.id);
+    const inArea = usable.filter((t) => t.areaId === a.id);
     const tables = inArea.filter((t) => fits(t) && (!status || t.status === status));
     return {
       id: a.id,
@@ -106,12 +122,10 @@ export default function TablesScreen() {
       rows: tableRows(tables, columns),
     };
   });
-  const active = visibleArea || areas[0]?.id || "";
-
-  const jump = (index: number) => {
-    const id = areas[index].id;
-    setVisibleArea(id);
-    scroller.current?.scrollTo({ y: offsets.current[id] ?? 0, animated: true });
+  const show = (id: string) => {
+    if (id === shownArea.current) return;
+    shownArea.current = id;
+    jumpApi.current?.set(id);
   };
   const track = (y: number, atEnd: boolean) => {
     // The last area whose header has reached the top is the one in view; at the very
@@ -119,13 +133,26 @@ export default function TablesScreen() {
     const inView = atEnd
       ? areas[areas.length - 1]
       : areas.filter((a) => (offsets.current[a.id] ?? 0) <= y + 24).pop();
-    if (inView && inView.id !== visibleArea) setVisibleArea(inView.id);
+    if (!inView) return;
+    if (jumpTarget.current) {
+      if (inView.id !== jumpTarget.current) return;
+      jumpTarget.current = "";
+    }
+    show(inView.id);
   };
   useEffect(() => {
+    const jumpTo = (id: string) => {
+      const y = offsets.current[id] ?? 0;
+      // Nothing scrolls when the list is already there, so only lock for a real move.
+      jumpTarget.current = Math.abs(scrollY.current - y) > 4 ? id : "";
+      shownArea.current = id;
+      jumpApi.current?.set(id);
+      scroller.current?.scrollTo({ y, animated: true });
+    };
     navigation.setOptions({
-      headerRight: () => <AreaJump areas={areas} active={active} onJump={jump} />,
+      headerRight: () => <AreaJump areas={areas} onJump={jumpTo} register={register} />,
     });
-  });
+  }, [navigation, areas, register]);
 
   const setStatus = (value: StatusFilter) => {
     if (value === status) return;
@@ -200,11 +227,16 @@ export default function TablesScreen() {
       <Animated.View style={{ flex: 1, opacity: fade }}>
         <ScrollView
           ref={scroller}
+          // A finger on the list takes over from a jump still in flight.
+          onTouchStart={() => {
+            jumpTarget.current = "";
+          }}
           keyboardShouldPersistTaps="handled"
           stickyHeaderIndices={sections.map((_, i) => i * 2)}
           scrollEventThrottle={32}
           onScroll={(e) => {
             const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+            scrollY.current = contentOffset.y;
             track(
               contentOffset.y,
               contentOffset.y + layoutMeasurement.height >= contentSize.height - 4,
