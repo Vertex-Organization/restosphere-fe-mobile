@@ -64,8 +64,10 @@ const HOLD_MS = 220;
 const DRAG_START = 8;
 
 /** Which half a finger dragged from the button points at, if any. */
-function pickSide(dx: number, dy: number): Side | null {
-  if (Math.hypot(dx, dy) < FAB_SIZE / 2 + 6 || dy > FAB_SIZE / 2) return null;
+function pickSide(dx: number, dy: number, radius: number): Side | null {
+  const distance = Math.hypot(dx, dy);
+  // Too close to the button, below it, or dragged well past the half circle: nothing picked.
+  if (distance < FAB_SIZE / 2 + 6 || dy > FAB_SIZE / 2 || distance > radius + 24) return null;
   return dx < 0 ? "left" : "right";
 }
 
@@ -210,14 +212,14 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
       if (!press.current.dragged && Math.hypot(dx, dy) > DRAG_START) {
         press.current.dragged = true;
         openFromPress();
-        resize(0.62);
+        resize(0);
       }
       if (!press.current.dragged) return;
       // The button follows the finger, held inside the half circle.
       const length = Math.hypot(dx, dy);
       const scale = length > reach ? reach / length : 1;
       drag.setValue({ x: dx * scale, y: Math.min(dy * scale, 12) });
-      setHovered(pickSide(dx, dy));
+      setHovered(pickSide(dx, dy, radius));
     },
     onResponderRelease: (event: GestureResponderEvent) => {
       clearTimeout(press.current.timer);
@@ -226,6 +228,7 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
         ? pickSide(
             event.nativeEvent.pageX - press.current.x,
             event.nativeEvent.pageY - press.current.y,
+            radius,
           )
         : null;
       settle();
@@ -280,7 +283,15 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
         styles.fab,
         wide && styles.fabWide,
         (open || hovered) && styles.fabOpen,
-        { transform: [...drag.getTranslateTransform(), { scale: shrink }] },
+        {
+          transform: [
+            ...drag.getTranslateTransform(),
+            { scale: shrink },
+            {
+              rotate: shrink.interpolate({ inputRange: [0, 1], outputRange: ["-180deg", "0deg"] }),
+            },
+          ],
+        },
       ]}
     >
       <Animated.View style={{ transform: [{ rotate }] }}>
