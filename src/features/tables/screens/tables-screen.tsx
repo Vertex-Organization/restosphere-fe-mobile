@@ -96,6 +96,8 @@ export default function TablesScreen() {
   // While a jump scrolls, the areas it passes must not light up on the way.
   const jumpTarget = useRef("");
   const scrollY = useRef(0);
+  // Area to return to once a filter change has re-laid the list out.
+  const keepArea = useRef("");
   const [register] = useState(() => (api: JumpApi) => {
     jumpApi.current = api;
   });
@@ -128,6 +130,8 @@ export default function TablesScreen() {
     jumpApi.current?.set(id);
   };
   const track = (y: number, atEnd: boolean) => {
+    // When every area fits on screen nothing is "scrolled to": keep the one last chosen.
+    if (atEnd && y < 4) return;
     // The last area whose header has reached the top is the one in view; at the very
     // bottom that is the last area, even when it is too short to reach the top.
     const inView = atEnd
@@ -154,8 +158,18 @@ export default function TablesScreen() {
     });
   }, [navigation, areas, register]);
 
+  /** Filters reshape the list; remember the area in view so the list comes back to it. */
+  const refilter = () => {
+    keepArea.current = shownArea.current || areas[0]?.id || "";
+    jumpTarget.current = "";
+  };
+  const changeCapacity = (value: string) => {
+    refilter();
+    setCapacity(value);
+  };
   const setStatus = (value: StatusFilter) => {
     if (value === status) return;
+    refilter();
     router.setParams({ status: value });
     fade.setValue(0.3);
     Animated.timing(fade, {
@@ -207,7 +221,7 @@ export default function TablesScreen() {
               label="Sức chứa tối thiểu"
               keyboardType="number-pad"
               value={capacity}
-              onChangeText={setCapacity}
+              onChangeText={changeCapacity}
               placeholder="Số khách"
               error={valid ? undefined : "Nhập số nguyên không âm."}
             />
@@ -215,7 +229,7 @@ export default function TablesScreen() {
               <Button
                 title="Xóa lọc sức chứa"
                 variant="secondary"
-                onPress={() => setCapacity("")}
+                onPress={() => changeCapacity("")}
               />
             )}
           </View>
@@ -243,6 +257,15 @@ export default function TablesScreen() {
             );
           }}
           contentContainerStyle={[ui.content, styles.listContent]}
+          onContentSizeChange={() => {
+            const id = keepArea.current;
+            if (!id) return;
+            keepArea.current = "";
+            // Wait one frame so every area has reported its new position.
+            requestAnimationFrame(() => {
+              scroller.current?.scrollTo({ y: offsets.current[id] ?? 0, animated: false });
+            });
+          }}
         >
           {sections.flatMap((section) => [
             <View
