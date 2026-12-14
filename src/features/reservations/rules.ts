@@ -480,6 +480,85 @@ export function arrivalQueue(state: ReceptionState, now = new Date()) {
     .filter((r) => r.status === "CONFIRMED" && !r.arrivedAt && dayKey(r.startsAt) === today)
     .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
 }
+/** Cancellations the system makes on the restaurant's side, not the guest's. */
+const SYSTEM_CANCEL_REASONS = ["Quá giờ chưa xác nhận", "Quá hạn chuyển tiền cọc"];
+/** A cancelled booking the guest called off themselves (not staff, not the system). */
+export function cancelledByGuest(r: Reservation): boolean {
+  if (r.status !== "CANCELLED") return false;
+  const cancel = [...r.history].reverse().find((h) => h.action === "cancel");
+  return (
+    cancel?.byStaff === false &&
+    !SYSTEM_CANCEL_REASONS.some((reason) => cancel.text.includes(reason))
+  );
+}
+export type BookingFilter =
+  | "ALL"
+  | "PENDING"
+  | "CONFIRMED"
+  | "IN"
+  | "DONE"
+  | "GUEST_CANCELLED"
+  | "RESTAURANT_CANCELLED"
+  | "NO_SHOW";
+export const BOOKING_FILTERS: { key: BookingFilter; label: string }[] = [
+  { key: "ALL", label: "Tất cả" },
+  { key: "PENDING", label: "Chờ xác nhận" },
+  { key: "CONFIRMED", label: "Đã xác nhận" },
+  { key: "IN", label: "Đã đến" },
+  { key: "DONE", label: "Đã xong" },
+  { key: "GUEST_CANCELLED", label: "Khách hủy" },
+  { key: "RESTAURANT_CANCELLED", label: "Nhà hàng hủy" },
+  { key: "NO_SHOW", label: "Không đến" },
+];
+/** The filter chip a booking falls under (never "ALL"). */
+export function bookingFilterOf(r: Reservation): Exclude<BookingFilter, "ALL"> {
+  switch (r.status) {
+    case "PENDING":
+    case "CONFIRMED":
+    case "NO_SHOW":
+      return r.status;
+    case "ARRIVED":
+    case "SEATED":
+      return "IN";
+    case "COMPLETED":
+      return "DONE";
+    case "CANCELLED":
+      return cancelledByGuest(r) ? "GUEST_CANCELLED" : "RESTAURANT_CANCELLED";
+    case "REJECTED":
+      return "RESTAURANT_CANCELLED";
+  }
+}
+const lastEventAt = (r: Reservation) => new Date(r.history.at(-1)?.at ?? r.startsAt).getTime();
+const startTime = (r: Reservation) => new Date(r.startsAt).getTime();
+/**
+ * One chip's bookings in the order reception works them: waiting longest first for pending,
+ * by arrival time for live bookings, most recent first for finished or called-off ones.
+ */
+export function filterBookings(list: readonly Reservation[], filter: BookingFilter) {
+  const picked = filter === "ALL" ? [...list] : list.filter((r) => bookingFilterOf(r) === filter);
+  switch (filter) {
+    case "PENDING":
+      return picked.sort((a, b) => bookedAt(a) - bookedAt(b) || startTime(a) - startTime(b));
+    case "DONE":
+      return picked.sort((a, b) => startTime(b) - startTime(a));
+    case "GUEST_CANCELLED":
+    case "RESTAURANT_CANCELLED":
+    case "NO_SHOW":
+      return picked.sort((a, b) => lastEventAt(b) - lastEventAt(a));
+    default:
+      return picked.sort((a, b) => startTime(a) - startTime(b));
+  }
+}
+/** How many bookings each chip holds. */
+export function countBookingFilters(list: readonly Reservation[]) {
+  const counts = Object.fromEntries(BOOKING_FILTERS.map((f) => [f.key, 0])) as Record<
+    BookingFilter,
+    number
+  >;
+  counts.ALL = list.length;
+  for (const r of list) counts[bookingFilterOf(r)] += 1;
+  return counts;
+}
 export function getReceptionDashboardSummary(state: ReceptionState, now = new Date()) {
   const today = selectReservations(state, dayKey(now));
   return {

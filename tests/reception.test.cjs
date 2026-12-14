@@ -928,3 +928,98 @@ test("dashboard queues: every pending booking oldest first, arrivals by time", (
     ["c-late", "c-soon"],
   );
 });
+
+test("booking chips split guest and restaurant cancellations and sort per chip", () => {
+  const at = (min) => addMinutes(now, min).toISOString();
+  const base = {
+    customer: { name: "A", phone: "0912345678" },
+    guests: 2,
+    duration: 90,
+    notes: "",
+    specialRequests: "",
+    source: "WEB",
+  };
+  const list = [
+    {
+      ...base,
+      id: "p2",
+      code: "P2",
+      status: "PENDING",
+      startsAt: at(60),
+      history: [{ at: at(-5), text: "Tạo" }],
+    },
+    {
+      ...base,
+      id: "p1",
+      code: "P1",
+      status: "PENDING",
+      startsAt: at(120),
+      history: [{ at: at(-50), text: "Tạo" }],
+    },
+    { ...base, id: "c2", code: "C2", status: "CONFIRMED", startsAt: at(90), history: [] },
+    { ...base, id: "c1", code: "C1", status: "CONFIRMED", startsAt: at(30), history: [] },
+    {
+      ...base,
+      id: "g",
+      code: "G",
+      status: "CANCELLED",
+      startsAt: at(30),
+      history: [{ at: at(-3), text: "Hủy lịch: Bận", action: "cancel", byStaff: false }],
+    },
+    {
+      ...base,
+      id: "s",
+      code: "S",
+      status: "CANCELLED",
+      startsAt: at(30),
+      history: [{ at: at(-9), text: "Hủy lịch: Hết bàn", action: "cancel", byStaff: true }],
+    },
+    {
+      ...base,
+      id: "auto",
+      code: "AU",
+      status: "CANCELLED",
+      startsAt: at(30),
+      history: [
+        { at: at(-1), text: "Hủy lịch: Quá giờ chưa xác nhận", action: "cancel", byStaff: false },
+      ],
+    },
+    {
+      ...base,
+      id: "old",
+      code: "OL",
+      status: "CANCELLED",
+      startsAt: at(30),
+      history: [{ at: at(-20), text: "Hủy lịch", action: "cancel" }],
+    },
+    {
+      ...base,
+      id: "rj",
+      code: "RJ",
+      status: "REJECTED",
+      startsAt: at(30),
+      history: [{ at: at(-30), text: "Từ chối", action: "reject", byStaff: true }],
+    },
+    { ...base, id: "in", code: "IN", status: "SEATED", startsAt: at(-30), history: [] },
+  ];
+  assert.deepEqual(
+    rules.filterBookings(list, "PENDING").map((r) => r.id),
+    ["p1", "p2"],
+  );
+  assert.deepEqual(
+    rules.filterBookings(list, "CONFIRMED").map((r) => r.id),
+    ["c1", "c2"],
+  );
+  assert.deepEqual(
+    rules.filterBookings(list, "GUEST_CANCELLED").map((r) => r.id),
+    ["g"],
+  );
+  assert.deepEqual(
+    rules.filterBookings(list, "RESTAURANT_CANCELLED").map((r) => r.id),
+    ["auto", "s", "old", "rj"],
+  );
+  const counts = rules.countBookingFilters(list);
+  assert.equal(counts.ALL, 10);
+  assert.equal(counts.IN, 1);
+  assert.equal(counts.NO_SHOW, 0);
+});
