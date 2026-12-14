@@ -1,23 +1,24 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
+import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
-import {
-  Button,
-  ConfirmDialog,
-  DateField,
-  EmptyState,
-  Field,
-  Message,
-  Section,
-  Select,
-  ui,
-} from "@/components/ui";
+import { AppIcon, Button, ConfirmDialog, EmptyState, Field, Message, ui } from "@/components/ui";
 import { errorField } from "@/features/auth/api";
-import { TableGrid } from "@/features/tables/components/table-grid";
+import { tableRows, useTableColumns } from "@/features/tables/components/table-grid";
 import { TableItem } from "@/features/tables/components/table-item";
 import { useApp } from "@/store/app-store";
-import { addMinutes, dayKey } from "@/utils/dates";
+import { colors, fonts, radius } from "@/theme";
+import { addMinutes, dayKey, shiftDay } from "@/utils/dates";
+import {
+  dateInputError,
+  dateText,
+  formatDateDigits,
+  formatTimeDigits,
+  parseDateTime,
+  timeInputError,
+  timeText,
+} from "../date-input";
 import {
   bookingDay,
   closedDayMessage,
@@ -30,6 +31,7 @@ import {
   reservationTableIds,
   samePhoneOverlaps,
 } from "../rules";
+import type { IconName } from "@/components/ui/app-icon";
 import type { Reservation, ReservationInput } from "../types";
 
 // Server field names shown beside their own input instead of the top banner.
@@ -66,6 +68,23 @@ export default function ReservationFormScreen() {
     );
   return <ReservationForm key={id ?? day ?? "new"} reservation={r} bookingDate={day} />;
 }
+const WEEKDAYS = ["Chủ nhật", "Thứ hai", "Thứ ba", "Thứ tư", "Thứ năm", "Thứ sáu", "Thứ bảy"];
+
+/** "Khu A · Sảnh chính" reads A in the area switch. */
+function areaShort(name: string) {
+  return name
+    .split("·")[0]
+    .replace(/^Khu\s+/i, "")
+    .trim();
+}
+
+/** "Thứ ba · hôm nay" under the typed date, so staff can read back what they keyed in. */
+function dayHint(value: Date, today: string) {
+  const key = dayKey(value);
+  const near = key === today ? "hôm nay" : key === shiftDay(today, 1) ? "ngày mai" : "";
+  return [WEEKDAYS[value.getDay()], near].filter(Boolean).join(" · ");
+}
+
 function ReservationForm({
   reservation: r,
   bookingDate,
@@ -74,12 +93,14 @@ function ReservationForm({
   bookingDate?: string;
 }) {
   const { state, now, run } = useApp();
-  const [counter, setCounter] = useState(false);
-  const [name, setName] = useState(r?.customer.name ?? "");
-  const [phone, setPhone] = useState(r?.customer.phone ?? "");
-  const [date, setDate] = useState(() => {
+  const columns = useTableColumns();
+  // Small phones drop the icon beside "Chọn bàn" so the area switch fits on the same row.
+  const narrow = useWindowDimensions().width < 360;
+  const [initial] = useState(() => {
     if (r) return new Date(r.startsAt);
+    // An hour from now, rounded up to the next quarter so the typed time starts tidy.
     const fallback = addMinutes(now, 60);
+    fallback.setMinutes(Math.ceil(fallback.getMinutes() / 15) * 15, 0, 0);
     if (!bookingDate || !/^\d{4}-\d{2}-\d{2}$/.test(bookingDate)) return fallback;
     const picked = new Date(`${bookingDate}T12:00:00`);
     picked.setHours(fallback.getHours(), fallback.getMinutes());
@@ -91,50 +112,104 @@ function ReservationForm({
       ? picked
       : fallback;
   });
+  const [name, setName] = useState(r?.customer.name ?? "");
+  const [phone, setPhone] = useState(r?.customer.phone ?? "");
+  const [dateValue, setDateValue] = useState(() => dateText(initial));
+  const [timeValue, setTimeValue] = useState(() => timeText(initial));
   const [guests, setGuests] = useState(String(r?.guests ?? 2));
-  const [duration, setDuration] = useState(String(r?.duration ?? 90));
   const [areaId, setArea] = useState(r?.areaId ?? "");
   const [tableIds, setTables] = useState<string[]>(r ? reservationTableIds(r) : []);
-  const [showUnavailable, setShowUnavailable] = useState(false);
-  const [notes, setNotes] = useState(r?.notes ?? "");
-  const [specialRequests, setSpecial] = useState(r?.specialRequests ?? "");
+  // One note for everything the guest asked; an older booking's two fields read as one.
+  const [notes, setNotes] = useState(
+    [r?.notes, r?.specialRequests].filter((text) => !!text?.trim()).join("\n"),
+  );
   const [error, setError] = useState("");
   const [field, setField] = useState("");
+  const [checked, setChecked] = useState(false);
   const fieldError = (...keys: string[]) => (keys.includes(field) ? error : undefined);
   const [discard, setDiscard] = useState(false);
+  const typed = parseDateTime(dateValue, timeValue);
+  // Until both parts are complete the tables are checked against the last full time typed.
+  const [lastGood, setLastGood] = useState(initial);
+  const date = typed ?? lastGood;
+  const dateError = checked || dateValue.length >= 10 ? dateInputError(dateValue) : "";
+  const timeError = checked || timeValue.length >= 5 ? timeInputError(timeValue) : "";
   const input: ReservationInput = {
     customer: { name, phone },
-    counter,
+    counter: false,
     startsAt: date.toISOString(),
     guests: Number(guests),
-    duration: Number(duration),
+    duration: r?.duration ?? 90,
     areaId: areaId || undefined,
     tableIds,
-    notes,
-    specialRequests,
+    notes: notes.trim(),
+    specialRequests: "",
     email: r?.email,
     occasion: r?.occasion,
     preorder: r?.preorder,
   };
-  const tableOptions = state.tables
-    .filter((table) => !areaId || table.areaId === areaId)
-    .map((table) => {
-      const check = isTableAvailableForTimeRange(state, table, { ...input, guests: 1 }, r?.id, now);
-      return {
-        table,
-        selected: tableIds.includes(table.id),
-        reason: check.ok ? undefined : check.reason,
-      };
+  const areas = [...state.areas]
+    .filter((a) => a.active !== false)
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  // Only tables that can take this booking are offered; ones already picked stay so they can be
+  // taken off again.
+  const groups = areas
+    .filter((a) => !areaId || a.id === areaId)
+    .map((area) => {
+      const tables = state.tables
+        .filter((t) => t.areaId === area.id && t.status !== "OUT_OF_SERVICE")
+        .sort((a, b) => a.code.localeCompare(b.code, "vi", { numeric: true }))
+        .map((table) => {
+          const check = isTableAvailableForTimeRange(
+            state,
+            table,
+            { ...input, guests: 1 },
+            r?.id,
+            now,
+          );
+          return { table, selected: tableIds.includes(table.id), ok: check.ok };
+        })
+        .filter(({ ok, selected }) => ok || selected);
+      return { area, tables };
     });
-  const unavailableCount = tableOptions.filter(({ reason }) => !!reason).length;
   const selectedCapacity = state.tables.reduce(
     (total, table) => total + (tableIds.includes(table.id) ? table.capacity : 0),
     0,
   );
   const duplicates = isValidPhone(phone) ? samePhoneOverlaps(state, input, r?.id) : [];
+  const day = bookingDay(date, state.settings);
+  const closed = closedDayOn(day, state.settings);
+  function clearDateError() {
+    if (field === "startsAt") {
+      setError("");
+      setField("");
+    }
+  }
+  function changeDate(text: string) {
+    const next = formatDateDigits(text);
+    setDateValue(next);
+    const at = parseDateTime(next, timeValue);
+    if (at) setLastGood(at);
+    clearDateError();
+  }
+  function changeTime(text: string) {
+    const next = formatTimeDigits(text);
+    setTimeValue(next);
+    const at = parseDateTime(dateValue, next);
+    if (at) setLastGood(at);
+    clearDateError();
+  }
+  function pickArea(id: string) {
+    setArea(id);
+    // A booking held for one area cannot keep tables from another.
+    if (id)
+      setTables((ids) => ids.filter((t) => state.tables.find((x) => x.id === t)?.areaId === id));
+  }
   async function save() {
     setError("");
     setField("");
+    setChecked(true);
+    if (!typed) return;
     try {
       if (r) {
         await run({ type: "edit", id: r.id, input });
@@ -156,34 +231,35 @@ function ReservationForm({
     }
   }
   const generalError = error && !FIELDS.includes(field) ? error : "";
-  // A server date error describes the old date; drop it once staff pick another one.
-  function changeDate(next: Date) {
-    setDate(next);
-    if (field === "startsAt") {
-      setError("");
-      setField("");
-    }
-  }
-  return (
-    <Screen>
-      <Stack.Screen
-        options={{
-          title: r ? `Sửa ${r.code}` : "Tạo đặt bàn",
-        }}
-      />
-      {!r && (
-        <Select
-          label="Nguồn đặt bàn"
-          value={counter ? "counter" : "phone"}
-          onChange={(value) => setCounter(value === "counter")}
-          options={[
-            { value: "phone", label: "Qua điện thoại" },
-            { value: "counter", label: "Tại quầy · đặt cho lần đến sau" },
-          ]}
-        />
-      )}
+  const footer = (
+    <View style={{ gap: 8 }}>
       {!!generalError && <Message>{generalError}</Message>}
-      <Section title="Thông tin khách">
+      <View style={styles.pair}>
+        <View style={{ flex: 1 }}>
+          <Button title="Hủy" variant="secondary" onPress={() => setDiscard(true)} />
+        </View>
+        <View style={{ flex: 2 }}>
+          <Button title={r ? "Lưu thay đổi" : "Lưu đặt bàn"} onPress={save} />
+        </View>
+      </View>
+    </View>
+  );
+  return (
+    <Screen contentContainerStyle={{ gap: 12, paddingTop: 6 }} footer={footer}>
+      <Stack.Screen options={{ title: r ? `Sửa ${r.code}` : "Tạo đặt bàn" }} />
+      <View style={styles.intro}>
+        <Text accessibilityRole="header" style={ui.title}>
+          {r ? "Sửa đặt bàn" : "Đặt bàn mới"}
+        </Text>
+        <Text style={ui.caption}>
+          {r
+            ? `${r.code} · ${r.customer.name}`
+            : "Khách gọi điện hoặc đặt tại quầy · lịch được xác nhận ngay khi lưu."}
+        </Text>
+      </View>
+
+      <View style={[ui.panel, styles.block]}>
+        <BlockTitle icon="person-outline" title="Khách" />
         <Field
           label="Tên khách *"
           value={name}
@@ -191,135 +267,164 @@ function ReservationForm({
           error={fieldError("name")}
           autoCapitalize="words"
         />
-        <Field
-          label="Số điện thoại *"
-          value={phone}
-          onChangeText={setPhone}
-          keyboardType="phone-pad"
-          error={fieldError("phone")}
-        />
+        <View style={styles.pair}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Field
+              label="Số điện thoại *"
+              value={phone}
+              onChangeText={setPhone}
+              keyboardType="phone-pad"
+              error={fieldError("phone")}
+            />
+          </View>
+          <View style={styles.small}>
+            <Field
+              label="Số khách *"
+              value={guests}
+              onChangeText={(text) => setGuests(text.replace(/\D/g, "").slice(0, 3))}
+              keyboardType="number-pad"
+              error={fieldError("guests")}
+            />
+          </View>
+        </View>
         {duplicates.length > 0 && (
           <Message kind="info">
             Số này đã có lịch trùng giờ: {duplicates.map((d) => d.code).join(", ")}. Vẫn lưu được
             nếu là nhóm khác; nếu khách đặt nhầm, hãy sửa lịch cũ thay vì tạo mới.
           </Message>
         )}
-        <Field
-          label="Số khách *"
-          value={guests}
-          onChangeText={setGuests}
-          keyboardType="number-pad"
-          error={fieldError("guests")}
-        />
-      </Section>
-      <Section title="Thời gian">
-        <DateField
-          label="Ngày đặt *"
-          value={date}
-          onChange={changeDate}
-          minimumDate={now}
-          maximumDate={lastBookableDay(state.settings)}
-          hint={
-            state.settings.lastBookableDate
-              ? `Nhận đặt bàn đến hết ngày ${dayMonthYear(state.settings.lastBookableDate)}.`
-              : undefined
-          }
-        />
-        <DateField label="Giờ đến *" mode="time" value={date} onChange={changeDate} />
-      </Section>
-      {closedDayOn(bookingDay(date, state.settings), state.settings) && !fieldError("startsAt") && (
-        <Message kind="info">
-          {closedDayMessage(
-            bookingDay(date, state.settings),
-            closedDayOn(bookingDay(date, state.settings), state.settings)!.reason,
-          )}
-        </Message>
-      )}
-      {!!fieldError("startsAt") && <Message>{fieldError("startsAt")}</Message>}
-      <Field
-        label="Thời lượng dự kiến (phút) *"
-        value={duration}
-        onChangeText={setDuration}
-        keyboardType="number-pad"
-        error={fieldError("duration")}
-      />
-      <Select
-        label="Khu vực mong muốn"
-        value={areaId}
-        onChange={(value) => {
-          setArea(value);
-          setTables([]);
-        }}
-        options={[
-          { value: "", label: "Không yêu cầu khu" },
-          ...state.areas
-            .filter((a) => a.active !== false)
-            .map((a) => ({ value: a.id, label: a.name })),
-        ]}
-      />
-      {!!fieldError("areaId") && <Message>{fieldError("areaId")}</Message>}
-      <Section
-        title="Ghi chú và yêu cầu đặc biệt"
-        collapsible={!fieldError("notes", "specialRequests")}
-      >
+      </View>
+
+      <View style={[ui.panel, styles.block]}>
+        <BlockTitle icon="calendar-outline" title="Thời gian đến" />
+        <View style={styles.pair}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Field
+              label="Ngày *"
+              value={dateValue}
+              onChangeText={changeDate}
+              placeholder="ngày/tháng/năm"
+              keyboardType="number-pad"
+              maxLength={10}
+              error={dateError || undefined}
+            />
+          </View>
+          <View style={styles.time}>
+            <Field
+              label="Giờ *"
+              value={timeValue}
+              onChangeText={changeTime}
+              placeholder="giờ:phút"
+              keyboardType="number-pad"
+              maxLength={5}
+              error={timeError || undefined}
+            />
+          </View>
+        </View>
+        {typed && (
+          <Text style={[ui.caption, { color: colors.primary, fontFamily: fonts.medium }]}>
+            {dayHint(typed, dayKey(now))}
+          </Text>
+        )}
+        {!!state.settings.lastBookableDate && (
+          <Text style={ui.caption}>
+            Nhận đặt bàn đến hết ngày {dayMonthYear(state.settings.lastBookableDate)}.
+          </Text>
+        )}
+        {closed && !fieldError("startsAt") && (
+          <Message kind="info">{closedDayMessage(day, closed.reason)}</Message>
+        )}
+        {!!fieldError("startsAt", "duration") && (
+          <Message>{fieldError("startsAt", "duration")}</Message>
+        )}
+      </View>
+
+      <View style={[ui.panel, styles.block]}>
+        <BlockTitle icon="document-text-outline" title="Ghi chú" />
         <Field
           label="Ghi chú"
+          hideLabel
           value={notes}
           onChangeText={setNotes}
+          placeholder="Dịp đặc biệt, ghế em bé, dị ứng món…"
           multiline
-          error={fieldError("notes")}
+          style={{ minHeight: 84 }}
+          error={fieldError("notes", "specialRequests")}
         />
-        <Field
-          label="Yêu cầu đặc biệt"
-          value={specialRequests}
-          onChangeText={setSpecial}
-          multiline
-          error={fieldError("specialRequests")}
-        />
-      </Section>
-      <Section
-        title={
-          tableIds.length ? `Đã chọn ${tableIds.length} bàn · ${selectedCapacity} chỗ` : "Chọn bàn"
-        }
-      >
-        <Text style={ui.caption}>Có thể chọn bàn ngay hoặc xếp bàn sau khi xác nhận lịch.</Text>
-        {tableOptions.length === unavailableCount && (
-          <Message kind="info">Không có bàn phù hợp với khu vực và khung giờ đã chọn.</Message>
-        )}
-        <TableGrid
-          data={
-            showUnavailable
-              ? tableOptions
-              : tableOptions.filter(({ reason, selected }) => !reason || selected)
-          }
-          keyExtractor={({ table }) => table.id}
-          renderCard={({ table, selected, reason }) => (
-            <TableItem
-              table={table}
-              selected={selected}
-              reason={reason}
-              onPress={() =>
-                setTables((ids) =>
-                  selected ? ids.filter((id) => id !== table.id) : [...ids, table.id],
-                )
-              }
-            />
-          )}
-        />
-        {!!unavailableCount && (
-          <Button
-            title={
-              showUnavailable ? "Ẩn bàn không phù hợp" : `Xem ${unavailableCount} bàn không phù hợp`
-            }
-            variant="secondary"
-            size="sm"
-            onPress={() => setShowUnavailable((visible) => !visible)}
-          />
-        )}
-      </Section>
-      {!!fieldError("tableId") && <Message>{fieldError("tableId")}</Message>}
-      <Button title={r ? "Lưu thay đổi" : "Lưu đặt bàn"} onPress={save} />
-      <Button title="Hủy thao tác" variant="secondary" onPress={() => setDiscard(true)} />
+      </View>
+
+      <View style={[ui.panel, styles.block]}>
+        <View style={styles.tablesHead}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <BlockTitle icon={narrow ? undefined : "grid-outline"} title="Chọn bàn" />
+          </View>
+          <View style={styles.areas} accessibilityRole="tablist">
+            {[{ id: "", name: "Tất cả" }, ...areas].map((a, index) => {
+              const on = a.id === areaId;
+              return (
+                <Pressable
+                  key={a.id || "all"}
+                  accessibilityRole="tab"
+                  accessibilityLabel={a.id ? a.name : "Tất cả khu"}
+                  accessibilityState={{ selected: on }}
+                  onPress={() => pickArea(a.id)}
+                  style={({ pressed }) => [
+                    styles.areaItem,
+                    !a.id && styles.areaAll,
+                    index > 0 && styles.areaDivider,
+                    on && styles.areaOn,
+                    pressed && !on && { backgroundColor: colors.surface },
+                  ]}
+                >
+                  <Text style={[styles.areaText, on && { color: colors.white }]}>
+                    {a.id ? areaShort(a.name) : "Tất cả"}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+        <Text style={[ui.caption, tableIds.length > 0 && styles.picked, { marginTop: -4 }]}>
+          {tableIds.length
+            ? `Đã chọn ${tableIds.length} bàn · ${selectedCapacity} chỗ`
+            : "Chọn ngay hoặc xếp bàn sau khi lưu."}
+        </Text>
+        {!!fieldError("areaId") && <Message>{fieldError("areaId")}</Message>}
+        {groups.map(({ area, tables }) => (
+          <View key={area.id} style={{ gap: 10 }}>
+            <View style={styles.groupHead}>
+              <Text style={styles.groupTitle}>{area.name}</Text>
+              <Text style={styles.groupMeta}>{tables.length} bàn phù hợp</Text>
+            </View>
+            {tables.length === 0 ? (
+              <Text style={ui.caption}>Không còn bàn trống trong khung giờ này.</Text>
+            ) : (
+              tableRows(tables, columns).map((row) => (
+                <View key={row[0].table.id} style={styles.row}>
+                  {row.map(({ table, selected }) => (
+                    <View key={table.id} style={styles.cell}>
+                      <TableItem
+                        table={table}
+                        hideArea
+                        selected={selected}
+                        onPress={() =>
+                          setTables((ids) =>
+                            selected ? ids.filter((id) => id !== table.id) : [...ids, table.id],
+                          )
+                        }
+                      />
+                    </View>
+                  ))}
+                  {Array.from({ length: columns - row.length }, (_, i) => (
+                    <View key={i} style={styles.cell} />
+                  ))}
+                </View>
+              ))
+            )}
+          </View>
+        ))}
+        {!!fieldError("tableId") && <Message>{fieldError("tableId")}</Message>}
+      </View>
       {discard && (
         <ConfirmDialog
           title="Hủy thao tác"
@@ -333,3 +438,53 @@ function ReservationForm({
     </Screen>
   );
 }
+
+function BlockTitle({ icon, title }: { icon?: IconName; title: string }) {
+  return (
+    <View style={styles.blockTitleRow}>
+      {icon && <AppIcon name={icon} size={18} color={colors.primary} />}
+      <Text accessibilityRole="header" style={styles.blockTitle}>
+        {title}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  intro: { gap: 4, paddingBottom: 2 },
+  block: { gap: 12 },
+  blockTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  blockTitle: { fontSize: 16, lineHeight: 22, fontFamily: fonts.bold, color: colors.ink },
+  pair: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
+  small: { width: 96 },
+  time: { width: 112 },
+  tablesHead: { flexDirection: "row", alignItems: "center", gap: 8 },
+  picked: { color: colors.primary, fontFamily: fonts.medium },
+  areas: {
+    flexDirection: "row",
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.control,
+    overflow: "hidden",
+    backgroundColor: colors.white,
+  },
+  areaItem: { minWidth: 32, height: 36, alignItems: "center", justifyContent: "center" },
+  areaAll: { paddingHorizontal: 8 },
+  areaDivider: { borderLeftWidth: 1, borderLeftColor: colors.border },
+  areaOn: { backgroundColor: colors.primary },
+  areaText: { fontSize: 14, lineHeight: 20, fontFamily: fonts.bold, color: colors.ink },
+  groupHead: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingTop: 4,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  groupTitle: { fontSize: 15, lineHeight: 21, fontFamily: fonts.bold, color: colors.ink },
+  groupMeta: { fontSize: 13, lineHeight: 18, fontFamily: fonts.medium, color: colors.success },
+  row: { flexDirection: "row", gap: 10 },
+  cell: { flex: 1, minWidth: 0 },
+});
