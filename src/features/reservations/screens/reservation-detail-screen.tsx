@@ -440,10 +440,10 @@ export default function ReservationDetailScreen() {
       <Appear delay={70}>
         <View style={[ui.panel, styles.details]}>
           <Text style={[styles.blockTitle, { paddingTop: 8, paddingBottom: 2 }]}>
-            Thông tin đặt bàn
+            Thông tin thực tế
           </Text>
           <InfoRow
-            label="Số khách thực tế"
+            label="Số khách"
             value={r.actualGuests ? `${r.actualGuests} khách` : "Chưa đến"}
           />
           <InfoRow label="Thời lượng dự kiến" value={durationLabel(r.duration)} />
