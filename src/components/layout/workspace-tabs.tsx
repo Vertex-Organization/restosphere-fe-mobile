@@ -82,6 +82,7 @@ export function WorkspaceTabs({
             profileHref={profileHref}
             compact={tabs.find((tab) => tab.name === route.name)?.compactHeader}
             separated={separatedHeader}
+            accessory={options.headerRight?.({ canGoBack: false, tintColor: colors.ink })}
           />
         ),
         sceneStyle: { backgroundColor: colors.background },

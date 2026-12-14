@@ -12,13 +12,13 @@ type Cards<T> = {
   renderCard(item: T): ReactNode;
 };
 
-function useTableColumns() {
+export function useTableColumns() {
   const { width } = useWindowDimensions();
   const wide = useWideLayout();
   return wide ? (width - layout.sidebarWidth >= 1000 ? 4 : 3) : 2;
 }
 
-function tableRows<T>(data: readonly T[], columns: number) {
+export function tableRows<T>(data: readonly T[], columns: number) {
   const rows: T[][] = [];
   for (let index = 0; index < data.length; index += columns) {
     rows.push(data.slice(index, index + columns));

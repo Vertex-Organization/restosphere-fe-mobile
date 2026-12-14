@@ -1,5 +1,6 @@
 import { router, type Href } from "expo-router";
-import { Pressable, StyleSheet, View } from "react-native";
+import type { ReactNode } from "react";
+import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Text } from "@/components/ui/text";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BrandLogo } from "@/components/brand-logo";
@@ -16,6 +17,7 @@ export function WorkspaceHeader({
   profileHref,
   compact = false,
   separated = false,
+  accessory,
 }: {
   title: string;
   notificationsHref: Href;
@@ -23,10 +25,13 @@ export function WorkspaceHeader({
   compact?: boolean;
   /** Brand and actions on a white strip of their own; the page title sits below on the page. */
   separated?: boolean;
+  /** Optional control shown at the end of the page-title row (separated header only). */
+  accessory?: ReactNode;
 }) {
   const { state } = useApp();
   const insets = useSafeAreaInsets();
   const wide = useWideLayout();
+  const { width } = useWindowDimensions();
   const unread =
     state.session?.role === "WAITER"
       ? visibleNotifications(state).filter((n) => !n.readBy.includes(state.session!.id)).length
@@ -86,7 +91,8 @@ export function WorkspaceHeader({
                 <BrandLogo width={132} />
               </View>
             )}
-            {!wide && role}
+            {/* Very small phones keep the logo and drop the role label rather than overlap. */}
+            {!wide && width >= 360 && role}
             {actions}
           </View>
         </View>
@@ -95,6 +101,7 @@ export function WorkspaceHeader({
             <Text accessibilityRole="header" style={[styles.title, compact && typography.heading]}>
               {title}
             </Text>
+            {accessory}
           </View>
         </View>
       </View>
