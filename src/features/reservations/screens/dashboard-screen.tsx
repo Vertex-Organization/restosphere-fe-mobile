@@ -100,34 +100,11 @@ export default function DashboardScreen() {
     <Screen tabbed scroll={false}>
       <View style={[ui.content, styles.head]}>
         <View style={{ gap: 10 }}>
-          <Text accessibilityRole="header" style={ui.heading}>
-            Việc cần làm
-          </Text>
           <View
             accessibilityRole="tablist"
             style={styles.tabs}
-            onLayout={(e) => setTabWidth(e.nativeEvent.layout.width / TABS.length)}
+            onLayout={(e) => setTabWidth((e.nativeEvent.layout.width - 3) / TABS.length)}
           >
-            {TABS.map((t) => {
-              const active = tab === t.key;
-              return (
-                <Pressable
-                  key={t.key}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: active }}
-                  accessibilityLabel={`${t.label}, ${counts[t.key]} lịch`}
-                  onPress={() => switchTo(t.key)}
-                  style={({ pressed }) => [styles.tab, pressed && { opacity: 0.6 }]}
-                >
-                  <Text style={[styles.tabText, active && styles.tabTextActive]}>{t.label}</Text>
-                  <View style={[styles.count, active && styles.countActive]}>
-                    <Text style={[styles.countText, active && { color: colors.white }]}>
-                      {counts[t.key]}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
             {tabWidth > 0 && (
               <Animated.View
                 style={[
@@ -146,6 +123,26 @@ export default function DashboardScreen() {
                 ]}
               />
             )}
+            {TABS.map((t) => {
+              const active = tab === t.key;
+              return (
+                <Pressable
+                  key={t.key}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={`${t.label}, ${counts[t.key]} lịch`}
+                  onPress={() => switchTo(t.key)}
+                  style={({ pressed }) => [styles.tab, pressed && { opacity: 0.6 }]}
+                >
+                  <Text style={[styles.tabText, active && styles.tabTextActive]}>{t.label}</Text>
+                  <View style={[styles.count, active && styles.countActive]}>
+                    <Text style={[styles.countText, active && { color: colors.ink }]}>
+                      {counts[t.key]}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
           </View>
           {tab === "pending" && ready.length > 1 && (
             <View style={styles.bulk}>
@@ -259,34 +256,34 @@ const styles = StyleSheet.create({
   head: { paddingTop: 6, paddingBottom: 10, flexGrow: 0 },
   tabs: {
     flexDirection: "row",
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderWidth: 1.5,
+    borderColor: colors.ink,
+    backgroundColor: colors.white,
   },
   tab: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 48,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
   },
-  tabText: { fontSize: 15, lineHeight: 20, fontFamily: fonts.medium, color: colors.muted },
-  tabTextActive: { color: colors.ink, fontFamily: fonts.bold },
+  tabText: { fontSize: 15, lineHeight: 20, fontFamily: fonts.bold, color: colors.ink },
+  tabTextActive: { color: colors.white },
   count: {
-    minWidth: 24,
+    minWidth: 26,
     paddingHorizontal: 6,
     paddingVertical: 1,
     alignItems: "center",
-    borderWidth: 1,
-    borderColor: colors.border,
+    backgroundColor: colors.ink,
   },
-  countActive: { backgroundColor: colors.ink, borderColor: colors.ink },
-  countText: { fontSize: 12, lineHeight: 17, fontFamily: fonts.bold, color: colors.muted },
+  countActive: { backgroundColor: colors.white },
+  countText: { fontSize: 13, lineHeight: 18, fontFamily: fonts.bold, color: colors.white },
   indicator: {
     position: "absolute",
     left: 0,
-    bottom: -1,
-    height: 3,
+    top: 0,
+    bottom: 0,
     backgroundColor: colors.ink,
   },
   bulk: {
