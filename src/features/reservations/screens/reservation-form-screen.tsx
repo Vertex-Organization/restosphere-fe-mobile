@@ -6,10 +6,10 @@ import { Screen } from "@/components/layout/screen";
 import { AppIcon, Button, ConfirmDialog, EmptyState, Field, Message, ui } from "@/components/ui";
 import { errorField } from "@/features/auth/api";
 import { tableRows, useTableColumns } from "@/features/tables/components/table-grid";
-import { TableItem } from "@/features/tables/components/table-item";
 import { useApp } from "@/store/app-store";
 import { colors, fonts, radius } from "@/theme";
-import { addMinutes, dayKey, shiftDay } from "@/utils/dates";
+import { addMinutes, dayKey, shiftDay, timeLabel } from "@/utils/dates";
+import { BookingTableCard } from "../components/booking-table-card";
 import { MaskedField } from "../components/masked-field";
 import {
   DATE_MASK,
@@ -27,6 +27,9 @@ import {
   dayMonthYear,
   lastBookableDay,
   getReservationActions,
+  hasTimeConflict,
+  heldRange,
+  holdsTable,
   isTableAvailableForTimeRange,
   isValidPhone,
   reservationTableIds,
@@ -152,27 +155,54 @@ function ReservationForm({
   const areas = [...state.areas]
     .filter((a) => a.active !== false)
     .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-  // Only tables that can take this booking are offered; ones already picked stay so they can be
-  // taken off again.
+  // Every working table is shown as it stands at the booked time. One that cannot take the
+  // booking keeps a short tag; tapping it explains why instead of selecting it.
+  const clashOf = (table: (typeof state.tables)[number]) => {
+    const check = isTableAvailableForTimeRange(state, table, { ...input, guests: 1 }, r?.id, now);
+    if (check.ok) return undefined;
+    const booked = state.reservations.find(
+      (other) =>
+        other.id !== r?.id &&
+        reservationTableIds(other).includes(table.id) &&
+        holdsTable(other) &&
+        hasTimeConflict(heldRange(other), input, state.settings.bufferMinutes),
+    );
+    const short = booked
+      ? booked.status === "SEATED"
+        ? "Đang có khách"
+        : `Có lịch ${timeLabel(heldRange(booked).startsAt)}`
+      : table.status === "CLEANING"
+        ? "Đang dọn"
+        : table.status === "OCCUPIED"
+          ? "Đang có khách"
+          : "Không nhận được";
+    return { short, reason: check.reason };
+  };
   const groups = areas
     .filter((a) => !areaId || a.id === areaId)
     .map((area) => {
       const tables = state.tables
         .filter((t) => t.areaId === area.id && t.status !== "OUT_OF_SERVICE")
         .sort((a, b) => a.code.localeCompare(b.code, "vi", { numeric: true }))
-        .map((table) => {
-          const check = isTableAvailableForTimeRange(
-            state,
-            table,
-            { ...input, guests: 1 },
-            r?.id,
-            now,
-          );
-          return { table, selected: tableIds.includes(table.id), ok: check.ok };
-        })
-        .filter(({ ok, selected }) => ok || selected);
-      return { area, tables };
+        .map((table) => ({ table, selected: tableIds.includes(table.id), clash: clashOf(table) }));
+      return { area, tables, free: tables.filter(({ clash }) => !clash).length };
     });
+  // Why the last tapped table could not be picked, shown under that table's row.
+  const [tableNotice, setTableNotice] = useState({ id: "", reason: "" });
+  const clearNotice = () => setTableNotice({ id: "", reason: "" });
+  function toggleTable(id: string, selected: boolean, clash?: { reason: string }) {
+    if (selected) {
+      setTables((ids) => ids.filter((x) => x !== id));
+      clearNotice();
+      return;
+    }
+    if (clash) {
+      setTableNotice({ id, reason: clash.reason });
+      return;
+    }
+    setTables((ids) => [...ids, id]);
+    clearNotice();
+  }
   const selectedCapacity = state.tables.reduce(
     (total, table) => total + (tableIds.includes(table.id) ? table.capacity : 0),
     0,
@@ -200,6 +230,7 @@ function ReservationForm({
   }
   function pickArea(id: string) {
     setArea(id);
+    clearNotice();
     // A booking held for one area cannot keep tables from another.
     if (id)
       setTables((ids) => ids.filter((t) => state.tables.find((x) => x.id === t)?.areaId === id));
@@ -385,37 +416,35 @@ function ReservationForm({
             : "Chọn ngay hoặc xếp bàn sau khi lưu."}
         </Text>
         {!!fieldError("areaId") && <Message>{fieldError("areaId")}</Message>}
-        {groups.map(({ area, tables }) => (
+        {groups.map(({ area, tables, free }) => (
           <View key={area.id} style={{ gap: 10 }}>
             <View style={styles.groupHead}>
               <Text style={styles.groupTitle}>{area.name}</Text>
-              <Text style={styles.groupMeta}>{tables.length} bàn phù hợp</Text>
+              <Text style={styles.groupMeta}>
+                {free}/{tables.length} bàn trống
+              </Text>
             </View>
-            {tables.length === 0 ? (
-              <Text style={ui.caption}>Không còn bàn trống trong khung giờ này.</Text>
-            ) : (
-              tableRows(tables, columns).map((row) => (
-                <View key={row[0].table.id} style={styles.row}>
-                  {row.map(({ table, selected }) => (
-                    <View key={table.id} style={styles.cell}>
-                      <TableItem
-                        table={table}
-                        hideArea
-                        selected={selected}
-                        onPress={() =>
-                          setTables((ids) =>
-                            selected ? ids.filter((id) => id !== table.id) : [...ids, table.id],
-                          )
-                        }
-                      />
-                    </View>
-                  ))}
-                  {Array.from({ length: columns - row.length }, (_, i) => (
-                    <View key={i} style={styles.cell} />
-                  ))}
-                </View>
-              ))
-            )}
+            {tableRows(tables, columns).map((row) => [
+              <View key={row[0].table.id} style={styles.row}>
+                {row.map(({ table, selected, clash }) => (
+                  <View key={table.id} style={styles.cell}>
+                    <BookingTableCard
+                      table={table}
+                      time={timeLabel(date)}
+                      clash={clash?.short}
+                      selected={selected}
+                      onPress={() => toggleTable(table.id, selected, clash)}
+                    />
+                  </View>
+                ))}
+                {Array.from({ length: columns - row.length }, (_, i) => (
+                  <View key={i} style={styles.cell} />
+                ))}
+              </View>,
+              row.some(({ table }) => table.id === tableNotice.id) && (
+                <Message key="notice">{tableNotice.reason}</Message>
+              ),
+            ])}
           </View>
         ))}
         {!!fieldError("tableId") && <Message>{fieldError("tableId")}</Message>}

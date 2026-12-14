@@ -1023,3 +1023,53 @@ test("booking chips split guest and restaurant cancellations and sort per chip",
   assert.equal(counts.IN, 1);
   assert.equal(counts.NO_SHOW, 0);
 });
+
+test("a table with guests now only blocks bookings within one sitting from now", () => {
+  const state = seed();
+  state.reservations = [];
+  const table = {
+    id: "busy",
+    code: "A01",
+    areaId: state.areas[0].id,
+    capacity: 4,
+    status: "OCCUPIED",
+  };
+  state.tables = [table];
+  const soon = rules.isTableAvailableForTimeRange(
+    state,
+    table,
+    input({ startsAt: addMinutes(now, 60).toISOString() }),
+    undefined,
+    now,
+  );
+  assert.equal(soon.ok, false);
+  const tomorrow = rules.isTableAvailableForTimeRange(
+    state,
+    table,
+    input({ startsAt: addMinutes(now, 24 * 60).toISOString() }),
+    undefined,
+    now,
+  );
+  assert.equal(tomorrow.ok, true);
+  const cleaning = { ...table, status: "CLEANING" };
+  assert.equal(
+    rules.isTableAvailableForTimeRange(
+      state,
+      cleaning,
+      input({ startsAt: addMinutes(now, 60).toISOString() }),
+      undefined,
+      now,
+    ).ok,
+    false,
+  );
+  assert.equal(
+    rules.isTableAvailableForTimeRange(
+      state,
+      cleaning,
+      input({ startsAt: addMinutes(now, 300).toISOString() }),
+      undefined,
+      now,
+    ).ok,
+    true,
+  );
+});

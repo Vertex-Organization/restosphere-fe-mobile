@@ -165,6 +165,9 @@ export function hasTimeConflict(
   );
 }
 
+/** One sitting, as the server counts it when a table with guests can take a booking. */
+export const SITTING_MINUTES = 120;
+
 export function isTableAvailableForTimeRange(
   state: ReceptionState,
   table: RestaurantTable,
@@ -187,20 +190,18 @@ export function isTableAvailableForTimeRange(
     return no(
       `Bàn ${table.code} đã có lịch khác trùng khung giờ (tính cả ${buffer} phút dọn bàn).`,
     );
-  // Physical state is separate from timed holds. A seated guest still present blocks
-  // the table until their expected end + buffer, or at least now + buffer if overdue.
-  if (table.status === "OCCUPIED") {
-    const seated = conflicts.filter((r) => r.status === "SEATED");
-    const release = Math.max(
-      now.getTime() + buffer * 60_000,
-      ...seated.map((r) => endsAt(heldRange(r)).getTime() + buffer * 60_000),
-    );
-    if (!seated.length || new Date(input.startsAt).getTime() < release)
-      return no(`Bàn ${table.code} đang có khách sử dụng, chưa thể tiếp nhận trong khung giờ này.`);
+  // Guests sitting now (or a table still being cleaned) only block bookings that start
+  // within one sitting plus the buffer from now, as the server's table check does; a
+  // booking for later tonight or tomorrow can still take the table.
+  if (table.status === "OCCUPIED" || table.status === "CLEANING") {
+    const freeAt = now.getTime() + (SITTING_MINUTES + buffer) * 60_000;
+    if (new Date(input.startsAt).getTime() < freeAt)
+      return no(
+        table.status === "CLEANING"
+          ? `Bàn ${table.code} đang dọn, chưa nhận lịch trong ${SITTING_MINUTES} phút tới.`
+          : `Bàn ${table.code} đang có khách, chưa nhận lịch trong ${SITTING_MINUTES} phút tới.`,
+      );
   }
-  // Cleaning has no known completion time; a receptionist cannot promise its release.
-  if (table.status === "CLEANING")
-    return no(`Bàn ${table.code} đang dọn, chưa có thời gian sẵn sàng.`);
   return yes;
 }
 export function canAssignTable(
