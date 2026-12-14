@@ -83,6 +83,59 @@ export function guestChanges(r: Pick<Reservation, "history">): GuestChange[] {
     }))
     .sort((a, b) => b.at.localeCompare(a.at));
 }
+export interface ChangedValue {
+  /** What it was before the guest's first change. */
+  from: string;
+}
+/** Which fields the guest changed, across all their changes, keyed for the detail rows. */
+export interface GuestChangeSummary {
+  count: number;
+  lastAt: string;
+  time?: ChangedValue;
+  date?: ChangedValue;
+  guests?: ChangedValue;
+  area?: ChangedValue;
+  name?: ChangedValue;
+  note: boolean;
+  email: boolean;
+  dishes: boolean;
+  /** Anything the rows above cannot show. */
+  other: string[];
+}
+export function summarizeGuestChanges(r: Pick<Reservation, "history">): GuestChangeSummary | null {
+  const all = guestChanges(r);
+  if (!all.length) return null;
+  const summary: GuestChangeSummary = {
+    count: all.length,
+    lastAt: all[0].at,
+    note: false,
+    email: false,
+    dishes: false,
+    other: [],
+  };
+  // Oldest first, so each field keeps the value it had before the guest touched it.
+  for (const change of all.slice().reverse()) {
+    for (const line of change.changes) {
+      const text = line.toLowerCase();
+      const slot =
+        /^(\d{2}:\d{2}) (\d{2}\/\d{2}\/\d{4}) → (\d{2}:\d{2}) (\d{2}\/\d{2}\/\d{4})$/.exec(line);
+      const guests = /^(\d+) → \d+ khách$/.exec(text);
+      const area = /^khu (.+) → .+$/.exec(line.replace(/^Khu/, "khu"));
+      const name = /^tên (.+) → .+$/.exec(line.replace(/^Tên/, "tên"));
+      if (slot) {
+        if (slot[1] !== slot[3]) summary.time ??= { from: slot[1] };
+        if (slot[2] !== slot[4]) summary.date ??= { from: slot[2] };
+      } else if (guests) summary.guests ??= { from: guests[1] };
+      else if (area) summary.area ??= { from: area[1] };
+      else if (name) summary.name ??= { from: name[1] };
+      else if (text === "ghi chú mới") summary.note = true;
+      else if (text === "email mới") summary.email = true;
+      else if (text.startsWith("món:")) summary.dishes = true;
+      else if (!summary.other.includes(line)) summary.other.push(line);
+    }
+  }
+  return summary;
+}
 /** Other live bookings on the same phone whose time overlaps; a warning only, never a block. */
 export function samePhoneOverlaps(
   state: Pick<ReceptionState, "reservations">,

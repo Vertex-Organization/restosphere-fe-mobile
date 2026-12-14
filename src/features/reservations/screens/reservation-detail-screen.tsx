@@ -5,7 +5,6 @@ import { Text } from "@/components/ui/text";
 import { PaymentQr } from "@/components/ui/payment-qr";
 import { Screen } from "@/components/layout/screen";
 import {
-  AppIcon,
   Button,
   ConfirmDialog,
   DetailRow,
@@ -15,14 +14,13 @@ import {
   ui,
 } from "@/components/ui";
 import { useApp } from "@/store/app-store";
-import { colors, fonts } from "@/theme";
+import { colors } from "@/theme";
 import { dateTimeLabel, timeLabel } from "@/utils/dates";
-import { StatusBadge } from "../components/status-badge";
+import { ReservationSummaryCard } from "../components/reservation-summary-card";
 import { useOpenInStack } from "../hooks/use-open-in-stack";
 import { SOURCE_LABELS } from "../labels";
 import {
   getReservationActions,
-  guestChanges,
   needsGuestCall,
   preorderLines,
   reservationTableIds,
@@ -57,7 +55,6 @@ export default function ReservationDetailScreen() {
         />
       </Screen>
     );
-  const changes = guestChanges(r);
   const tables = reservationTableIds(r)
     .map((tableId) => state.tables.find((t) => t.id === tableId))
     .filter((t) => !!t);
@@ -99,66 +96,11 @@ export default function ReservationDetailScreen() {
   const bottomError = error?.at === "bottom" && <Message>{error.text}</Message>;
   return (
     <Screen contentContainerStyle={{ gap: 10, paddingTop: 10 }}>
-      <View style={[ui.panel, { gap: 6 }]}>
-        <View style={ui.row}>
-          <Text accessibilityRole="header" style={[ui.heading, { flexShrink: 1 }]}>
-            {r.customer.name}
-          </Text>
-          <StatusBadge status={r.status} />
-        </View>
-        <Text style={ui.caption}>{r.code}</Text>
-        <Text style={ui.label}>
-          {dateTimeLabel(r.startsAt)} · {r.actualGuests ?? r.guests} khách ·{" "}
-          {tableLabel ? `Bàn ${tableLabel}` : "Chưa gán bàn"}
-        </Text>
-        {r.customer.phone ? (
-          <Text
-            accessibilityRole="link"
-            accessibilityLabel={`Gọi ${r.customer.phone}`}
-            onPress={() => Linking.openURL(`tel:${r.customer.phone}`)}
-            style={[ui.text, { color: colors.primary, fontFamily: fonts.medium }]}
-          >
-            Gọi {r.customer.phone}
-          </Text>
-        ) : null}
-      </View>
-      {changes.length > 0 && (
-        <View
-          accessibilityLabel={`Khách đã tự đổi thông tin ${changes.length} lần`}
-          style={[
-            ui.panel,
-            { gap: 8, backgroundColor: colors.infoSoft, borderColor: colors.infoBorder },
-          ]}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <AppIcon name="create-outline" size={16} color={colors.info} />
-            <Text style={[ui.label, { color: colors.info, flex: 1 }]}>
-              Khách đã tự đổi thông tin{changes.length > 1 ? ` (${changes.length} lần)` : ""}
-            </Text>
-          </View>
-          {changes.map((change, index) => (
-            <View
-              key={change.at}
-              style={{
-                gap: 2,
-                paddingTop: index ? 8 : 0,
-                borderTopWidth: index ? 1 : 0,
-                borderTopColor: colors.infoBorder,
-              }}
-            >
-              <Text style={[ui.caption, { color: colors.info, fontFamily: fonts.medium }]}>
-                {index === 0 ? "Mới nhất · " : ""}
-                {dateTimeLabel(change.at)}
-              </Text>
-              {change.changes.map((line) => (
-                <Text key={line} style={ui.text}>
-                  • {line}
-                </Text>
-              ))}
-            </View>
-          ))}
-        </View>
-      )}
+      <ReservationSummaryCard
+        reservation={r}
+        tableLabel={tableLabel}
+        areaName={state.areas.find((a) => a.id === r.areaId)?.name}
+      />
       {(r.deposit || !!preorderText) && (
         <View style={ui.panel}>
           {r.deposit && (

@@ -834,3 +834,28 @@ test("a guest's own web changes are listed newest first, one line per change", (
   ]);
   assert.deepEqual(rules.guestChanges({ history: [{ at: "x", text: "Xác nhận" }] }), []);
 });
+
+test("a guest's changes mark each changed field with its value before the first change", () => {
+  const summary = rules.summarizeGuestChanges({
+    history: [
+      {
+        at: "2026-12-13T09:00:00Z",
+        text: "Khách đổi: 18:00 15/12/2026 → 19:30 15/12/2026 · 4 → 6 khách · ghi chú mới",
+        action: "guest-change",
+      },
+      {
+        at: "2026-12-13T10:00:00Z",
+        text: "Khách đổi: 19:30 15/12/2026 → 19:30 16/12/2026 · 6 → 8 khách · chờ lễ tân xếp lại bàn",
+        action: "guest-change",
+      },
+    ],
+  });
+  assert.equal(summary.count, 2);
+  assert.equal(summary.lastAt, "2026-12-13T10:00:00Z");
+  assert.deepEqual(summary.time, { from: "18:00" });
+  assert.deepEqual(summary.date, { from: "15/12/2026" });
+  assert.deepEqual(summary.guests, { from: "4" });
+  assert.equal(summary.note, true);
+  assert.deepEqual(summary.other, ["Chờ lễ tân xếp lại bàn"]);
+  assert.equal(rules.summarizeGuestChanges({ history: [] }), null);
+});
