@@ -6,7 +6,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Platform,
   View,
+  type ViewStyle,
   type ScrollViewInstance,
 } from "react-native";
 import { Text } from "@/components/ui/text";
@@ -17,6 +19,12 @@ import { colors, fonts, radius, shadows } from "@/theme";
 import { tableRows, useTableColumns } from "../components/table-grid";
 import { TableItem } from "../components/table-item";
 import type { RestaurantTable } from "../types";
+
+// Space under an area name before its first row of tables.
+const HEAD_GAP = 10;
+// position: sticky is web-only, so it is not in React Native's style types.
+const WEB_STICKY =
+  Platform.OS === "web" ? ({ position: "sticky", top: 0 } as unknown as ViewStyle) : null;
 
 const STATUS_FILTERS = [
   { value: "", label: "Tất cả" },
@@ -98,6 +106,8 @@ export default function TablesScreen() {
   const scrollY = useRef(0);
   // Area to return to once a filter change has re-laid the list out.
   const keepArea = useRef("");
+  // The restore jump itself fires one scroll event that must not relabel the area.
+  const skipScroll = useRef(false);
   const [register] = useState(() => (api: JumpApi) => {
     jumpApi.current = api;
   });
@@ -162,6 +172,11 @@ export default function TablesScreen() {
   const refilter = () => {
     keepArea.current = shownArea.current || areas[0]?.id || "";
     jumpTarget.current = "";
+    // A filter that leaves the list the same height never reports a size change; let go
+    // after a moment so scrolling updates the area buttons again.
+    setTimeout(() => {
+      keepArea.current = "";
+    }, 250);
   };
   const changeCapacity = (value: string) => {
     refilter();
@@ -263,11 +278,17 @@ export default function TablesScreen() {
             jumpTarget.current = "";
           }}
           keyboardShouldPersistTaps="handled"
-          stickyHeaderIndices={sections.map((_, i) => i * 2)}
+          stickyHeaderIndices={Platform.OS === "web" ? undefined : sections.map((_, i) => i * 2)}
           scrollEventThrottle={32}
           onScroll={(e) => {
             const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
             scrollY.current = contentOffset.y;
+            // A filter just reshaped the list: its own clamp scroll is not the user moving.
+            if (keepArea.current) return;
+            if (skipScroll.current) {
+              skipScroll.current = false;
+              return;
+            }
             track(
               contentOffset.y,
               contentOffset.y + layoutMeasurement.height >= contentSize.height - 4,
@@ -278,53 +299,75 @@ export default function TablesScreen() {
             const id = keepArea.current;
             if (!id) return;
             keepArea.current = "";
+            skipScroll.current = true;
             // Wait one frame so every area has reported its new position.
             requestAnimationFrame(() => {
               scroller.current?.scrollTo({ y: offsets.current[id] ?? 0, animated: false });
             });
           }}
         >
-          {sections.flatMap((section) => [
-            <View
-              key={`${section.id}-head`}
-              style={styles.sectionHead}
-              onLayout={(e) => {
-                heads.current[section.id] = e.nativeEvent.layout.height;
-              }}
-            >
-              <Text style={styles.sectionTitle}>{section.name}</Text>
-              <Text style={styles.sectionMeta}>
-                {section.free}/{section.total} bàn trống
-              </Text>
-            </View>,
-            <View
-              key={`${section.id}-body`}
-              style={styles.body}
-              // Sticky headers report y inside their own wrapper, so each area is located
-              // from its body instead: body top minus header height.
-              onLayout={(e) => {
-                offsets.current[section.id] =
-                  e.nativeEvent.layout.y - (heads.current[section.id] ?? 0);
-              }}
-            >
-              {section.rows.length ? (
-                section.rows.map((row) => (
-                  <View key={row[0].id} style={styles.row}>
-                    {row.map((t) => (
-                      <View key={t.id} style={styles.cell}>
-                        <TableItem table={t} hideArea />
-                      </View>
-                    ))}
-                    {Array.from({ length: columns - row.length }, (_, i) => (
-                      <View key={i} style={styles.cell} />
-                    ))}
-                  </View>
-                ))
-              ) : (
-                <Text style={styles.none}>Không có bàn phù hợp trong khu này.</Text>
-              )}
-            </View>,
-          ])}
+          {sections.flatMap((section) => {
+            const head = (
+              <View
+                key={`${section.id}-head`}
+                style={[styles.sectionHead, WEB_STICKY]}
+                onLayout={(e) => {
+                  heads.current[section.id] = e.nativeEvent.layout.height;
+                }}
+              >
+                <Text style={styles.sectionTitle}>{section.name}</Text>
+                <Text style={styles.sectionMeta}>
+                  {section.free}/{section.total} bàn trống
+                </Text>
+              </View>
+            );
+            const rows = section.rows.length ? (
+              section.rows.map((row) => (
+                <View key={row[0].id} style={styles.row}>
+                  {row.map((t) => (
+                    <View key={t.id} style={styles.cell}>
+                      <TableItem table={t} hideArea />
+                    </View>
+                  ))}
+                  {Array.from({ length: columns - row.length }, (_, i) => (
+                    <View key={i} style={styles.cell} />
+                  ))}
+                </View>
+              ))
+            ) : (
+              <Text style={styles.none}>Không có bàn phù hợp trong khu này.</Text>
+            );
+            // Web: each area is its own box, so its pinned name slides away when the next
+            // area arrives instead of stacking under it.
+            if (Platform.OS === "web")
+              return [
+                <View
+                  key={section.id}
+                  onLayout={(e) => {
+                    offsets.current[section.id] = e.nativeEvent.layout.y;
+                  }}
+                >
+                  {head}
+                  <View style={styles.body}>{rows}</View>
+                </View>,
+              ];
+            // Native: headers are direct children for stickyHeaderIndices, which already push
+            // each other; a pinned header reports y in its own wrapper, so the area is
+            // located from its body: body top minus the header block above it.
+            return [
+              head,
+              <View
+                key={`${section.id}-body`}
+                style={styles.body}
+                onLayout={(e) => {
+                  offsets.current[section.id] =
+                    e.nativeEvent.layout.y - (heads.current[section.id] ?? 0) - HEAD_GAP;
+                }}
+              >
+                {rows}
+              </View>,
+            ];
+          })}
           {!sections.length && (
             <EmptyState
               title="Chưa có khu vực"
@@ -378,13 +421,20 @@ const styles = StyleSheet.create({
     alignItems: "baseline",
     justifyContent: "space-between",
     gap: 8,
-    paddingTop: 14,
-    paddingBottom: 8,
+    // Pinned while its area scrolls: an opaque strip with a rule underneath, so the
+    // cards passing beneath never show through above or behind the area name.
+    marginTop: -1,
+    paddingTop: 15,
+    paddingBottom: 10,
+    marginBottom: HEAD_GAP,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
     backgroundColor: colors.background,
+    zIndex: 1,
   },
   sectionTitle: { fontSize: 16, lineHeight: 22, fontFamily: fonts.bold, color: colors.ink },
   sectionMeta: { fontSize: 13, lineHeight: 18, fontFamily: fonts.medium, color: colors.success },
-  body: { gap: 10, paddingBottom: 6 },
+  body: { gap: 10, paddingBottom: 8 },
   row: { flexDirection: "row", gap: 10 },
   cell: { flex: 1, minWidth: 0 },
   none: { fontSize: 13, lineHeight: 18, color: colors.muted },
