@@ -63,7 +63,7 @@ const WIDE_RADIUS = 124;
 const HOLD_MS = 220;
 const DRAG_START = 8;
 /** How far past the edge of the half circle a drag still picks a half. */
-const FAR_MARGIN = 64;
+const FAR_MARGIN = 110;
 
 /** Which half a finger dragged from the button points at, if any. */
 function pickSide(dx: number, dy: number, radius: number): Side | null {
