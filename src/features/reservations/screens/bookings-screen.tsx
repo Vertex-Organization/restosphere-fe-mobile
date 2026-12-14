@@ -1,6 +1,14 @@
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { Animated, Easing, FlatList, Pressable, StyleSheet, View } from "react-native";
+import {
+  Animated,
+  Easing,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { Screen } from "@/components/layout/screen";
 import { AppIcon, DateField, EmptyState, SearchInput, ui } from "@/components/ui";
 import { Text } from "@/components/ui/text";
@@ -17,7 +25,7 @@ import {
 } from "../rules";
 
 /** Quick fade-in; jumps straight back to today on press. */
-function TodayButton({ onPress }: { onPress(): void }) {
+function TodayButton({ compact, onPress }: { compact: boolean; onPress(): void }) {
   const [appear] = useState(() => new Animated.Value(0));
   useEffect(() => {
     Animated.timing(appear, {
@@ -33,10 +41,14 @@ function TodayButton({ onPress }: { onPress(): void }) {
         accessibilityRole="button"
         accessibilityLabel="Về hôm nay"
         onPress={onPress}
-        style={({ pressed }) => [styles.today, pressed && styles.pressed]}
+        style={({ pressed }) => [
+          styles.today,
+          compact && styles.todayCompact,
+          pressed && styles.pressed,
+        ]}
       >
-        <AppIcon name="refresh" size={16} color={colors.white} />
-        <Text style={styles.todayText}>Hôm nay</Text>
+        <AppIcon name="refresh" size={compact ? 20 : 16} color={colors.white} />
+        {!compact && <Text style={styles.todayText}>Hôm nay</Text>}
       </Pressable>
     </Animated.View>
   );
@@ -44,11 +56,14 @@ function TodayButton({ onPress }: { onPress(): void }) {
 
 const WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 /** "Hôm nay · T3, 15/12" style label for the day bar; the year only when it is not this one. */
-function dayTitle(day: string, today: string) {
+function dayTitle(day: string, today: string, short: boolean) {
   const [y, m, d] = day.split("-").map(Number);
   const weekday = WEEKDAYS[new Date(y, m - 1, d).getDay()];
   const year = y === Number(today.slice(0, 4)) ? "" : `/${y}`;
-  const date = `${weekday}, ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}${year}`;
+  const dm = `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}${year}`;
+  // Small phones drop the weekday next to a relative name so the bar never cuts the date.
+  const near = day === today || day === shiftDay(today, 1) || day === shiftDay(today, -1);
+  const date = short && near ? dm : `${weekday}, ${dm}`;
   if (day === today) return `Hôm nay · ${date}`;
   if (day === shiftDay(today, 1)) return `Ngày mai · ${date}`;
   if (day === shiftDay(today, -1)) return `Hôm qua · ${date}`;
@@ -60,6 +75,8 @@ export default function BookingsScreen() {
   // A booking just made on the form opens its day here, marked so reception can spot it.
   const { day: createdDay, created } = useLocalSearchParams<{ day?: string; created?: string }>();
   const today = dayKey(now);
+  // Phones narrower than this get an icon-only "Hôm nay" and a shorter day label.
+  const narrow = useWindowDimensions().width < 380;
   const [day, setDay] = useState(createdDay ?? today);
   const [shownCreated, setShownCreated] = useState(created);
   const [query, setQuery] = useState("");
@@ -101,7 +118,7 @@ export default function BookingsScreen() {
   };
 
   // "Hôm nay" sits on the side today lies on, away from the arrow just pressed.
-  const todayButton = <TodayButton onPress={() => goTo(today)} />;
+  const todayButton = <TodayButton compact={narrow} onPress={() => goTo(today)} />;
   const filterLabel = BOOKING_FILTERS.find((f) => f.key === filter)?.label ?? "";
   return (
     <Screen tabbed scroll={false}>
@@ -135,7 +152,7 @@ export default function BookingsScreen() {
                 compact
                 bare
                 label="Ngày đặt bàn"
-                displayText={dayTitle(day, today)}
+                displayText={dayTitle(day, today, narrow)}
                 value={new Date(`${day}T12:00:00`)}
                 onChange={(d) => goTo(dayKey(d))}
               />
@@ -179,7 +196,6 @@ export default function BookingsScreen() {
                     {counts[f.key]}
                   </Text>
                   <Text
-                    numberOfLines={1}
                     style={[
                       styles.cellLabel,
                       empty && { color: colors.subtle },
@@ -255,7 +271,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     boxShadow: shadows.card,
   },
-  dayStep: { width: 44, alignItems: "center", justifyContent: "center" },
+  dayStep: { width: 40, alignItems: "center", justifyContent: "center" },
   stepPressed: { backgroundColor: colors.surface },
   dayPick: { flex: 1, minWidth: 0, justifyContent: "center" },
   today: {
@@ -267,13 +283,16 @@ const styles = StyleSheet.create({
     borderRadius: radius.control,
     backgroundColor: colors.primary,
   },
+  todayCompact: { width: 46, paddingHorizontal: 0, justifyContent: "center" },
   todayText: { fontSize: 14, lineHeight: 18, fontFamily: fonts.bold, color: colors.white },
-  gridRow: { flexDirection: "row", gap: 6 },
+  // Tiles in a row share the tallest height, so a label that wraps on a narrow phone keeps the grid even.
+  gridRow: { flexDirection: "row", alignItems: "stretch", gap: 6 },
   cell: {
     flex: 1,
     minWidth: 0,
-    height: 56,
-    paddingHorizontal: 0,
+    minHeight: 56,
+    paddingVertical: 6,
+    paddingHorizontal: 2,
     alignItems: "center",
     justifyContent: "center",
     gap: 1,
@@ -293,9 +312,9 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   cellLabel: {
-    fontSize: 11.5,
-    lineHeight: 16,
-    letterSpacing: -0.2,
+    fontSize: 12,
+    lineHeight: 15,
+    textAlign: "center",
     fontFamily: fonts.medium,
     color: colors.ink,
   },
