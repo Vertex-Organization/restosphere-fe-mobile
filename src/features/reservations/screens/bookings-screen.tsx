@@ -25,8 +25,8 @@ function TodayButton({ fromLeft, onPress }: { fromLeft: boolean; onPress(): void
   useEffect(() => {
     Animated.spring(appear, {
       toValue: 1,
-      damping: 14,
-      stiffness: 240,
+      damping: 30,
+      stiffness: 280,
       useNativeDriver: true,
     }).start();
   }, [appear]);
@@ -133,8 +133,8 @@ export default function BookingsScreen() {
     slideIn(index(next) > index(filter) ? 1 : -1);
     Animated.spring(highlight, {
       toValue: { x: (index(next) % 4) * cellWidth, y: Math.floor(index(next) / 4) * CELL_HEIGHT },
-      damping: 18,
-      stiffness: 260,
+      damping: 32,
+      stiffness: 300,
       useNativeDriver: true,
     }).start();
   };
