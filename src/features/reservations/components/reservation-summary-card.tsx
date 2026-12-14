@@ -107,7 +107,7 @@ export function ReservationSummaryCard({
           onPress={() => Linking.openURL(`tel:${r.customer.phone}`)}
           style={styles.plain}
         >
-          <AppIcon name="call-outline" size={15} color={colors.primary} /> {r.customer.phone}
+          <AppIcon name="call-outline" size={15} color={colors.ink} /> {r.customer.phone}
         </Text>
       ),
     });
@@ -125,7 +125,7 @@ export function ReservationSummaryCard({
           accessibilityLabel={`Khách đã tự đổi thông tin ${changes.count} lần`}
           style={styles.notice}
         >
-          <AppIcon name="create-outline" size={16} color={colors.primary} />
+          <AppIcon name="create-outline" size={16} color={colors.ink} />
           <Text style={[ui.caption, { color: colors.ink, fontFamily: fonts.medium, flex: 1 }]}>
             Khách tự đổi{changes.count > 1 ? ` ${changes.count} lần` : ""} · gần nhất{" "}
             {dateTimeLabel(changes.lastAt)}
@@ -149,7 +149,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     paddingLeft: 10,
     borderLeftWidth: 3,
-    borderLeftColor: colors.primary,
+    borderLeftColor: colors.ink,
   },
   row: {
     flexDirection: "row",
@@ -160,7 +160,7 @@ const styles = StyleSheet.create({
   },
   // A changed value is two lines; its label lines up with the new value, not between the two.
   rowChanged: { alignItems: "flex-start", paddingVertical: 8 },
-  labelChanged: { paddingTop: 3, color: colors.primary, fontFamily: fonts.medium },
+  labelChanged: { paddingTop: 3, color: colors.ink, fontFamily: fonts.medium },
   rowLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   label: { ...StyleSheet.flatten(ui.caption), width: LABEL_WIDTH },
   value: {
@@ -180,7 +180,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderWidth: 1.5,
-    borderColor: colors.primary,
+    borderColor: colors.ink,
   },
-  chipText: { ...StyleSheet.flatten(ui.label), color: colors.primary, fontFamily: fonts.bold },
+  chipText: { ...StyleSheet.flatten(ui.label), color: colors.ink, fontFamily: fonts.bold },
 });
