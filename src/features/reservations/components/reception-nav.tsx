@@ -57,14 +57,15 @@ const CHOICES: Record<Side, { href: Href; label: string; icon: IconName }> = {
 };
 
 const FAB_SIZE = 60;
-const RADIUS = 120;
+/** Half circle radius: larger on phones, sized to the sidebar on wide screens. */
+const RADIUS = 150;
+const WIDE_RADIUS = 124;
 const HOLD_MS = 220;
 const DRAG_START = 8;
 
 /** Which half a finger dragged from the button points at, if any. */
 function pickSide(dx: number, dy: number): Side | null {
   if (Math.hypot(dx, dy) < FAB_SIZE / 2 + 6 || dy > FAB_SIZE / 2) return null;
-  if (Math.hypot(dx, dy) > RADIUS + 40) return null;
   return dx < 0 ? "left" : "right";
 }
 
@@ -121,6 +122,17 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
   const [shown, setShown] = useState(false);
   const [hovered, setHovered] = useState<Side | null>(null);
   const [progress] = useState(() => new Animated.Value(0));
+  // Where the dragged button sits relative to its resting place.
+  const [drag] = useState(() => new Animated.ValueXY({ x: 0, y: 0 }));
+  const radius = wide ? WIDE_RADIUS : RADIUS;
+  const reach = radius - FAB_SIZE / 2 - 6;
+  const settle = () =>
+    Animated.spring(drag, {
+      toValue: { x: 0, y: 0 },
+      damping: 16,
+      stiffness: 280,
+      useNativeDriver: true,
+    }).start();
 
   const toggle = (next: boolean) => {
     setOpen(next);
@@ -188,7 +200,12 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
         press.current.dragged = true;
         openFromPress();
       }
-      if (press.current.dragged) setHovered(pickSide(dx, dy));
+      if (!press.current.dragged) return;
+      // The button follows the finger, held inside the half circle.
+      const length = Math.hypot(dx, dy);
+      const scale = length > reach ? reach / length : 1;
+      drag.setValue({ x: dx * scale, y: Math.min(dy * scale, 12) });
+      setHovered(pickSide(dx, dy));
     },
     onResponderRelease: (event: GestureResponderEvent) => {
       clearTimeout(press.current.timer);
@@ -199,6 +216,7 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
             event.nativeEvent.pageY - press.current.y,
           )
         : null;
+      settle();
       if (side) choose(side);
       else if (dragged) toggle(false);
       else if (!openedHere) toggle(!wasOpen);
@@ -207,6 +225,7 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
     onResponderTerminate: () => {
       clearTimeout(press.current.timer);
       setHovered(null);
+      settle();
     },
   };
 
@@ -221,29 +240,34 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
 
   const rotate = progress.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "45deg"] });
   const fab = (
-    <View
+    <Animated.View
       accessible
       accessibilityRole="button"
       accessibilityLabel={open ? "Đóng lựa chọn" : "Tạo đặt bàn hoặc đón khách"}
       accessibilityHint="Giữ và kéo sang trái để tạo đặt bàn, sang phải để đón khách"
       accessibilityState={{ expanded: open }}
       {...responder}
-      style={[styles.fab, wide && styles.fabWide, (open || hovered) && styles.fabOpen]}
+      style={[
+        styles.fab,
+        wide && styles.fabWide,
+        (open || hovered) && styles.fabOpen,
+        { transform: drag.getTranslateTransform() },
+      ]}
     >
       <Animated.View style={{ transform: [{ rotate }] }}>
         <AppIcon name="add" size={32} color={colors.white} />
       </Animated.View>
-    </View>
+    </Animated.View>
   );
 
   // The half circle grows out of the button: a 2R square centred on the button, scaled about its
   // centre, with the choices in its top half.
   const center = wide
-    ? { left: layout.sidebarWidth / 2 - RADIUS, bottom: insets.bottom + 20 + FAB_SIZE / 2 - RADIUS }
+    ? { left: layout.sidebarWidth / 2 - radius, bottom: insets.bottom + 20 + FAB_SIZE / 2 - radius }
     : {
         left: "50%" as const,
-        marginLeft: -RADIUS,
-        bottom: 12 + insets.bottom + FAB_SIZE / 2 - RADIUS,
+        marginLeft: -radius,
+        bottom: 12 + insets.bottom + FAB_SIZE / 2 - radius,
       };
 
   const half = (side: Side) => {
@@ -258,12 +282,18 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
         onHoverOut={() => setHovered(null)}
         style={[
           styles.half,
-          side === "left" ? styles.halfLeft : styles.halfRight,
+          side === "left" ? { borderTopLeftRadius: radius } : { borderTopRightRadius: radius },
           active && styles.halfActive,
         ]}
       >
-        <View style={[styles.halfContent, side === "left" ? { right: 22 } : { left: 22 }]}>
-          <AppIcon name={choice.icon} size={24} color={colors.white} />
+        <View
+          style={[
+            styles.halfContent,
+            { top: radius * 0.3 },
+            side === "left" ? { right: radius * 0.18 } : { left: radius * 0.18 },
+          ]}
+        >
+          <AppIcon name={choice.icon} size={wide ? 24 : 28} color={colors.white} />
           <Text style={styles.halfText}>{choice.label}</Text>
         </View>
       </Pressable>
@@ -284,7 +314,7 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
       <Animated.View
         pointerEvents={open ? "box-none" : "none"}
         style={[
-          styles.circle,
+          { position: "absolute", width: radius * 2, height: radius * 2 },
           center,
           {
             opacity: progress.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1] }),
@@ -294,7 +324,7 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
           },
         ]}
       >
-        <View style={styles.halves}>
+        <View style={[styles.halves, { height: radius }]}>
           {half("left")}
           {half("right")}
         </View>
@@ -389,16 +419,13 @@ const styles = StyleSheet.create({
     left: 0,
     backgroundColor: "rgba(22, 50, 59, 0.4)",
   },
-  circle: { position: "absolute", width: RADIUS * 2, height: RADIUS * 2 },
-  halves: { flexDirection: "row", gap: 4, height: RADIUS },
+  halves: { flexDirection: "row", gap: 4 },
   half: { flex: 1, backgroundColor: colors.primary, overflow: "hidden" },
-  halfLeft: { borderTopLeftRadius: RADIUS },
-  halfRight: { borderTopRightRadius: RADIUS },
   halfActive: { backgroundColor: colors.ink },
-  halfContent: { position: "absolute", top: 34, width: 84, alignItems: "center", gap: 4 },
+  halfContent: { position: "absolute", width: 96, alignItems: "center", gap: 4 },
   halfText: {
-    fontSize: 13,
-    lineHeight: 17,
+    fontSize: 15,
+    lineHeight: 20,
     fontFamily: fonts.bold,
     color: colors.white,
     textAlign: "center",
