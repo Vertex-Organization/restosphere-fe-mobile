@@ -1,12 +1,19 @@
 import { router, usePathname, type Href } from "expo-router";
-import { useState } from "react";
-import { Animated, Easing, Pressable, StyleSheet, View } from "react-native";
+import { useRef, useState } from "react";
+import {
+  Animated,
+  Easing,
+  type GestureResponderEvent,
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BrandLogo } from "@/components/brand-logo";
 import { AppIcon, type IconName } from "@/components/ui";
 import { Text } from "@/components/ui/text";
 import { useWideLayout } from "@/hooks/use-wide-layout";
-import { colors, fonts, layout, typography } from "@/theme";
+import { colors, fonts, layout } from "@/theme";
 
 type NavItem = { href: Href; path: string; label: string; icon: IconName; activeIcon: IconName };
 
@@ -41,13 +48,25 @@ const ITEMS: NavItem[] = [
   },
 ];
 
-const CHOICES: { href: Href; label: string; icon: IconName }[] = [
-  { href: "/reception/check-in", label: "Đón khách", icon: "scan-outline" },
-  { href: "/reception/reservations/form", label: "Tạo đặt bàn", icon: "calendar-outline" },
-];
+type Side = "left" | "right";
+
+/** Left half takes a booking, right half checks a guest in. */
+const CHOICES: Record<Side, { href: Href; label: string; icon: IconName }> = {
+  left: { href: "/reception/reservations/form", label: "Tạo đặt bàn", icon: "calendar-outline" },
+  right: { href: "/reception/check-in", label: "Đón khách", icon: "scan-outline" },
+};
 
 const FAB_SIZE = 60;
-const DURATION = 160;
+const RADIUS = 120;
+const HOLD_MS = 220;
+const DRAG_START = 8;
+
+/** Which half a finger dragged from the button points at, if any. */
+function pickSide(dx: number, dy: number): Side | null {
+  if (Math.hypot(dx, dy) < FAB_SIZE / 2 + 6 || dy > FAB_SIZE / 2) return null;
+  if (Math.hypot(dx, dy) > RADIUS + 40) return null;
+  return dx < 0 ? "left" : "right";
+}
 
 /** Which main page a path belongs to; detail pages keep the page they were opened from lit. */
 function activePath(pathname: string) {
@@ -90,7 +109,8 @@ function NavButton({ item, active, wide }: { item: NavItem; active: boolean; wid
 /**
  * Reception's own navigation, shown on every reception page (tabs and the pages opened from
  * them): a bottom bar on phones and portrait tablets, a left sidebar on wide screens. The round
- * button in the middle opens a choice between taking a booking and checking a guest in.
+ * button opens a half circle: left half takes a booking, right half checks a guest in. Holding the
+ * button and dragging left or right picks a half in one move.
  */
 export function ReceptionNav({ children }: { children: React.ReactNode }) {
   const wide = useWideLayout();
@@ -99,19 +119,95 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
   const current = activePath(pathname);
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(false);
+  const [hovered, setHovered] = useState<Side | null>(null);
   const [progress] = useState(() => new Animated.Value(0));
 
   const toggle = (next: boolean) => {
     setOpen(next);
     if (next) setShown(true);
-    Animated.timing(progress, {
-      toValue: next ? 1 : 0,
-      duration: DURATION,
-      easing: next ? Easing.out(Easing.cubic) : Easing.in(Easing.cubic),
-      useNativeDriver: true,
-    }).start(({ finished }) => {
+    else setHovered(null);
+    progress.stopAnimation();
+    (next
+      ? Animated.spring(progress, {
+          toValue: 1,
+          damping: 18,
+          stiffness: 260,
+          mass: 0.8,
+          useNativeDriver: true,
+        })
+      : Animated.timing(progress, {
+          toValue: 0,
+          duration: 140,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        })
+    ).start(({ finished }) => {
       if (finished && !next) setShown(false);
     });
+  };
+
+  const choose = (side: Side) => {
+    toggle(false);
+    router.navigate(CHOICES[side].href);
+  };
+
+  // One press on the round button: a quick tap toggles the half circle; holding opens it; dragging
+  // towards a half picks it on release.
+  const press = useRef({
+    x: 0,
+    y: 0,
+    wasOpen: false,
+    openedHere: false,
+    dragged: false,
+    timer: undefined as ReturnType<typeof setTimeout> | undefined,
+  });
+  const openFromPress = () => {
+    if (press.current.wasOpen || press.current.openedHere) return;
+    press.current.openedHere = true;
+    toggle(true);
+  };
+  const responder = {
+    onStartShouldSetResponder: () => true,
+    onResponderTerminationRequest: () => false,
+    onResponderGrant: (event: GestureResponderEvent) => {
+      const { pageX, pageY } = event.nativeEvent;
+      press.current = {
+        x: pageX,
+        y: pageY,
+        wasOpen: open,
+        openedHere: false,
+        dragged: false,
+        timer: undefined,
+      };
+      press.current.timer = setTimeout(openFromPress, HOLD_MS);
+    },
+    onResponderMove: (event: GestureResponderEvent) => {
+      const dx = event.nativeEvent.pageX - press.current.x;
+      const dy = event.nativeEvent.pageY - press.current.y;
+      if (!press.current.dragged && Math.hypot(dx, dy) > DRAG_START) {
+        press.current.dragged = true;
+        openFromPress();
+      }
+      if (press.current.dragged) setHovered(pickSide(dx, dy));
+    },
+    onResponderRelease: (event: GestureResponderEvent) => {
+      clearTimeout(press.current.timer);
+      const { dragged, openedHere, wasOpen } = press.current;
+      const side = dragged
+        ? pickSide(
+            event.nativeEvent.pageX - press.current.x,
+            event.nativeEvent.pageY - press.current.y,
+          )
+        : null;
+      if (side) choose(side);
+      else if (dragged) toggle(false);
+      else if (!openedHere) toggle(!wasOpen);
+      // Held still until it opened: it stays open so a half can be tapped.
+    },
+    onResponderTerminate: () => {
+      clearTimeout(press.current.timer);
+      setHovered(null);
+    },
   };
 
   // Moving to another page closes the choice at once.
@@ -120,22 +216,59 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
     setSeenPath(pathname);
     setOpen(false);
     setShown(false);
+    setHovered(null);
   }
 
   const rotate = progress.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "45deg"] });
   const fab = (
-    <Pressable
+    <View
+      accessible
       accessibilityRole="button"
       accessibilityLabel={open ? "Đóng lựa chọn" : "Tạo đặt bàn hoặc đón khách"}
+      accessibilityHint="Giữ và kéo sang trái để tạo đặt bàn, sang phải để đón khách"
       accessibilityState={{ expanded: open }}
-      onPress={() => toggle(!open)}
-      style={({ pressed }) => [styles.fab, wide && styles.fabWide, pressed && styles.fabPressed]}
+      {...responder}
+      style={[styles.fab, wide && styles.fabWide, (open || hovered) && styles.fabOpen]}
     >
       <Animated.View style={{ transform: [{ rotate }] }}>
         <AppIcon name="add" size={32} color={colors.white} />
       </Animated.View>
-    </Pressable>
+    </View>
   );
+
+  // The half circle grows out of the button: a 2R square centred on the button, scaled about its
+  // centre, with the choices in its top half.
+  const center = wide
+    ? { left: layout.sidebarWidth / 2 - RADIUS, bottom: insets.bottom + 20 + FAB_SIZE / 2 - RADIUS }
+    : {
+        left: "50%" as const,
+        marginLeft: -RADIUS,
+        bottom: 12 + insets.bottom + FAB_SIZE / 2 - RADIUS,
+      };
+
+  const half = (side: Side) => {
+    const choice = CHOICES[side];
+    const active = hovered === side;
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={choice.label}
+        onPress={() => choose(side)}
+        onHoverIn={() => setHovered(side)}
+        onHoverOut={() => setHovered(null)}
+        style={[
+          styles.half,
+          side === "left" ? styles.halfLeft : styles.halfRight,
+          active && styles.halfActive,
+        ]}
+      >
+        <View style={[styles.halfContent, side === "left" ? { right: 22 } : { left: 22 }]}>
+          <AppIcon name={choice.icon} size={24} color={colors.white} />
+          <Text style={styles.halfText}>{choice.label}</Text>
+        </View>
+      </Pressable>
+    );
+  };
 
   const choices = shown && (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
@@ -148,52 +281,24 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
           onPress={() => toggle(false)}
         />
       </Animated.View>
-      <View
-        pointerEvents="box-none"
+      <Animated.View
+        pointerEvents={open ? "box-none" : "none"}
         style={[
-          styles.choices,
-          wide
-            ? { left: layout.sidebarWidth + 16, bottom: 24 + insets.bottom }
-            : { bottom: 72 + insets.bottom + FAB_SIZE / 2 + 12 },
-          wide ? null : styles.choicesCentered,
+          styles.circle,
+          center,
+          {
+            opacity: progress.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1] }),
+            transform: [
+              { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] }) },
+            ],
+          },
         ]}
       >
-        {CHOICES.map((choice, index) => (
-          <Animated.View
-            key={choice.label}
-            style={{
-              opacity: progress,
-              transform: [
-                {
-                  translateY: progress.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [12 + index * 6, 0],
-                  }),
-                },
-                {
-                  scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }),
-                },
-              ],
-            }}
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={choice.label}
-              onPress={() => {
-                toggle(false);
-                router.navigate(choice.href);
-              }}
-              style={({ pressed }) => [
-                styles.choice,
-                pressed && { backgroundColor: colors.surface },
-              ]}
-            >
-              <AppIcon name={choice.icon} size={20} color={colors.ink} />
-              <Text style={styles.choiceText}>{choice.label}</Text>
-            </Pressable>
-          </Animated.View>
-        ))}
-      </View>
+        <View style={styles.halves}>
+          {half("left")}
+          {half("right")}
+        </View>
+      </Animated.View>
     </View>
   );
 
@@ -215,13 +320,18 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
             ))}
           </View>
           <View style={{ flex: 1 }} />
-          <View style={styles.sideFab}>
-            {fab}
-            <Text style={styles.sideLabel}>Tạo mới</Text>
-          </View>
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
         {choices}
+        <View
+          pointerEvents="box-none"
+          style={[
+            styles.sideFab,
+            { bottom: insets.bottom + 20, left: layout.sidebarWidth / 2 - FAB_SIZE / 2 },
+          ]}
+        >
+          {fab}
+        </View>
       </View>
     );
 
@@ -266,31 +376,33 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     borderWidth: 4,
     borderColor: colors.white,
+    cursor: "pointer",
+    userSelect: "none",
   },
-  fabWide: { marginTop: 0, marginBottom: 0, borderWidth: 0 },
-  fabPressed: { backgroundColor: colors.primaryPressed, transform: [{ scale: 0.96 }] },
+  fabWide: { marginTop: 0, marginBottom: 0 },
+  fabOpen: { backgroundColor: colors.ink },
   backdrop: {
     position: "absolute",
     top: 0,
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: "rgba(22, 50, 59, 0.35)",
+    backgroundColor: "rgba(22, 50, 59, 0.4)",
   },
-  choices: { position: "absolute", gap: 8 },
-  choicesCentered: { left: 0, right: 0, alignItems: "center" },
-  choice: {
-    minWidth: 200,
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 16,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.ink,
+  circle: { position: "absolute", width: RADIUS * 2, height: RADIUS * 2 },
+  halves: { flexDirection: "row", gap: 4, height: RADIUS },
+  half: { flex: 1, backgroundColor: colors.primary, overflow: "hidden" },
+  halfLeft: { borderTopLeftRadius: RADIUS },
+  halfRight: { borderTopRightRadius: RADIUS },
+  halfActive: { backgroundColor: colors.ink },
+  halfContent: { position: "absolute", top: 34, width: 84, alignItems: "center", gap: 4 },
+  halfText: {
+    fontSize: 13,
+    lineHeight: 17,
+    fontFamily: fonts.bold,
+    color: colors.white,
+    textAlign: "center",
   },
-  choiceText: { ...typography.label, color: colors.ink, fontFamily: fonts.bold },
   wideRoot: { flex: 1, flexDirection: "row", backgroundColor: colors.background },
   sidebar: {
     width: layout.sidebarWidth,
@@ -309,5 +421,5 @@ const styles = StyleSheet.create({
   },
   sideItemActive: { backgroundColor: colors.primarySoft },
   sideLabel: { fontSize: 15, fontFamily: fonts.medium, color: colors.muted },
-  sideFab: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 6 },
+  sideFab: { position: "absolute" },
 });
