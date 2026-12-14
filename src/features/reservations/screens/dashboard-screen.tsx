@@ -154,20 +154,21 @@ export default function DashboardScreen() {
             })}
           </View>
           {tab === "pending" && ready.length > 1 && (
-            <View style={styles.bulk}>
-              <Text style={[ui.caption, { flex: 1, color: colors.ink }]}>
-                {ready.length} lịch có thể xác nhận ngay
-              </Text>
-              <Button
-                title="Xác nhận tất cả"
-                size="sm"
-                icon="checkmark-done-outline"
-                onPress={() => {
-                  setError("");
-                  setConfirm("all");
-                }}
-              />
-            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Xác nhận tất cả ${ready.length} lịch`}
+              onPress={() => {
+                setError("");
+                setConfirm("all");
+              }}
+              style={({ pressed }) => [
+                styles.bulk,
+                pressed && { backgroundColor: colors.surface, transform: [{ scale: 0.99 }] },
+              ]}
+            >
+              <AppIcon name="checkmark-done-outline" size={20} color={colors.ink} />
+              <Text style={styles.bulkText}>Xác nhận tất cả {ready.length} lịch</Text>
+            </Pressable>
           )}
           {!!error && <Message>{error}</Message>}
         </View>
@@ -299,14 +300,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.ink,
   },
   bulk: {
+    minHeight: 46,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingVertical: 8,
-    paddingLeft: 12,
-    paddingRight: 8,
-    borderWidth: 1,
+    justifyContent: "center",
+    gap: 8,
+    borderWidth: 1.5,
     borderColor: colors.ink,
     backgroundColor: colors.white,
   },
+  bulkText: { fontSize: 15, lineHeight: 20, fontFamily: fonts.bold, color: colors.ink },
 });
