@@ -83,9 +83,10 @@ export function WorkspaceHeader({
               role
             ) : (
               <View style={styles.brand}>
-                <BrandLogo width={140} />
+                <BrandLogo width={132} />
               </View>
             )}
+            {!wide && role}
             {actions}
           </View>
         </View>
@@ -94,7 +95,6 @@ export function WorkspaceHeader({
             <Text accessibilityRole="header" style={[styles.title, compact && typography.heading]}>
               {title}
             </Text>
-            {!wide && role}
           </View>
         </View>
       </View>
