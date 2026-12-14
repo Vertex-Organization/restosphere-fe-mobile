@@ -298,7 +298,7 @@ export default function TablesScreen() {
 }
 
 const styles = StyleSheet.create({
-  head: { paddingTop: 0, paddingBottom: 6, gap: 8, flexGrow: 0 },
+  head: { paddingTop: 12, paddingBottom: 6, gap: 8, flexGrow: 0 },
   filterRow: { flexDirection: "row", alignItems: "stretch", gap: 8 },
   filters: { flex: 1, minWidth: 0, flexDirection: "row", gap: 6 },
   filter: {
