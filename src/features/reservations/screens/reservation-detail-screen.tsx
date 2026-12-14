@@ -152,15 +152,15 @@ export default function ReservationDetailScreen() {
           không; nếu không, dùng “Gán / đổi bàn” để chọn lại.
         </Message>
       )}
-      {topError}
-      {primaryAction && (
-        <Button title={ACTION_LABELS[primaryAction]} onPress={() => act(primaryAction, "top")} />
-      )}
       {(!!r.notes || !!r.specialRequests) && (
         <View style={[ui.panel, { gap: 4, backgroundColor: colors.warningSoft }]}>
           <Text style={[ui.label, { color: colors.warning }]}>Lưu ý của khách</Text>
           <Text style={ui.text}>{[r.notes, r.specialRequests].filter(Boolean).join("\n")}</Text>
         </View>
+      )}
+      {topError}
+      {primaryAction && (
+        <Button title={ACTION_LABELS[primaryAction]} onPress={() => act(primaryAction, "top")} />
       )}
       {awaitingDeposit && actions.length > 0 && (
         <Section title="Thu cọc">
