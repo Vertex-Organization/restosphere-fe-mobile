@@ -1,123 +1,67 @@
-import type { ReactNode } from "react";
-import { Linking, StyleSheet, View } from "react-native";
+import { Linking, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { AppIcon, ui } from "@/components/ui";
-import { colors, fonts } from "@/theme";
+import { colors, fonts, radius } from "@/theme";
 import { dateLabel, dateTimeLabel, timeLabel } from "@/utils/dates";
 import { summarizeGuestChanges, type ChangedValue } from "../rules";
 import type { Reservation } from "../types";
 import { StatusBadge } from "./status-badge";
 
-const LABEL_WIDTH = 92;
-
-/** New value outlined like a chip; the old one sits under it, small and struck through. */
-function Changed({ from, to }: { from?: string; to: string }) {
-  return (
-    <View style={styles.changed}>
-      <View style={styles.chip}>
-        <Text style={styles.chipText}>{to}</Text>
-      </View>
-      {from ? (
-        <Text style={ui.caption}>
-          Trước: <Text style={styles.from}>{from}</Text>
-        </Text>
-      ) : null}
-    </View>
-  );
-}
-
-function Row({
+/** One fact of the 2×2 grid; a value the guest changed shows the old one struck under it. */
+function Fact({
   label,
   value,
   changed,
-  first = false,
 }: {
   label: string;
-  value: ReactNode;
-  /** Set when the guest changed this field; `from` is left out when the old value is unknown. */
+  value: string;
   changed?: ChangedValue | true;
-  first?: boolean;
 }) {
   return (
-    <View style={[styles.row, !first && styles.rowLine, !!changed && styles.rowChanged]}>
-      <Text style={[styles.label, !!changed && styles.labelChanged]}>{label}</Text>
-      <View style={styles.value}>
-        {changed && typeof value === "string" ? (
-          <Changed from={changed === true ? undefined : changed.from} to={value} />
-        ) : typeof value === "string" ? (
-          <Text style={styles.plain}>{value}</Text>
-        ) : (
-          value
-        )}
+    <View style={styles.fact}>
+      <Text style={styles.factLabel}>{label}</Text>
+      <View style={!!changed && styles.chip}>
+        <Text style={styles.factValue}>{value}</Text>
       </View>
+      {changed && changed !== true && (
+        <Text style={ui.caption}>
+          Trước: <Text style={styles.from}>{changed.from}</Text>
+        </Text>
+      )}
     </View>
   );
 }
 
 /**
- * One block for the booking's key facts. Fields the guest changed on the website show the old
- * value, an arrow and the new value outlined, in the same rows as everything else.
+ * The booking at a glance: guest, status and code, then date, time, party and table in a
+ * 2×2 grid, then the phone with a call button. Fields the guest changed online are outlined.
  */
 export function ReservationSummaryCard({
   reservation: r,
   tableLabel,
-  areaName,
 }: {
   reservation: Reservation;
   tableLabel: string;
-  areaName?: string;
 }) {
   const changes = summarizeGuestChanges(r);
-  const rows: { key: string; label: string; value: ReactNode; changed?: ChangedValue | true }[] = [
-    { key: "code", label: "Mã lịch", value: r.code },
-    { key: "time", label: "Giờ đến", value: timeLabel(r.startsAt), changed: changes?.time },
-    { key: "date", label: "Ngày", value: dateLabel(r.startsAt), changed: changes?.date },
-    {
-      key: "guests",
-      label: "Số khách",
-      value: `${r.actualGuests ?? r.guests} khách`,
-      changed: changes?.guests && { from: `${changes.guests.from} khách` },
-    },
-    { key: "table", label: "Bàn", value: tableLabel ? `Bàn ${tableLabel}` : "Chưa gán bàn" },
-  ];
-  if (areaName || changes?.area)
-    rows.push({
-      key: "area",
-      label: "Khu vực",
-      value: areaName ?? "Không yêu cầu khu",
-      changed: changes?.area,
-    });
-  if (changes?.name)
-    rows.push({ key: "name", label: "Tên khách", value: r.customer.name, changed: changes.name });
-  if (changes?.note) rows.push({ key: "note", label: "Ghi chú", value: "Đã đổi", changed: true });
-  if (changes?.email)
-    rows.push({ key: "email", label: "Email", value: r.email || "Đã đổi", changed: true });
-  if (changes?.dishes)
-    rows.push({ key: "dishes", label: "Món đặt trước", value: "Đã đổi", changed: true });
-  for (const [index, line] of (changes?.other ?? []).entries())
-    rows.push({ key: `other-${index}`, label: "Khác", value: line, changed: true });
-  if (r.customer.phone)
-    rows.push({
-      key: "phone",
-      label: "Điện thoại",
-      value: (
-        <Text
-          accessibilityRole="link"
-          accessibilityLabel={`Gọi ${r.customer.phone}`}
-          onPress={() => Linking.openURL(`tel:${r.customer.phone}`)}
-          style={styles.plain}
-        >
-          <AppIcon name="call-outline" size={15} color={colors.ink} /> {r.customer.phone}
-        </Text>
-      ),
-    });
-
+  // Changes that have no cell in the grid are listed under it.
+  const extra = [
+    changes?.area && `Khu vực (trước: ${changes.area.from})`,
+    changes?.name && `Tên khách (trước: ${changes.name.from})`,
+    changes?.note && "Ghi chú",
+    changes?.email && "Email",
+    changes?.dishes && "Món đặt trước",
+    ...(changes?.other ?? []),
+  ].filter(Boolean);
   return (
-    <View style={[ui.panel, { gap: 12 }]}>
-      <View style={ui.row}>
-        <Text accessibilityRole="header" style={[ui.heading, { flexShrink: 1 }]}>
-          {r.customer.name}
-        </Text>
+    <View style={[ui.panel, styles.card]}>
+      <View style={styles.top}>
+        <View style={styles.who}>
+          <Text accessibilityRole="header" style={[ui.heading, changes?.name && styles.renamed]}>
+            {r.customer.name}
+          </Text>
+          <Text style={styles.code}>{r.code}</Text>
+        </View>
         <StatusBadge status={r.status} />
       </View>
       {changes && (
@@ -125,62 +69,108 @@ export function ReservationSummaryCard({
           accessibilityLabel={`Khách đã tự đổi thông tin ${changes.count} lần`}
           style={styles.notice}
         >
-          <AppIcon name="create-outline" size={16} color={colors.ink} />
-          <Text style={[ui.caption, { color: colors.ink, fontFamily: fonts.medium, flex: 1 }]}>
+          <AppIcon name="create-outline" size={16} color={colors.primary} />
+          <Text style={styles.noticeText}>
             Khách tự đổi{changes.count > 1 ? ` ${changes.count} lần` : ""} · gần nhất{" "}
             {dateTimeLabel(changes.lastAt)}
+            {extra.length ? `\nĐã đổi: ${extra.join(", ")}` : ""}
           </Text>
         </View>
       )}
-      <View>
-        {rows.map(({ key, ...row }, index) => (
-          <Row key={key} first={index === 0} {...row} />
-        ))}
+      <View style={styles.grid}>
+        <Fact label="Ngày" value={dateLabel(r.startsAt)} changed={changes?.date} />
+        <Fact label="Giờ" value={timeLabel(r.startsAt)} changed={changes?.time} />
+        <Fact
+          label="Số khách"
+          value={`${r.guests} khách`}
+          changed={changes?.guests && { from: `${changes.guests.from} khách` }}
+        />
+        <Fact label="Bàn" value={tableLabel || "Chưa gán"} />
       </View>
+      {!!r.customer.phone && (
+        <View style={styles.phoneRow}>
+          <AppIcon name="call-outline" size={18} color={colors.muted} />
+          <Text selectable style={styles.phone}>
+            {r.customer.phone}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Gọi ${r.customer.phone}`}
+            onPress={() => Linking.openURL(`tel:${r.customer.phone}`)}
+            style={({ pressed }) => [styles.call, pressed && { opacity: 0.8 }]}
+          >
+            <AppIcon name="call" size={15} color={colors.white} />
+            <Text style={styles.callText}>Gọi</Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  card: { gap: 14 },
+  top: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10 },
+  who: { flex: 1, minWidth: 0, gap: 2 },
+  renamed: { textDecorationLine: "underline", textDecorationColor: colors.primary },
+  code: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontFamily: fonts.medium,
+    color: colors.muted,
+    fontVariant: ["tabular-nums"],
+  },
   notice: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: 6,
     paddingVertical: 2,
     paddingLeft: 10,
     borderLeftWidth: 3,
-    borderLeftColor: colors.ink,
+    borderLeftColor: colors.primary,
   },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: 40,
-    paddingVertical: 6,
-    gap: 8,
+  noticeText: { ...StyleSheet.flatten(ui.caption), color: colors.ink, flex: 1 },
+  grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 14 },
+  fact: { width: "50%", gap: 3, paddingRight: 8, alignItems: "flex-start" },
+  factLabel: { ...StyleSheet.flatten(ui.caption), color: colors.muted },
+  factValue: {
+    fontSize: 17,
+    lineHeight: 23,
+    fontFamily: fonts.bold,
+    color: colors.ink,
+    fontVariant: ["tabular-nums"],
   },
-  // A changed value is two lines; its label lines up with the new value, not between the two.
-  rowChanged: { alignItems: "flex-start", paddingVertical: 8 },
-  labelChanged: { paddingTop: 3, color: colors.ink, fontFamily: fonts.medium },
-  rowLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  label: { ...StyleSheet.flatten(ui.caption), width: LABEL_WIDTH },
-  value: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 6,
-  },
-  // Unchanged values: plain ink, bold, so they read as firmly as the changed ones.
-  plain: { ...StyleSheet.flatten(ui.label), color: colors.ink, fontFamily: fonts.bold },
-  changed: { flexShrink: 1, alignItems: "flex-start", gap: 3 },
-  from: { textDecorationLine: "line-through" },
   chip: {
-    maxWidth: "100%",
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: 7,
     borderWidth: 1.5,
-    borderColor: colors.ink,
+    borderColor: colors.primary,
+    borderRadius: radius.badge,
   },
-  chipText: { ...StyleSheet.flatten(ui.label), color: colors.ink, fontFamily: fonts.bold },
+  from: { textDecorationLine: "line-through" },
+  phoneRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  phone: {
+    flex: 1,
+    fontSize: 16,
+    lineHeight: 22,
+    fontFamily: fonts.bold,
+    color: colors.ink,
+    fontVariant: ["tabular-nums"],
+  },
+  call: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 14,
+    minHeight: 38,
+    borderRadius: radius.control,
+    backgroundColor: colors.primary,
+  },
+  callText: { fontSize: 14, lineHeight: 18, fontFamily: fonts.bold, color: colors.white },
 });
