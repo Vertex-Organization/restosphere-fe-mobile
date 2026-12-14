@@ -10,14 +10,15 @@ import { TableItem } from "@/features/tables/components/table-item";
 import { useApp } from "@/store/app-store";
 import { colors, fonts, radius } from "@/theme";
 import { addMinutes, dayKey, shiftDay } from "@/utils/dates";
+import { MaskedField } from "../components/masked-field";
 import {
+  DATE_MASK,
+  dateDigits,
   dateInputError,
-  dateText,
-  formatDateDigits,
-  formatTimeDigits,
   parseDateTime,
+  TIME_MASK,
+  timeDigits,
   timeInputError,
-  timeText,
 } from "../date-input";
 import {
   bookingDay,
@@ -114,8 +115,8 @@ function ReservationForm({
   });
   const [name, setName] = useState(r?.customer.name ?? "");
   const [phone, setPhone] = useState(r?.customer.phone ?? "");
-  const [dateValue, setDateValue] = useState(() => dateText(initial));
-  const [timeValue, setTimeValue] = useState(() => timeText(initial));
+  const [dateValue, setDateValue] = useState(() => dateDigits(initial));
+  const [timeValue, setTimeValue] = useState(() => timeDigits(initial));
   const [guests, setGuests] = useState(String(r?.guests ?? 2));
   const [areaId, setArea] = useState(r?.areaId ?? "");
   const [tableIds, setTables] = useState<string[]>(r ? reservationTableIds(r) : []);
@@ -132,8 +133,8 @@ function ReservationForm({
   // Until both parts are complete the tables are checked against the last full time typed.
   const [lastGood, setLastGood] = useState(initial);
   const date = typed ?? lastGood;
-  const dateError = checked || dateValue.length >= 10 ? dateInputError(dateValue) : "";
-  const timeError = checked || timeValue.length >= 5 ? timeInputError(timeValue) : "";
+  const dateError = checked || dateValue.length >= 8 ? dateInputError(dateValue) : "";
+  const timeError = checked || timeValue.length >= 4 ? timeInputError(timeValue) : "";
   const input: ReservationInput = {
     customer: { name, phone },
     counter: false,
@@ -185,15 +186,13 @@ function ReservationForm({
       setField("");
     }
   }
-  function changeDate(text: string) {
-    const next = formatDateDigits(text);
+  function changeDate(next: string) {
     setDateValue(next);
     const at = parseDateTime(next, timeValue);
     if (at) setLastGood(at);
     clearDateError();
   }
-  function changeTime(text: string) {
-    const next = formatTimeDigits(text);
+  function changeTime(next: string) {
     setTimeValue(next);
     const at = parseDateTime(dateValue, next);
     if (at) setLastGood(at);
@@ -299,24 +298,20 @@ function ReservationForm({
         <BlockTitle icon="calendar-outline" title="Thời gian đến" />
         <View style={styles.pair}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Field
+            <MaskedField
               label="Ngày *"
+              mask={DATE_MASK}
               value={dateValue}
-              onChangeText={changeDate}
-              placeholder="ngày/tháng/năm"
-              keyboardType="number-pad"
-              maxLength={10}
+              onChange={changeDate}
               error={dateError || undefined}
             />
           </View>
           <View style={styles.time}>
-            <Field
+            <MaskedField
               label="Giờ *"
+              mask={TIME_MASK}
               value={timeValue}
-              onChangeText={changeTime}
-              placeholder="giờ:phút"
-              keyboardType="number-pad"
-              maxLength={5}
+              onChange={changeTime}
               error={timeError || undefined}
             />
           </View>

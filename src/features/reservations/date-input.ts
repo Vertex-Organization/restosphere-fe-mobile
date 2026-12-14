@@ -1,40 +1,58 @@
-// Typed date and time for the booking form: staff key in digits only and the separators
-// appear as they go, so "15122026" reads 15/12/2026 and "1930" reads 19:30.
+// Typed date and time for the booking form: staff key digits into a fixed mask, so
+// "15122026" fills dd/mm/yyyy as 15/12/2026 and "1930" fills hh:mm as 19:30.
 
-/** dd/mm/yyyy from typed digits. A first digit that cannot start a day or month gets a 0. */
-export function formatDateDigits(text: string): string {
-  let digits = text.replace(/\D/g, "");
-  if (/^[4-9]/.test(digits)) digits = `0${digits}`;
-  if (/^\d{2}[2-9]/.test(digits)) digits = `${digits.slice(0, 2)}0${digits.slice(2)}`;
-  digits = digits.slice(0, 8);
-  if (digits.length <= 2) return digits;
-  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
-  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+export const DATE_MASK = "dd/mm/yyyy";
+export const TIME_MASK = "hh:mm";
+
+/** How many digits a mask holds: 8 for a date, 4 for a time. */
+export function maskSize(mask: string): number {
+  return mask.replace(/[^a-z]/g, "").length;
 }
 
-/** hh:mm from typed digits. A first digit above 2 is an hour on its own: "9" reads 09. */
-export function formatTimeDigits(text: string): string {
-  let digits = text.replace(/\D/g, "");
-  if (/^[3-9]/.test(digits)) digits = `0${digits}`;
-  digits = digits.slice(0, 4);
-  if (digits.length <= 2) return digits;
-  return `${digits.slice(0, 2)}:${digits.slice(2)}`;
+/**
+ * Slots of a fixed mask filled left to right. The separators always stay in place, so
+ * deleting only ever removes digits.
+ */
+export function maskSlots(digits: string, mask: string) {
+  let next = 0;
+  return [...mask].map((char) => {
+    if (!/[a-z]/.test(char)) return { char, kind: "separator" as const };
+    const index = next++;
+    return index < digits.length
+      ? { char: digits[index], kind: "digit" as const, index }
+      : { char, kind: "empty" as const, index };
+  });
 }
 
-export function dateText(value: Date): string {
+/** The digits laid into the mask, separators added only between filled parts. */
+export function maskText(digits: string, mask: string): string {
+  return maskSlots(digits, mask)
+    .map((slot) => (slot.kind === "empty" ? "" : slot.char))
+    .join("")
+    .replace(/[^0-9]+$/, "");
+}
+
+/** Digits of a typed value, capped at what the mask holds. */
+export function onlyDigits(text: string, mask: string): string {
+  return text.replace(/\D/g, "").slice(0, maskSize(mask));
+}
+
+/** ddmmyyyy digits of a date. */
+export function dateDigits(value: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(value.getDate())}/${pad(value.getMonth() + 1)}/${value.getFullYear()}`;
+  return `${pad(value.getDate())}${pad(value.getMonth() + 1)}${value.getFullYear()}`;
 }
 
-export function timeText(value: Date): string {
+/** hhmm digits of a time. */
+export function timeDigits(value: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(value.getHours())}:${pad(value.getMinutes())}`;
+  return `${pad(value.getHours())}${pad(value.getMinutes())}`;
 }
 
-/** The local moment typed in, or null while either part is incomplete or impossible. */
+/** The local moment typed in (ddmmyyyy, hhmm), or null while incomplete or impossible. */
 export function parseDateTime(date: string, time: string): Date | null {
-  const d = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(date);
-  const t = /^(\d{2}):(\d{2})$/.exec(time);
+  const d = /^(\d{2})(\d{2})(\d{4})$/.exec(date);
+  const t = /^(\d{2})(\d{2})$/.exec(time);
   if (!d || !t) return null;
   const [day, month, year] = [Number(d[1]), Number(d[2]), Number(d[3])];
   const [hour, minute] = [Number(t[1]), Number(t[2])];
@@ -49,13 +67,13 @@ export function parseDateTime(date: string, time: string): Date | null {
 /** Why the typed date cannot be used yet, or "" when it is complete and valid. */
 export function dateInputError(date: string): string {
   if (!date) return "Nhập ngày khách đến.";
-  if (!/^\d{2}\/\d{2}\/\d{4}$/.test(date)) return "Nhập đủ ngày theo dạng ngày/tháng/năm.";
-  return parseDateTime(date, "00:00") ? "" : "Ngày này không có trên lịch.";
+  if (date.length < 8) return "Nhập đủ ngày theo dạng ngày/tháng/năm.";
+  return parseDateTime(date, "0000") ? "" : "Ngày này không có trên lịch.";
 }
 
 /** Why the typed time cannot be used yet, or "" when it is complete and valid. */
 export function timeInputError(time: string): string {
   if (!time) return "Nhập giờ khách đến.";
-  if (!/^\d{2}:\d{2}$/.test(time)) return "Nhập đủ giờ theo dạng giờ:phút.";
-  return parseDateTime("01/01/2000", time) ? "" : "Giờ không hợp lệ (00:00 – 23:59).";
+  if (time.length < 4) return "Nhập đủ giờ theo dạng giờ:phút.";
+  return parseDateTime("01012000", time) ? "" : "Giờ không hợp lệ (00:00 – 23:59).";
 }
