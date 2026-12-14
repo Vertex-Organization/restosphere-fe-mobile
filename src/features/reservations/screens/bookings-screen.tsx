@@ -155,116 +155,123 @@ export default function BookingsScreen() {
           onChangeText={setQuery}
           placeholder="Tên, SĐT, mã lịch…"
         />
-        <View style={styles.dayRow}>
-          {day > today && todayButton}
-          <View style={styles.dayBar}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Ngày trước"
-              onPress={() => goTo(shiftDay(day, -1))}
-              style={({ pressed }) => [styles.dayStep, pressed && styles.stepPressed]}
-            >
-              <AppIcon name="chevron-back" size={20} color={colors.ink} />
-            </Pressable>
-            <Animated.View
-              style={[
-                styles.dayPick,
-                {
-                  opacity: enter.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] }),
-                  transform: [
-                    {
-                      translateX: enter.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [direction * 14, 0],
-                      }),
-                    },
-                  ],
-                },
-              ]}
-            >
-              <DateField
-                compact
-                bare
-                label="Ngày đặt bàn"
-                displayText={dayTitle(day, today)}
-                value={new Date(`${day}T12:00:00`)}
-                onChange={(d) => goTo(dayKey(d))}
-              />
-            </Animated.View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Ngày sau"
-              onPress={() => goTo(shiftDay(day, 1))}
-              style={({ pressed }) => [
-                styles.dayStep,
-                styles.dayStepRight,
-                pressed && styles.stepPressed,
-              ]}
-            >
-              <AppIcon name="chevron-forward" size={20} color={colors.ink} />
-            </Pressable>
-          </View>
-          {day < today && todayButton}
-        </View>
       </View>
-      <View style={[ui.content, styles.gridWrap]}>
-        <View
-          style={styles.grid}
-          onLayout={(e) => {
-            const width = (e.nativeEvent.layout.width - 3) / 4;
-            const index = BOOKING_FILTERS.findIndex((f) => f.key === filter);
-            setCellWidth(width);
-            highlight.setValue({ x: (index % 4) * width, y: Math.floor(index / 4) * CELL_HEIGHT });
-          }}
-        >
-          {cellWidth > 0 && (
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.highlight,
-                { width: cellWidth, transform: highlight.getTranslateTransform() },
-              ]}
-            />
-          )}
-          {BOOKING_FILTERS.map((f, index) => {
-            const active = f.key === filter;
-            const empty = !counts[f.key];
-            return (
+      {/* Day bar and filter grid form one raised block with a hard ink shadow. */}
+      <View style={[ui.content, styles.panelWrap]}>
+        <View style={styles.raised}>
+          <View style={styles.panelShadow} />
+          <View style={styles.panel}>
+            <View style={styles.dayBar}>
+              {day > today && todayButton}
               <Pressable
-                key={f.key}
                 accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={`${f.label}, ${counts[f.key]} lịch`}
-                onPress={() => pick(f.key)}
-                style={({ pressed }) => [
-                  styles.cell,
-                  index % 4 === 3 && { borderRightWidth: 0 },
-                  index >= 4 && { borderBottomWidth: 0 },
-                  pressed && !active && styles.cellPressed,
+                accessibilityLabel="Ngày trước"
+                onPress={() => goTo(shiftDay(day, -1))}
+                style={({ pressed }) => [styles.dayStep, pressed && styles.stepPressed]}
+              >
+                <AppIcon name="chevron-back" size={20} color={colors.ink} />
+              </Pressable>
+              <Animated.View
+                style={[
+                  styles.dayPick,
+                  {
+                    opacity: enter.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] }),
+                    transform: [
+                      {
+                        translateX: enter.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [direction * 14, 0],
+                        }),
+                      },
+                    ],
+                  },
                 ]}
               >
-                <Text
-                  style={[
-                    styles.cellCount,
-                    empty && { color: colors.subtle },
-                    active && { color: colors.white },
-                  ]}
-                >
-                  {counts[f.key]}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.cellLabel,
-                    empty && { color: colors.subtle },
-                    active && { color: colors.white },
-                  ]}
-                >
-                  {f.label}
-                </Text>
+                <DateField
+                  compact
+                  bare
+                  label="Ngày đặt bàn"
+                  displayText={dayTitle(day, today)}
+                  value={new Date(`${day}T12:00:00`)}
+                  onChange={(d) => goTo(dayKey(d))}
+                />
+              </Animated.View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Ngày sau"
+                onPress={() => goTo(shiftDay(day, 1))}
+                style={({ pressed }) => [
+                  styles.dayStep,
+                  styles.dayStepRight,
+                  pressed && styles.stepPressed,
+                ]}
+              >
+                <AppIcon name="chevron-forward" size={20} color={colors.ink} />
               </Pressable>
-            );
-          })}
+              {day < today && todayButton}
+            </View>
+            <View
+              style={styles.grid}
+              onLayout={(e) => {
+                const width = e.nativeEvent.layout.width / 4;
+                const index = BOOKING_FILTERS.findIndex((f) => f.key === filter);
+                setCellWidth(width);
+                highlight.setValue({
+                  x: (index % 4) * width,
+                  y: Math.floor(index / 4) * CELL_HEIGHT,
+                });
+              }}
+            >
+              {cellWidth > 0 && (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.highlight,
+                    { width: cellWidth, transform: highlight.getTranslateTransform() },
+                  ]}
+                />
+              )}
+              {BOOKING_FILTERS.map((f, index) => {
+                const active = f.key === filter;
+                const empty = !counts[f.key];
+                return (
+                  <Pressable
+                    key={f.key}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    accessibilityLabel={`${f.label}, ${counts[f.key]} lịch`}
+                    onPress={() => pick(f.key)}
+                    style={({ pressed }) => [
+                      styles.cell,
+                      index % 4 === 3 && { borderRightWidth: 0 },
+                      index >= 4 && { borderBottomWidth: 0 },
+                      pressed && !active && styles.cellPressed,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.cellCount,
+                        empty && { color: colors.subtle },
+                        active && { color: colors.white },
+                      ]}
+                    >
+                      {counts[f.key]}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.cellLabel,
+                        empty && { color: colors.subtle },
+                        active && { color: colors.white },
+                      ]}
+                    >
+                      {f.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
         </View>
       </View>
       <Animated.View
@@ -313,16 +320,25 @@ export default function BookingsScreen() {
 
 const styles = StyleSheet.create({
   head: { paddingTop: 0, paddingBottom: 10, gap: 8, flexGrow: 0 },
-  dayRow: { flexDirection: "row", alignItems: "stretch", gap: 6 },
+  panelWrap: { paddingTop: 0, paddingBottom: 14, flexGrow: 0 },
+  raised: { marginRight: 5 },
+  panel: { borderWidth: 1.5, borderColor: colors.ink, backgroundColor: colors.white },
+  // Solid offset block behind the panel: reads as raised without blur or gradient.
+  panelShadow: {
+    position: "absolute",
+    top: 5,
+    left: 5,
+    right: -5,
+    bottom: -5,
+    backgroundColor: colors.ink,
+  },
   dayBar: {
-    flex: 1,
-    minWidth: 0,
     minHeight: 46,
     flexDirection: "row",
     alignItems: "stretch",
-    borderWidth: 1.5,
-    borderColor: colors.ink,
-    backgroundColor: colors.white,
+    overflow: "hidden",
+    borderBottomWidth: 1.5,
+    borderBottomColor: colors.ink,
   },
   dayStep: {
     width: 40,
@@ -343,14 +359,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.ink,
   },
   todayText: { fontSize: 14, lineHeight: 18, fontFamily: fonts.bold, color: colors.white },
-  gridWrap: { paddingTop: 0, paddingBottom: 10, flexGrow: 0 },
-  grid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    borderWidth: 1.5,
-    borderColor: colors.ink,
-    backgroundColor: colors.white,
-  },
+  grid: { flexDirection: "row", flexWrap: "wrap" },
   highlight: {
     position: "absolute",
     left: 0,
