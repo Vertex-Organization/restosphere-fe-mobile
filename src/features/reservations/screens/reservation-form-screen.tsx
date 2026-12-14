@@ -7,9 +7,11 @@ import { AppIcon, Button, ConfirmDialog, EmptyState, Field, Message, ui } from "
 import { errorField } from "@/features/auth/api";
 import { tableRows, useTableColumns } from "@/features/tables/components/table-grid";
 import { useApp } from "@/store/app-store";
+import { money } from "@/features/waiter/selectors";
 import { colors, fonts, radius } from "@/theme";
 import { addMinutes, dayKey, shiftDay, timeLabel } from "@/utils/dates";
 import { BookingTableCard } from "../components/booking-table-card";
+import { PreorderSheet } from "../components/preorder-sheet";
 import { Stepper, WheelSheet, type WheelColumn } from "../components/wheel-picker";
 import {
   bookingDay,
@@ -41,6 +43,8 @@ const FIELDS = [
   "notes",
   "specialRequests",
   "tableId",
+  "preorder",
+  "email",
 ];
 
 export default function ReservationFormScreen() {
@@ -121,6 +125,15 @@ function ReservationForm({
   const [notes, setNotes] = useState(
     [r?.notes, r?.specialRequests].filter((text) => !!text?.trim()).join("\n"),
   );
+  // Dishes and email from the preorder sheet. Only a new booking picks dishes here: once
+  // confirmed the kitchen plans around them, so an edit keeps the list it has.
+  const [preorder, setPreorder] = useState(r?.preorder ?? []);
+  const [email, setEmail] = useState(r?.email ?? "");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const preorderTotal = preorder.reduce(
+    (n, p) => n + p.quantity * (state.menuItems.find((m) => m.id === p.menuItemId)?.price ?? 0),
+    0,
+  );
   const [error, setError] = useState("");
   const [field, setField] = useState("");
   const fieldError = (...keys: string[]) => (keys.includes(field) ? error : undefined);
@@ -135,9 +148,9 @@ function ReservationForm({
     tableIds,
     notes: notes.trim(),
     specialRequests: "",
-    email: r?.email,
+    email: email || undefined,
     occasion: r?.occasion,
-    preorder: r?.preorder,
+    preorder: preorder.length ? preorder : undefined,
   };
   const areas = [...state.areas]
     .filter((a) => a.active !== false)
@@ -312,6 +325,12 @@ function ReservationForm({
       // Reception took this booking itself, so it needs no second approval: confirm it at once.
       // A deposit still owed or no free table keeps it pending, as on the detail screen.
       await run({ type: "confirm", id }).catch(() => undefined);
+      // A preorder owes a deposit: open the booking so the guest can scan the payOS code
+      // there, or reception can send it to the cashier as cash.
+      if (preorder.length) {
+        router.replace(`/reception/reservations/${id}`);
+        return;
+      }
       router.replace({
         pathname: "/reception/bookings",
         params: { day: dayKey(date), created: id },
@@ -442,6 +461,48 @@ function ReservationForm({
       </View>
 
       <View style={[ui.panel, styles.block]}>
+        <BlockTitle icon="restaurant-outline" title="Món đặt trước" />
+        {preorder.length > 0 && (
+          <View style={{ gap: 6 }}>
+            {preorder.map((p) => {
+              const item = state.menuItems.find((m) => m.id === p.menuItemId);
+              return (
+                <View key={p.menuItemId} style={styles.dishRow}>
+                  <Text style={styles.dishName}>
+                    {item?.name ?? "Món không còn bán"} × {p.quantity}
+                  </Text>
+                  <Text style={styles.dishPrice}>{money((item?.price ?? 0) * p.quantity)}</Text>
+                </View>
+              );
+            })}
+            <View style={[styles.dishRow, styles.dishTotal]}>
+              <Text style={ui.label}>Tổng món</Text>
+              <Text style={styles.dishSum}>{money(preorderTotal)}</Text>
+            </View>
+            {!!email && <Text style={ui.caption}>Gửi link cọc tới {email}</Text>}
+          </View>
+        )}
+        {r ? (
+          !preorder.length && <Text style={ui.caption}>Lịch này không đặt món trước.</Text>
+        ) : (
+          <>
+            <Button
+              title={preorder.length ? "Sửa món đặt trước" : "Thêm món đặt trước"}
+              variant="secondary"
+              onPress={() => setMenuOpen(true)}
+            />
+            {preorder.length > 0 && (
+              <Text style={ui.caption}>
+                Lịch có món cần cọc. Lưu xong sẽ mở trang thu cọc: khách quét mã payOS, hoặc chuyển
+                thu ngân nếu khách trả tiền mặt.
+              </Text>
+            )}
+          </>
+        )}
+        {!!fieldError("preorder", "email") && <Message>{fieldError("preorder", "email")}</Message>}
+      </View>
+
+      <View style={[ui.panel, styles.block]}>
         <View style={styles.tablesHead}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <BlockTitle icon={narrow ? undefined : "grid-outline"} title="Chọn bàn" />
@@ -527,6 +588,18 @@ function ReservationForm({
         onDone={closeSheet}
         doneDisabled={!!sheetNote}
       />
+      {menuOpen && (
+        <PreorderSheet
+          initialItems={preorder}
+          initialEmail={email}
+          onCancel={() => setMenuOpen(false)}
+          onDone={(items, mail) => {
+            setPreorder(items);
+            setEmail(mail);
+            setMenuOpen(false);
+          }}
+        />
+      )}
       {discard && (
         <ConfirmDialog
           title="Hủy thao tác"
@@ -588,6 +661,11 @@ const styles = StyleSheet.create({
   pair: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
   small: { width: 96 },
   time: { width: 112 },
+  dishRow: { flexDirection: "row", justifyContent: "space-between", gap: 10 },
+  dishName: { flex: 1, fontSize: 15, lineHeight: 21, fontFamily: fonts.medium, color: colors.ink },
+  dishPrice: { fontSize: 14, lineHeight: 21, fontFamily: fonts.medium, color: colors.muted },
+  dishTotal: { paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.border },
+  dishSum: { fontSize: 16, lineHeight: 22, fontFamily: fonts.bold, color: colors.primary },
   pickerBox: {
     minHeight: 48,
     flexDirection: "row",
