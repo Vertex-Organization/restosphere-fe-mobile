@@ -171,6 +171,24 @@ export default function CartScreen() {
                 {money(menu.price * draft.quantity)}
               </Text>
               <AppIcon name={expanded ? "chevron-up" : "chevron-down"} size={14} />
+              {!draft.preorder && editable && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Xóa ${menu.name} khỏi giỏ`}
+                  hitSlop={8}
+                  onPress={() => adjustDraft(draft, "remove")}
+                  style={({ pressed }) => ({
+                    width: 36,
+                    height: 36,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: radius.control,
+                    backgroundColor: pressed ? colors.dangerSoft : "transparent",
+                  })}
+                >
+                  <AppIcon name="trash-outline" size={18} color={colors.danger} />
+                </Pressable>
+              )}
             </Pressable>
             {menu.status !== "AVAILABLE" && (
               <Message>Món hết hoặc ngừng bán. Xóa món để gửi bếp.</Message>
