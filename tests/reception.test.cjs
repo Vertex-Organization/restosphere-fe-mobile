@@ -268,7 +268,7 @@ test("giao thời gian tính bằng timestamp, có đệm và qua ngày", () => 
 test("không gán bàn thiếu chỗ hoặc đang tạm ngưng / dọn", () => {
   const s = seed();
   for (const tableId of ["A01", "V02", "A04"])
-    assert.throws(() => run(s, { type: "assign", id: "r3", tableId }));
+    assert.equal(rules.canAssignTable(s, get(s, "r3"), tableId, now).ok, false);
 });
 test("bàn AVAILABLE vẫn bị chặn bởi giữ chỗ trùng giờ", () => {
   const s = seed();
@@ -297,12 +297,6 @@ test("bàn có lịch tương lai vẫn dùng được ở giờ khác", () => {
     ).ok,
     true,
   );
-});
-test("đổi bàn giải phóng assignment cũ và tạo assignment mới", () => {
-  const s = run(seed(), { type: "assign", id: "r3", tableId: "G02" });
-  assert.equal(get(s, "r3").tableId, "G02");
-  assert.ok(s.assignments.find((a) => a.reservationId === "r3" && a.tableId === "A02").releasedAt);
-  assert.equal(s.assignments.filter((a) => a.reservationId === "r3" && !a.releasedAt).length, 1);
 });
 test("sửa thông tin phải kiểm tra lại sức chứa và xung đột", () => {
   const s = seed();
@@ -352,7 +346,7 @@ test("bàn giao chuyển SEATED + OCCUPIED, khóa thao tác của lễ tân", ()
   assert.equal(s.tables.find((t) => t.id === "B01").status, "OCCUPIED");
   assert.deepEqual(rules.getReservationActions(get(s, "r6"), now), []);
   assert.equal(run(s, { type: "handover", id: "r6" }).tableSessions.length, s.tableSessions.length);
-  for (const type of ["edit", "assign", "check-in", "cancel"])
+  for (const type of ["edit", "check-in", "cancel"])
     assert.throws(() =>
       run(s, {
         type,
@@ -657,32 +651,6 @@ test("buffer and no-show thresholds come from settings and old saved state falls
     noShowMinutes: 45,
   });
 });
-test("assign to a different table emits TABLE_REASSIGNED for reception and waiter when a session exists", () => {
-  const s = seed();
-  const r = get(s, "r3");
-  const old = r.tableId;
-  const target = ["G02", "G03", "A02"].find(
-    (id) => id !== old && rules.canAssignTable(s, r, id, now).ok,
-  );
-  assert.ok(target);
-  const next = run(s, { type: "assign", id: r.id, tableId: target });
-  assert.equal(next.notifications[0].kind, old ? "TABLE_REASSIGNED" : undefined);
-  const withSession = JSON.parse(JSON.stringify(s));
-  withSession.tableSessions.push({
-    id: "ts-x",
-    tableId: old,
-    reservationId: r.id,
-    waiterId: "NV002",
-    handedOverAt: now.toISOString(),
-  });
-  const moved = run(withSession, { type: "assign", id: r.id, tableId: target });
-  if (old) {
-    assert.equal(moved.tableSessions.find((x) => x.id === "ts-x").tableId, target);
-    assert.equal(moved.waiterNotifications[0].kind, "TABLE_REASSIGNED");
-    assert.equal(moved.waiterNotifications[0].waiterId, "NV002");
-  }
-});
-
 test("booking window follows the server's last bookable date, whole last day allowed", () => {
   const settings = { bufferMinutes: 15, noShowMinutes: 30, lastBookableDate: "2026-12-03" };
   const base = { customer: { name: "A", phone: "0901234567" }, guests: 2, duration: 90 };

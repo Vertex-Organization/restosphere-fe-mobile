@@ -24,7 +24,6 @@ export default function ReceptionLayout() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="reservations/[id]" options={{ title: "Chi tiết đặt bàn" }} />
         <Stack.Screen name="reservations/form" options={{ title: "Thông tin đặt bàn" }} />
-        <Stack.Screen name="reservations/assign" options={{ title: "Gán / đổi bàn" }} />
         <Stack.Screen name="check-in" options={{ title: "Đón khách" }} />
         <Stack.Screen name="tables/[id]" options={{ title: "Chi tiết bàn" }} />
         <Stack.Screen name="notifications" options={{ title: "Thông báo" }} />

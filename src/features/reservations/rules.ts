@@ -406,7 +406,6 @@ export function getReservationActions(
     case "CONFIRMED":
       if (r.arrivedAt) return [];
       return [
-        "assign",
         "check-in",
         "edit",
         "cancel",

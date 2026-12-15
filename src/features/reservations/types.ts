@@ -116,7 +116,7 @@ export interface ReceptionRepository {
   save(state: ReceptionState): Promise<void>;
 }
 export type ReservationAction =
-  "confirm" | "reject" | "cancel" | "edit" | "assign" | "check-in" | "no-show";
+  "confirm" | "reject" | "cancel" | "edit" | "check-in" | "no-show";
 export type ReceptionCommand =
   | { type: "create"; input: ReservationInput }
   | { type: "edit"; id: string; input: ReservationInput }
@@ -126,7 +126,6 @@ export type ReceptionCommand =
       id: string;
       reason?: string;
     }
-  | { type: "assign"; id: string; tableId?: string; tableIds?: string[] }
   /** mail: also email the guest the link (and its QR) again. */
   | { type: "deposit-link"; id: string; mail?: boolean }
   | { type: "deposit-cash"; id: string }

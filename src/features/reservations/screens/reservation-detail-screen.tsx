@@ -40,7 +40,6 @@ const ACTION_LABELS: Record<ReservationAction, string> = {
   reject: "Từ chối",
   cancel: "Hủy lịch",
   edit: "Sửa thông tin",
-  assign: "Gán / đổi bàn",
   "check-in": "Đón khách",
   "no-show": "Khách không đến",
 };
@@ -49,7 +48,6 @@ const ACTION_ICONS: Record<ReservationAction, IconName> = {
   reject: "close-circle-outline",
   cancel: "trash-outline",
   edit: "create-outline",
-  assign: "swap-horizontal-outline",
   "check-in": "log-in-outline",
   "no-show": "person-remove-outline",
 };
@@ -249,7 +247,6 @@ export default function ReservationDetailScreen() {
     if (action === "confirm" || action === "reject" || action === "cancel" || action === "no-show")
       setDialog(action);
     else if (action === "edit") router.push(`/reception/reservations/form?id=${id}`);
-    else if (action === "assign") router.push(`/reception/reservations/assign?id=${id}`);
     else if (action === "check-in") router.push(`/reception/check-in?id=${id}`);
   }
   useEffect(() => {
@@ -336,7 +333,7 @@ export default function ReservationDetailScreen() {
       {tables.length > 1 && ["CONFIRMED", "ARRIVED"].includes(r.status) && (
         <Message kind="info">
           Lịch đang ghép {tables.length} bàn ({tableLabel}). Kiểm tra các bàn có đặt cạnh nhau được
-          không; nếu không, dùng “Gán / đổi bàn” trong menu ⋮ để chọn lại.
+          không; nếu không, báo quản lý để đổi bàn.
         </Message>
       )}
       {(!!r.notes || !!r.specialRequests) && (

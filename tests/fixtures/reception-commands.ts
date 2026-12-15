@@ -2,7 +2,6 @@ import { isReceptionist } from "../../src/features/auth/roles";
 import { syncHandovers } from "./handover";
 import { STATUS_LABELS } from "../../src/features/reservations/labels";
 import {
-  canAssignTable,
   canAssignTables,
   canCheckIn,
   canConfirmReservation,
@@ -260,33 +259,6 @@ export function executeCommand(
       }
       r.history.push({ at, text: "Cập nhật thông tin đặt bàn." });
       notify("Thông tin đặt bàn thay đổi", r);
-      break;
-    }
-    case "assign": {
-      if (!command.tableId) throw new Error("Fixture chỉ hỗ trợ gán một bàn.");
-      assertRule(canAssignTable(state, r, command.tableId, now));
-      const previous = r.tableId;
-      assign(r, command.tableId);
-      r.history.push({ at, text: `Gán bàn ${command.tableId}.` });
-      notify(
-        "Thay đổi bàn",
-        r,
-        previous && previous !== command.tableId ? "TABLE_REASSIGNED" : undefined,
-      );
-      const session = state.tableSessions.find((s) => s.reservationId === r.id && !s.closedAt);
-      if (previous && previous !== command.tableId && session) {
-        session.tableId = command.tableId;
-        state.waiterNotifications.unshift({
-          id: `wn${id()}`,
-          sessionId: session.id,
-          waiterId: session.waiterId,
-          kind: "TABLE_REASSIGNED",
-          title: `Đổi bàn ${previous} → ${command.tableId}`,
-          body: `${r.code} · ${r.customer.name}`,
-          at,
-          readBy: [],
-        });
-      }
       break;
     }
     case "check-in":
