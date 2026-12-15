@@ -292,7 +292,10 @@ function ReservationForm({
   );
   return (
     <Screen contentContainerStyle={{ gap: 12, paddingTop: 6 }} footer={footer}>
-      <Stack.Screen options={{ title: r ? `Sửa ${r.code}` : "Tạo đặt bàn" }} />
+      {/* The page already opens with its own big title, so the bar keeps only its buttons. */}
+      <Stack.Screen
+        options={{ title: r ? `Sửa ${r.code}` : "Tạo đặt bàn", headerTitle: () => null }}
+      />
       <View style={styles.intro}>
         <Text accessibilityRole="header" style={ui.title}>
           {r ? "Sửa đặt bàn" : "Đặt bàn mới"}
