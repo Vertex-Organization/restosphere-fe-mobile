@@ -115,8 +115,16 @@ export function ReservationListItem({
         ) : (
           <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}>
             {/* Fixed width: the font's digits differ in width, so "11:00" and "14:00" would
-                otherwise push the divider and the guest name to different places. */}
-            <View style={{ width: TIME_WIDTH, paddingVertical: 2, gap: 2 }}>
+                otherwise push the divider and the guest name to different places. The time is
+                centred in it, across and against the name and guest lines. */}
+            <View
+              style={{
+                width: TIME_WIDTH,
+                alignSelf: "stretch",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
               <Text
                 style={{
                   ...typography.heading,
