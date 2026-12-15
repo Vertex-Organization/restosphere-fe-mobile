@@ -1,5 +1,16 @@
-import { useState } from "react";
-import { FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useEffect, useState } from "react";
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  FlatList,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/text";
 import { AppIcon, Button, Field, FilterChip, SearchInput, ui } from "@/components/ui";
@@ -66,11 +77,15 @@ export function PreorderSheet({
       : sending
         ? "Nhập email để gửi link thanh toán cọc."
         : "";
-  const step = (id: string, by: number) =>
+  // Each +1 replays a small "+1" over the dish; the key remounts it.
+  const [pops, setPops] = useState<Record<string, number>>({});
+  const step = (id: string, by: number) => {
+    if (by > 0 && (lines[id] ?? 0) < 99) setPops((p) => ({ ...p, [id]: (p[id] ?? 0) + 1 }));
     setLines((current) => ({
       ...current,
       [id]: Math.max(floor[id] ?? 0, Math.min(99, (current[id] ?? 0) + by)),
     }));
+  };
   function confirm(sendMail: boolean) {
     setTried(sendMail ? "mail" : "confirm");
     if (emailError(sendMail)) return;
@@ -144,7 +159,19 @@ export function PreorderSheet({
           renderItem={({ item }) => {
             const quantity = lines[item.id] ?? 0;
             return (
-              <View style={[ui.panel, styles.dish, quantity > 0 && styles.dishOn]}>
+              // A tap anywhere on the dish adds one (a scroll that starts on it does not); the
+              // +/- buttons inside keep their own presses.
+              <Pressable
+                accessible={false}
+                onPress={() => step(item.id, 1)}
+                style={({ pressed }) => [
+                  ui.panel,
+                  styles.dish,
+                  quantity > 0 && styles.dishOn,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                {!!pops[item.id] && <PlusOne key={pops[item.id]} />}
                 <FoodThumbnail itemId={item.id} name={item.name} size={56} />
                 <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                   <Text style={styles.dishName}>{item.name}</Text>
@@ -186,7 +213,7 @@ export function PreorderSheet({
                     </Pressable>
                   </View>
                 )}
-              </View>
+              </Pressable>
             );
           }}
         />
@@ -248,6 +275,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  plusOne: {
+    position: "absolute",
+    top: 6,
+    right: 44,
+    fontSize: 15,
+    lineHeight: 20,
+    fontFamily: fonts.bold,
+    color: colors.primary,
+  },
   dishOn: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   dishName: { fontSize: 15, lineHeight: 21, fontFamily: fonts.medium, color: colors.ink },
   price: { fontSize: 14, lineHeight: 20, fontFamily: fonts.bold, color: colors.primary },
@@ -298,3 +334,48 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
 });
+
+// "+1" that hops up over the counter, drops back a little and fades out (~550 ms, eased).
+function PlusOne() {
+  const [t] = useState(() => new Animated.Value(0));
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduced) => {
+      if (cancelled) return;
+      if (reduced) return setShown(false);
+      Animated.timing(t, {
+        toValue: 1,
+        duration: 550,
+        easing: Easing.linear,
+        useNativeDriver: Platform.OS !== "web",
+      }).start(() => !cancelled && setShown(false));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [t]);
+  if (!shown) return null;
+  return (
+    <Animated.Text
+      pointerEvents="none"
+      style={[
+        styles.plusOne,
+        {
+          opacity: t.interpolate({ inputRange: [0, 0.15, 0.6, 1], outputRange: [0, 1, 1, 0] }),
+          transform: [
+            {
+              translateY: t.interpolate({
+                inputRange: [0, 0.4, 1],
+                outputRange: [6, -16, -6],
+                easing: Easing.inOut(Easing.quad),
+              }),
+            },
+          ],
+        },
+      ]}
+    >
+      +1
+    </Animated.Text>
+  );
+}
