@@ -60,8 +60,8 @@ export function StatusBadge({ status }: { status: ReservationStatus | TableStatu
 
 const SOURCE_ICONS: Record<ReservationSource, IconName> = {
   WEB: "globe-outline",
-  PHONE: "call-outline",
-  WALK_IN: "storefront-outline",
+  PHONE: "person-outline",
+  WALK_IN: "person-outline",
 };
 // Outlined so it never reads as a status.
 export function SourceTag({

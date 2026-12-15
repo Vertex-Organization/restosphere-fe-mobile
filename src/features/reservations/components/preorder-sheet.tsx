@@ -25,7 +25,8 @@ export function PreorderSheet({
   initialItems: PreorderItem[];
   initialEmail: string;
   onCancel(): void;
-  onDone(items: PreorderItem[], email: string): void;
+  /** sendMail: the deposit link should go to the guest's email once the booking is saved. */
+  onDone(items: PreorderItem[], email: string, sendMail: boolean): void;
 }) {
   const { state } = useApp();
   const insets = useSafeAreaInsets();
@@ -35,7 +36,8 @@ export function PreorderSheet({
   );
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
-  const [tried, setTried] = useState(false);
+  // Which button was pressed last: an email is only required to send one.
+  const [tried, setTried] = useState<"" | "confirm" | "mail">("");
   const search = normalizeSearch(query);
   const menu = state.menuItems.filter(
     (m) =>
@@ -49,23 +51,27 @@ export function PreorderSheet({
     (n, [id, quantity]) => n + quantity * (state.menuItems.find((m) => m.id === id)?.price ?? 0),
     0,
   );
-  const emailError =
-    count > 0 && !isEmail(email)
-      ? email.trim()
-        ? "Email chưa đúng định dạng."
-        : "Cần email để gửi link thanh toán cọc."
-      : "";
+  // Email is optional (a guest at the desk pays on the spot); "Gửi mail" needs one.
+  const emailError = (sending: boolean) =>
+    email.trim()
+      ? isEmail(email)
+        ? ""
+        : "Email chưa đúng định dạng."
+      : sending
+        ? "Nhập email để gửi link thanh toán cọc."
+        : "";
   const step = (id: string, by: number) =>
     setLines((current) => ({
       ...current,
       [id]: Math.max(0, Math.min(99, (current[id] ?? 0) + by)),
     }));
-  function confirm() {
-    setTried(true);
-    if (emailError) return;
+  function confirm(sendMail: boolean) {
+    setTried(sendMail ? "mail" : "confirm");
+    if (emailError(sendMail)) return;
     onDone(
       chosen.map(([menuItemId, quantity]) => ({ menuItemId, quantity })),
       email.trim(),
+      sendMail,
     );
   }
   return (
@@ -92,17 +98,17 @@ export function PreorderSheet({
           ListHeaderComponent={
             <View style={styles.head}>
               <Field
-                label="Email khách *"
+                label="Email khách"
                 value={email}
                 onChangeText={setEmail}
                 placeholder="ten@email.com"
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
-                error={tried ? emailError || undefined : undefined}
+                error={tried ? emailError(tried === "mail") || undefined : undefined}
               />
               <Text style={ui.caption}>
-                Lưu đặt bàn xong, link thanh toán cọc payOS gửi tới email này.
+                Không bắt buộc. Cần khi bấm “Gửi mail” để gửi link thanh toán cọc cho khách.
               </Text>
               <SearchInput value={query} onChangeText={setQuery} placeholder="Tìm món…" compact />
               <ScrollView
@@ -175,8 +181,13 @@ export function PreorderSheet({
             <Text style={ui.caption}>{count ? `${count} món` : "Chưa chọn món"}</Text>
             <Text style={styles.total}>{money(total)}</Text>
           </View>
-          <View style={{ flex: 1 }}>
-            <Button title="Xác nhận" onPress={confirm} />
+          <View style={styles.buttons}>
+            <View style={{ flex: 1 }}>
+              <Button title="Gửi mail" variant="secondary" onPress={() => confirm(true)} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button title="Xác nhận" onPress={() => confirm(false)} />
+            </View>
           </View>
         </View>
       </View>
@@ -254,16 +265,15 @@ const styles = StyleSheet.create({
   },
   pressed: { transform: [{ scale: 0.94 }] },
   footer: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
+    gap: 10,
     paddingHorizontal: layout.pagePadding,
     paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: colors.border,
     backgroundColor: colors.white,
   },
-  sum: { gap: 0 },
+  sum: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 8 },
+  buttons: { flexDirection: "row", gap: 8 },
   total: {
     fontSize: 18,
     lineHeight: 24,

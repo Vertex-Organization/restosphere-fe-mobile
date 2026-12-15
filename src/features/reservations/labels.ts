@@ -10,12 +10,13 @@ export const STATUS_LABELS = {
 } as const;
 export const SOURCE_LABELS = {
   WEB: "Khách đặt qua website",
-  PHONE: "Gọi điện",
-  WALK_IN: "Đặt tại quầy",
+  // Reception enters both phone and desk bookings on one form, so they read the same.
+  PHONE: "Lễ tân tạo",
+  WALK_IN: "Lễ tân tạo",
 } as const;
 /** Short source names for list tags. */
 export const SOURCE_TAGS = {
   WEB: "Web",
-  PHONE: "Điện thoại",
-  WALK_IN: "Tại quầy",
+  PHONE: "Lễ tân",
+  WALK_IN: "Lễ tân",
 } as const;

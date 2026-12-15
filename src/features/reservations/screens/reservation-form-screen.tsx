@@ -130,6 +130,7 @@ function ReservationForm({
   const [preorder, setPreorder] = useState(r?.preorder ?? []);
   const [email, setEmail] = useState(r?.email ?? "");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sendMail, setSendMail] = useState(false);
   const preorderTotal = preorder.reduce(
     (n, p) => n + p.quantity * (state.menuItems.find((m) => m.id === p.menuItemId)?.price ?? 0),
     0,
@@ -479,7 +480,11 @@ function ReservationForm({
               <Text style={ui.label}>Tổng món</Text>
               <Text style={styles.dishSum}>{money(preorderTotal)}</Text>
             </View>
-            {!!email && <Text style={ui.caption}>Gửi link cọc tới {email}</Text>}
+            {!!email && (
+              <Text style={ui.caption}>
+                {sendMail ? `Gửi link cọc qua email ${email}` : `Email khách: ${email}`}
+              </Text>
+            )}
           </View>
         )}
         {r ? (
@@ -593,9 +598,10 @@ function ReservationForm({
           initialItems={preorder}
           initialEmail={email}
           onCancel={() => setMenuOpen(false)}
-          onDone={(items, mail) => {
+          onDone={(items, mail, send) => {
             setPreorder(items);
             setEmail(mail);
+            setSendMail(send);
             setMenuOpen(false);
           }}
         />
