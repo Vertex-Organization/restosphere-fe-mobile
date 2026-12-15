@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
-import { Animated, Easing, Linking, Modal, Pressable, StyleSheet, View } from "react-native";
+import { Animated, Easing, Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/text";
 import { PaymentQr } from "@/components/ui/payment-qr";
@@ -355,20 +355,23 @@ export default function ReservationDetailScreen() {
             )}
             {awaitingDeposit && actions.length > 0 && (
               <>
+                {/* A live link is never replaced: the server would hand back the same one. */}
                 <View style={styles.pair}>
-                  <View style={{ flex: 1 }}>
-                    <Button
-                      title={r.deposit.payos?.checkoutUrl ? "Tạo lại link" : "Link payOS"}
-                      disabled={busy}
-                      onPress={async () => {
-                        try {
-                          await run({ type: "deposit-link", id: r.id });
-                        } catch (e) {
-                          fail(e);
-                        }
-                      }}
-                    />
-                  </View>
+                  {!r.deposit.payos?.checkoutUrl && (
+                    <View style={{ flex: 1 }}>
+                      <Button
+                        title="Tạo link payOS"
+                        disabled={busy}
+                        onPress={async () => {
+                          try {
+                            await run({ type: "deposit-link", id: r.id });
+                          } catch (e) {
+                            fail(e);
+                          }
+                        }}
+                      />
+                    </View>
+                  )}
                   <View style={{ flex: 1 }}>
                     <Button
                       title="Thu tiền mặt"
@@ -402,38 +405,21 @@ export default function ReservationDetailScreen() {
                         Lịch chưa có email khách. Sửa thông tin để thêm email rồi gửi lại link.
                       </Text>
                     )}
-                    <View style={styles.pair}>
-                      <View style={{ flex: 1 }}>
-                        <Button
-                          title="Mở payOS"
-                          variant="secondary"
-                          onPress={async () => {
-                            try {
-                              await Linking.openURL(r.deposit!.payos!.checkoutUrl);
-                            } catch (e) {
-                              fail(e);
-                            }
-                          }}
-                        />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Button
-                          title="Kiểm tra lại"
-                          disabled={busy}
-                          variant="secondary"
-                          onPress={async () => {
-                            try {
-                              await changeSession({
-                                type: "refresh-payment",
-                                paymentId: r.deposit!.payos!.paymentId,
-                              });
-                            } catch (e) {
-                              fail(e);
-                            }
-                          }}
-                        />
-                      </View>
-                    </View>
+                    <Button
+                      title="Kiểm tra đã nhận cọc chưa"
+                      disabled={busy}
+                      variant="secondary"
+                      onPress={async () => {
+                        try {
+                          await changeSession({
+                            type: "refresh-payment",
+                            paymentId: r.deposit!.payos!.paymentId,
+                          });
+                        } catch (e) {
+                          fail(e);
+                        }
+                      }}
+                    />
                   </View>
                 )}
               </>
