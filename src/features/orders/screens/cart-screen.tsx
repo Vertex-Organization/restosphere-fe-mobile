@@ -9,7 +9,6 @@ import { FoodThumbnail } from "@/features/menu/components/food-thumbnail";
 import { colors, fonts, radius } from "@/theme";
 import { canOrder, groupTitle, money, sessionDrafts } from "@/features/waiter/selectors";
 import {
-  AmountRow,
   MissingSession,
   SessionHeading,
   openServiceScreen,
@@ -69,7 +68,35 @@ export default function CartScreen() {
   const removableCount = removable.reduce((n, d) => n + d.quantity, 0);
   const keptPreorders = drafts.length > removable.length;
   return (
-    <Screen contentContainerStyle={{ gap: 8, paddingTop: 10 }}>
+    <Screen
+      contentContainerStyle={{ gap: 8, paddingTop: 10, paddingBottom: 24 }}
+      footer={
+        <View style={{ gap: 8 }}>
+          <View style={[ui.row, { justifyContent: "space-between" }]}>
+            <Text style={ui.heading}>Tạm tính lượt này</Text>
+            <Text
+              selectable
+              style={[ui.heading, { color: colors.primary, fontVariant: ["tabular-nums"] }]}
+            >
+              {money(total)}
+            </Text>
+          </View>
+          <Button
+            title="Gửi xuống bếp"
+            icon="send-outline"
+            disabled={!editable || !drafts.length || unavailable}
+            onPress={() => setConfirm(true)}
+          />
+          {editable && (
+            <Button
+              title="Chọn thêm món"
+              variant="secondary"
+              onPress={() => openServiceScreen("menu", session)}
+            />
+          )}
+        </View>
+      }
+    >
       <Stack.Screen
         options={{
           headerRight: () =>
@@ -211,20 +238,6 @@ export default function CartScreen() {
           </View>
         );
       })}
-      <AmountRow label="Tạm tính lượt này" amount={total} />
-      <Button
-        title="Gửi xuống bếp"
-        icon="send-outline"
-        disabled={!editable || !drafts.length || unavailable}
-        onPress={() => setConfirm(true)}
-      />
-      {editable && (
-        <Button
-          title="Chọn thêm món"
-          variant="secondary"
-          onPress={() => openServiceScreen("menu", session)}
-        />
-      )}
       {confirmClear && (
         <ConfirmDialog
           title="Xóa giỏ món"
