@@ -221,14 +221,14 @@ function TableDetail({ session }: { session: TableSession }) {
         onPress: () => act({ type: "clean", sessionId: s.id, confirmed: true }),
       });
   }
-  // Guests left without ordering: no dish, no cart, nothing paid. The waiter frees the table; a
-  // bill with dishes (or a deposit, checked by the server) goes to the cashier instead.
+  // Guests left without ordering: no dish, no cart, nothing paid. The waiter frees the table (the
+  // whole group when tables are merged); a bill with dishes (or a deposit, checked by the server)
+  // goes to the cashier instead.
   const billableItems = items.filter(
     (item) => !["REJECTED", "CANCELLED", "VOIDED"].includes(item.status),
   );
   if (
-    members.length === 1 &&
-    isOwner(state, focus) &&
+    members.every((member) => isOwner(state, member)) &&
     !focus.closedAt &&
     bill?.status !== "PAID" &&
     !billableItems.length &&
@@ -412,7 +412,11 @@ function TableDetail({ session }: { session: TableSession }) {
       {releasing && (
         <ConfirmDialog
           title="Hủy bàn"
-          message="Khách về mà chưa gọi món nào. Bàn sẽ được trả về trạng thái trống, không cần thu tiền."
+          message={
+            members.length > 1
+              ? `Khách về mà chưa gọi món nào. Cả ${members.length} bàn của nhóm ghép sẽ được trả về trạng thái trống, không cần thu tiền.`
+              : "Khách về mà chưa gọi món nào. Bàn sẽ được trả về trạng thái trống, không cần thu tiền."
+          }
           confirmLabel="Hủy bàn"
           onCancel={() => setReleasing(false)}
           onConfirm={() => {
