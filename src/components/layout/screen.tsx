@@ -12,6 +12,8 @@ import { Button, Message, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { colors, layout, spacing } from "@/theme";
 
+const isIOS = Platform.OS === "ios";
+
 export function Screen({
   children,
   scroll = true,
@@ -64,11 +66,17 @@ export function Screen({
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={login ? 0 : 100}
+        // On iOS a scrolling screen lets the ScrollView inset itself for the keyboard.
+        // The padding computed by KeyboardAvoidingView can exceed the screen height
+        // (e.g. a keyboard frame reported at screenY 0), which collapses the content
+        // and leaves a blank page under the header.
+        enabled={!(isIOS && scroll)}
         style={{ flex: 1 }}
       >
         {scroll ? (
           <ScrollView
             keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets={isIOS}
             contentContainerStyle={[ui.content, contentContainerStyle]}
           >
             {children}
