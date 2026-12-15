@@ -29,7 +29,7 @@ const TIME_WIDTH = 60;
 const CLOSED_VERB: Partial<Record<string, string>> = {
   CANCELLED: "Hủy",
   REJECTED: "Từ chối",
-  NO_SHOW: "Ghi nhận",
+  NO_SHOW: "Ghi nhận không đến",
 };
 
 export function ReservationListItem({
@@ -145,18 +145,6 @@ export function ReservationListItem({
                   · {tableIds.length ? `Bàn ${tableCodes(state.tables, tableIds)}` : "Chưa gán bàn"}
                 </Text>
               </View>
-              {/* Code and closing time sit with the guest facts: on a narrow phone a code in the
-                  badge row wrapped onto a line of its own and left a blank gap. */}
-              {!!closed && (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <AppIcon name="time-outline" size={14} color={colors.muted} />
-                  <Text style={[ui.caption, { fontVariant: ["tabular-nums"] }]}>
-                    {CLOSED_VERB[r.status]} {timeLabel(closed.at)} ·{" "}
-                    {dateLabel(closed.at).slice(0, -5)}
-                  </Text>
-                </View>
-              )}
-              <Text style={[ui.caption, { fontVariant: ["tabular-nums"] }]}>{r.code}</Text>
             </View>
           </View>
         )}
@@ -179,6 +167,18 @@ export function ReservationListItem({
                 </Text>
               )}
             </View>
+            <Text style={[ui.caption, { fontVariant: ["tabular-nums"] }]}>{r.code}</Text>
+          </View>
+        )}
+        {/* Under the badges like the other notes, so the time column above only spans the
+            name and guest lines and leaves no blank block under the time. */}
+        {!compact && !!closed && (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <AppIcon name="time-outline" size={14} color={colors.muted} />
+            <Text style={[ui.caption, { fontVariant: ["tabular-nums"] }]}>
+              {CLOSED_VERB[r.status]} lúc {timeLabel(closed.at)} ·{" "}
+              {dateLabel(closed.at).slice(0, -5)}
+            </Text>
           </View>
         )}
         {r.status === "PENDING" && r.deposit && !r.deposit.paidAt && (
