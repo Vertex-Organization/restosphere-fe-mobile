@@ -6,10 +6,12 @@ import {
   Modal,
   Pressable,
   ScrollView,
+  TextInput,
   StyleSheet,
   Platform,
   View,
   Dimensions,
+  type TextStyle,
   type ViewStyle,
   type ScrollViewInstance,
 } from "react-native";
@@ -127,6 +129,7 @@ export default function TablesScreen() {
     : "";
   const [capacity, setCapacity] = useState(0);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [seatFocus, setSeatFocus] = useState(false);
   const [menuAt, setMenuAt] = useState({ top: 0, right: 0 });
   const [menuFade] = useState(() => new Animated.Value(0));
   const [fade] = useState(() => new Animated.Value(1));
@@ -154,8 +157,6 @@ export default function TablesScreen() {
   const usable = state.tables
     .filter((t) => t.status !== "OUT_OF_SERVICE")
     .sort((a, b) => a.code.localeCompare(b.code, "vi", { numeric: true }));
-  // Seat choices come from the tables themselves: "từ 2", "từ 4"… only sizes that exist.
-  const seatSizes = [...new Set(usable.map((t) => t.capacity))].sort((a, b) => a - b);
   const fits = (t: RestaurantTable) => t.capacity >= capacity;
   const count = (value: StatusFilter) =>
     usable.filter((t) => fits(t) && (!value || t.status === value)).length;
@@ -255,8 +256,15 @@ export default function TablesScreen() {
     setCapacity(value);
     flash();
   };
+  // Typing filters as it goes and keeps the list open; only digits are taken.
+  const typeCapacity = (text: string) => {
+    const value = Number(text.replace(/\D/g, "")) || 0;
+    if (value === capacity) return;
+    refilter();
+    setCapacity(value);
+  };
+  // Picking a status keeps the list open so seats can be set in the same go.
   const setStatus = (value: StatusFilter) => {
-    setFilterOpen(false);
     if (value === status) return;
     refilter();
     router.setParams({ status: value });
@@ -406,6 +414,18 @@ export default function TablesScreen() {
         <Animated.View
           style={[styles.menu, { top: menuAt.top, right: menuAt.right, opacity: menuFade }]}
         >
+          <View style={styles.menuHead}>
+            <Text style={styles.menuHeading}>Lọc bàn</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Đóng bộ lọc"
+              hitSlop={6}
+              onPress={() => setFilterOpen(false)}
+              style={({ pressed }) => [styles.menuClose, pressed && styles.pressed]}
+            >
+              <AppIcon name="close" size={18} color={colors.muted} />
+            </Pressable>
+          </View>
           <Text style={styles.menuTitle}>Trạng thái</Text>
           {STATUS_FILTERS.map((f) => {
             const on = f.value === status;
@@ -429,30 +449,49 @@ export default function TablesScreen() {
             );
           })}
           <View style={styles.menuLine} />
-          <Text style={styles.menuTitle}>Số chỗ</Text>
+          <Text style={styles.menuTitle}>Số khách</Text>
           <View style={styles.seats}>
-            {[0, ...seatSizes].map((size) => {
-              const on = size === capacity;
-              return (
-                <Pressable
-                  key={size}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: on }}
-                  accessibilityLabel={size ? `Bàn từ ${size} chỗ` : "Mọi số chỗ"}
-                  onPress={() => changeCapacity(size)}
-                  style={({ pressed }) => [
-                    styles.seat,
-                    on && styles.seatOn,
-                    pressed && !on && { backgroundColor: colors.surface },
-                  ]}
-                >
-                  <Text style={[styles.seatText, on && { color: colors.white }]}>
-                    {size ? `${size}+` : "Tất cả"}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Bớt một khách"
+              disabled={!capacity}
+              onPress={() => typeCapacity(String(capacity - 1))}
+              style={({ pressed }) => [
+                styles.step,
+                !capacity && styles.stepOff,
+                pressed && styles.pressed,
+              ]}
+            >
+              <AppIcon name="remove" size={20} color={capacity ? colors.primary : colors.subtle} />
+            </Pressable>
+            <TextInput
+              accessibilityLabel="Số khách tối thiểu"
+              value={capacity ? String(capacity) : ""}
+              onChangeText={typeCapacity}
+              onSubmitEditing={() => setFilterOpen(false)}
+              onFocus={() => setSeatFocus(true)}
+              onBlur={() => setSeatFocus(false)}
+              keyboardType="number-pad"
+              returnKeyType="done"
+              maxLength={2}
+              placeholder="Tất cả"
+              placeholderTextColor={colors.muted}
+              style={[styles.seatInput, seatFocus && styles.seatInputOn]}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Thêm một khách"
+              disabled={capacity >= 99}
+              onPress={() => typeCapacity(String(capacity + 1))}
+              style={({ pressed }) => [styles.step, pressed && styles.pressed]}
+            >
+              <AppIcon name="add" size={20} color={colors.primary} />
+            </Pressable>
           </View>
+          <Text style={styles.seatHint}>
+            {filterNote || "Tất cả bàn"} ·{" "}
+            <Text style={styles.seatHintCount}>{count(status)} bàn</Text>
+          </Text>
         </Animated.View>
       </Modal>
     </Screen>
@@ -545,11 +584,27 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   menuLine: { height: 1, marginVertical: 8, backgroundColor: colors.border },
-  seats: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: 12, paddingTop: 4 },
-  seat: {
-    minWidth: 48,
-    height: 36,
-    paddingHorizontal: 10,
+  seats: { flexDirection: "row", gap: 6, paddingHorizontal: 12, paddingTop: 4 },
+  seatInput: {
+    flex: 1,
+    minWidth: 0,
+    height: 42,
+    paddingHorizontal: 8,
+    textAlign: "center",
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.control,
+    backgroundColor: colors.white,
+    fontSize: 16,
+    fontFamily: fonts.bold,
+    color: colors.ink,
+    // No browser focus ring; the teal border marks focus instead.
+    outlineStyle: "none",
+  } as unknown as TextStyle,
+  seatInputOn: { borderColor: colors.primary },
+  step: {
+    width: 44,
+    height: 42,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
@@ -557,8 +612,27 @@ const styles = StyleSheet.create({
     borderRadius: radius.control,
     backgroundColor: colors.white,
   },
-  seatOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  seatText: { fontSize: 14, lineHeight: 18, fontFamily: fonts.bold, color: colors.ink },
+  stepOff: { backgroundColor: colors.surface },
+  seatHintCount: { fontFamily: fonts.bold, color: colors.primary },
+  menuHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingLeft: 14,
+    paddingRight: 8,
+    paddingBottom: 4,
+  },
+  menuHeading: { fontSize: 15, lineHeight: 20, fontFamily: fonts.bold, color: colors.ink },
+  menuClose: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
+  seatHint: {
+    paddingHorizontal: 14,
+    paddingTop: 6,
+    paddingBottom: 4,
+    fontSize: 12,
+    lineHeight: 16,
+    fontFamily: fonts.regular,
+    color: colors.muted,
+  },
   pressed: { transform: [{ scale: 0.96 }] },
   listContent: { paddingTop: 0, gap: 0, paddingBottom: 120 },
   sectionHead: {
