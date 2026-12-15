@@ -146,7 +146,8 @@ export function ReservationListItem({
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
             <AppIcon name="cash-outline" size={14} color={colors.warning} />
             <Text style={[ui.caption, { color: colors.warning, flexShrink: 1 }]}>
-              Chờ cọc {r.deposit.amount.toLocaleString("vi-VN")}đ
+              {r.deposit.dueAt ? "Chờ cọc" : "Cọc khi duyệt"}{" "}
+              {r.deposit.amount.toLocaleString("vi-VN")}đ
             </Text>
           </View>
         )}

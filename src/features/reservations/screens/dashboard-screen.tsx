@@ -9,7 +9,10 @@ import { colors, fonts, radius, shadows } from "@/theme";
 import { ReservationListItem } from "../components/reservation-list-item";
 import {
   arrivalQueue,
+  awaitingDepositPayment,
   canCheckIn,
+  depositApprovalText,
+  needsDepositApproval,
   pendingQueue,
   reservationTableIds,
   suggestTables,
@@ -27,8 +30,8 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "pending", label: "Chờ xác nhận" },
   { key: "arrivals", label: "Sắp đến" },
 ];
-/** A pending booking can be confirmed here unless a deposit is still unpaid. */
-const confirmable = (r: Reservation) => !r.deposit || !!r.deposit.paidAt;
+/** A pending booking can be confirmed here unless the guest still owes a requested deposit. */
+const confirmable = (r: Reservation) => !awaitingDepositPayment(r);
 
 export default function DashboardScreen() {
   const { state, now, run } = useApp();
@@ -189,7 +192,7 @@ export default function DashboardScreen() {
                   tab === "pending" ? (
                     confirmable(r) ? (
                       <Button
-                        title="Xác nhận"
+                        title={needsDepositApproval(r) ? "Duyệt" : "Xác nhận"}
                         accessibilityLabel={`Xác nhận ${r.code}`}
                         size="sm"
                         onPress={() => {
@@ -239,15 +242,23 @@ export default function DashboardScreen() {
       {confirm === "all" && (
         <ConfirmDialog
           title="Xác nhận tất cả"
-          message={`Xác nhận ${ready.length} lịch đang chờ và giữ bàn phù hợp cho từng lịch?`}
+          message={`Xác nhận ${ready.length} lịch đang chờ và giữ bàn phù hợp cho từng lịch?${
+            ready.some(needsDepositApproval)
+              ? " Lịch có món đặt trước sẽ được gửi link cọc qua email, tự xác nhận khi khách chuyển đủ."
+              : ""
+          }`}
           onCancel={() => setConfirm(null)}
           onConfirm={confirmAll}
         />
       )}
       {single && (
         <ConfirmDialog
-          title="Xác nhận đặt bàn"
-          message={`Xác nhận ${single.code} và giữ bàn ${candidate || "phù hợp"} cho khách?`}
+          title={needsDepositApproval(single) ? "Duyệt & gửi link cọc" : "Xác nhận đặt bàn"}
+          message={
+            needsDepositApproval(single)
+              ? depositApprovalText(single, candidate)
+              : `Xác nhận ${single.code} và giữ bàn ${candidate || "phù hợp"} cho khách?`
+          }
           onCancel={() => setConfirm(null)}
           onConfirm={async () => {
             try {

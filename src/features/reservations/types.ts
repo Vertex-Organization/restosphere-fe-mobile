@@ -59,7 +59,8 @@ export interface Reservation extends ReservationInput {
 export interface Deposit {
   /** Whole VND. */
   amount: number;
-  dueAt: string;
+  /** Set when the deposit was asked for; a web booking gets it only once reception approves. */
+  dueAt?: string;
   paidAt?: string;
   /** Transfer note the customer was told to use. */
   reference: string;

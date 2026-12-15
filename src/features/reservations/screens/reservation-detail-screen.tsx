@@ -23,7 +23,10 @@ import { ReservationSummaryCard } from "../components/reservation-summary-card";
 import { useOpenInStack } from "../hooks/use-open-in-stack";
 import { SOURCE_LABELS } from "../labels";
 import {
+  awaitingDepositPayment,
+  depositApprovalText,
   getReservationActions,
+  needsDepositApproval,
   needsGuestCall,
   preorderLines,
   reservationTableIds,
@@ -211,7 +214,10 @@ export default function ReservationDetailScreen() {
   const actions = r
     ? getReservationActions(r, now, state.session!.role, state.settings.noShowMinutes)
     : [];
-  const awaitingDeposit = r?.status === "PENDING" && !!r.deposit && !r.deposit.paidAt;
+  // Approved and waiting for the guest's money (phone bookings wait from creation).
+  const awaitingDeposit = !!r && awaitingDepositPayment(r);
+  // A web preorder: approving it (confirm) emails the guest the deposit link.
+  const approveDeposit = !!r && needsDepositApproval(r);
   const nextAction: ReservationAction | undefined =
     r?.status === "PENDING" ? "confirm" : r?.status === "CONFIRMED" ? "check-in" : undefined;
   // Confirming is blocked server-side until the deposit arrives, so don't offer it.
@@ -276,7 +282,14 @@ export default function ReservationDetailScreen() {
       {error && <Message>{error}</Message>}
       {primaryAction && (
         <Appear key={primaryAction} delay={120} rise={16}>
-          <Button title={ACTION_LABELS[primaryAction]} onPress={() => act(primaryAction)} />
+          <Button
+            title={
+              approveDeposit && primaryAction === "confirm"
+                ? "Duyệt & gửi link cọc"
+                : ACTION_LABELS[primaryAction]
+            }
+            onPress={() => act(primaryAction)}
+          />
         </Appear>
       )}
     </View>
@@ -321,8 +334,8 @@ export default function ReservationDetailScreen() {
           <View style={[ui.panel, styles.block]}>
             <View style={styles.blockHead}>
               <Text style={styles.blockTitle}>Tiền cọc</Text>
-              <Tag tone={r.deposit.paidAt ? "success" : "warning"}>
-                {r.deposit.paidAt ? "Đã nhận" : "Chưa nhận"}
+              <Tag tone={r.deposit.paidAt ? "success" : approveDeposit ? "info" : "warning"}>
+                {r.deposit.paidAt ? "Đã nhận" : approveDeposit ? "Chờ duyệt" : "Chưa nhận"}
               </Tag>
             </View>
             <View style={{ gap: 2 }}>
@@ -330,7 +343,9 @@ export default function ReservationDetailScreen() {
               <Text style={ui.caption}>
                 {r.deposit.paidAt
                   ? `Nhận lúc ${dateTimeLabel(r.deposit.paidAt)}`
-                  : `Hạn thu: ${dateTimeLabel(r.deposit.dueAt)} · không hoàn khi khách hủy hoặc không đến`}
+                  : r.deposit.dueAt
+                    ? `Hạn thu: ${dateTimeLabel(r.deposit.dueAt)} · không hoàn khi khách hủy hoặc không đến`
+                    : "Duyệt đơn sẽ gửi link cọc qua email cho khách; hạn chuyển tính từ lúc duyệt."}
               </Text>
             </View>
             {!!r.deposit.cashRequestedAt && !r.deposit.paidAt && (
@@ -504,12 +519,16 @@ export default function ReservationDetailScreen() {
       {dialog && (
         <ConfirmDialog
           key={dialog}
-          title={ACTION_LABELS[dialog]}
+          title={
+            dialog === "confirm" && approveDeposit ? "Duyệt & gửi link cọc" : ACTION_LABELS[dialog]
+          }
           requireReason={dialog !== "confirm"}
           message={
-            dialog === "confirm"
-              ? `Xác nhận ${r.code} và giữ bàn ${candidate || "phù hợp"}?`
-              : `${ACTION_LABELS[dialog]} ${r.code}? Bàn đang giữ cho lịch này sẽ được trả lại.`
+            dialog === "confirm" && approveDeposit
+              ? depositApprovalText(r, candidate)
+              : dialog === "confirm"
+                ? `Xác nhận ${r.code} và giữ bàn ${candidate || "phù hợp"}?`
+                : `${ACTION_LABELS[dialog]} ${r.code}? Bàn đang giữ cho lịch này sẽ được trả lại.`
           }
           onCancel={() => setDialog(null)}
           onConfirm={async (reason) => {

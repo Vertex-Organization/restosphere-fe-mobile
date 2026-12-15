@@ -279,6 +279,16 @@ export function suggestTables(
 }
 export const tableCodes = (tables: readonly RestaurantTable[], ids: string[]) =>
   ids.map((id) => tables.find((t) => t.id === id)?.code ?? "—").join(" + ");
+/** A web preorder whose deposit is asked for only when reception approves it (confirm). */
+export const needsDepositApproval = (r: Reservation) =>
+  r.status === "PENDING" && !!r.deposit && !r.deposit.paidAt && !r.deposit.dueAt;
+export const depositApprovalText = (r: Reservation, table?: string | null) =>
+  `Duyệt ${r.code}, giữ bàn ${table || "phù hợp"} và gửi email link cọc ` +
+  `${(r.deposit?.amount ?? 0).toLocaleString("vi-VN")}đ cho khách? ` +
+  "Lịch tự xác nhận khi khách chuyển đủ cọc.";
+/** Approved (or a phone booking) and waiting for the guest's money: confirming is blocked. */
+export const awaitingDepositPayment = (r: Reservation) =>
+  r.status === "PENDING" && !!r.deposit && !r.deposit.paidAt && !!r.deposit.dueAt;
 export function canConfirmReservation(
   state: ReceptionState,
   r: Reservation,
