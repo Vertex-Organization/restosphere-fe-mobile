@@ -18,6 +18,7 @@ import {
 import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
 import { AppIcon, EmptyState, ui } from "@/components/ui";
+import { AreaPicker } from "@/components/ui/area-picker";
 import { useApp } from "@/store/app-store";
 import { colors, fonts, radius } from "@/theme";
 import { tableRows, useTableColumns } from "../components/table-grid";
@@ -37,15 +38,7 @@ const STATUS_FILTERS = [
 ] as const;
 type StatusFilter = (typeof STATUS_FILTERS)[number]["value"];
 
-/** "Khu A · Trong nhà" -> "A", for the quick-jump buttons. */
-function areaShort(name: string) {
-  return name
-    .split("·")[0]
-    .replace(/^Khu\s+/i, "")
-    .trim();
-}
-
-/** A | B | C next to the page title: jumps to an area and marks the one in view. */
+/** Area drop-down next to the page title: jumps to an area and shows the one in view. */
 type JumpApi = { set(id: string): void };
 type Anchor = { x: number; y: number; w: number; h: number };
 
@@ -72,30 +65,7 @@ function AreaJump({
   const on = filtered > 0;
   return (
     <View style={styles.tools}>
-      <View style={styles.jump}>
-        {areas.map((a, index) => {
-          const current = a.id === active;
-          return (
-            <Pressable
-              key={a.id}
-              accessibilityRole="button"
-              accessibilityLabel={`Tới ${a.name}`}
-              accessibilityState={{ selected: current }}
-              onPress={() => onJump(a.id)}
-              style={({ pressed }) => [
-                styles.jumpItem,
-                index > 0 && styles.jumpDivider,
-                current && styles.jumpOn,
-                pressed && !current && { backgroundColor: colors.surface },
-              ]}
-            >
-              <Text style={[styles.jumpText, current && { color: colors.white }]}>
-                {areaShort(a.name)}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <AreaPicker areas={areas} value={active} onChange={onJump} />
       <Pressable
         ref={button}
         accessibilityRole="button"
@@ -665,16 +635,4 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", gap: 10 },
   cell: { flex: 1, minWidth: 0 },
   none: { fontSize: 13, lineHeight: 18, color: colors.muted },
-  jump: {
-    flexDirection: "row",
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.control,
-    overflow: "hidden",
-    backgroundColor: colors.white,
-  },
-  jumpItem: { width: 40, height: 36, alignItems: "center", justifyContent: "center" },
-  jumpDivider: { borderLeftWidth: 1, borderLeftColor: colors.border },
-  jumpOn: { backgroundColor: colors.primary },
-  jumpText: { fontSize: 15, lineHeight: 20, fontFamily: fonts.bold, color: colors.ink },
 });

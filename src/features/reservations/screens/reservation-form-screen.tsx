@@ -2,6 +2,7 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Text } from "@/components/ui/text";
+import { AreaPicker } from "@/components/ui/area-picker";
 import { Screen } from "@/components/layout/screen";
 import {
   AppIcon,
@@ -96,14 +97,6 @@ export default function ReservationFormScreen() {
   return <ReservationForm key={id ?? day ?? "new"} reservation={r} bookingDate={day} />;
 }
 const WEEKDAYS = ["Chủ nhật", "Thứ hai", "Thứ ba", "Thứ tư", "Thứ năm", "Thứ sáu", "Thứ bảy"];
-
-/** "Khu A · Sảnh chính" reads A in the area switch. */
-function areaShort(name: string) {
-  return name
-    .split("·")[0]
-    .replace(/^Khu\s+/i, "")
-    .trim();
-}
 
 /** "Thứ ba · hôm nay" under the chosen date, so staff can read it back to the guest. */
 function dayHint(value: Date, today: string) {
@@ -494,31 +487,7 @@ function ReservationForm({
           <View style={{ flex: 1, minWidth: 0 }}>
             <BlockTitle icon={narrow ? undefined : "grid-outline"} title="Chọn bàn" />
           </View>
-          <View style={styles.areas} accessibilityRole="tablist">
-            {[{ id: "", name: "Tất cả" }, ...areas].map((a, index) => {
-              const on = a.id === areaId;
-              return (
-                <Pressable
-                  key={a.id || "all"}
-                  accessibilityRole="tab"
-                  accessibilityLabel={a.id ? a.name : "Tất cả khu"}
-                  accessibilityState={{ selected: on }}
-                  onPress={() => pickArea(a.id)}
-                  style={({ pressed }) => [
-                    styles.areaItem,
-                    !a.id && styles.areaAll,
-                    index > 0 && styles.areaDivider,
-                    on && styles.areaOn,
-                    pressed && !on && { backgroundColor: colors.surface },
-                  ]}
-                >
-                  <Text style={[styles.areaText, on && { color: colors.white }]}>
-                    {a.id ? areaShort(a.name) : "Tất cả"}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <AreaPicker areas={areas} value={areaId} onChange={pickArea} allLabel="Tất cả khu" />
         </View>
         {/* The area switch is the guest's preferred area, saved with the booking. */}
         {!!preferredArea && (
@@ -625,19 +594,6 @@ const styles = StyleSheet.create({
   dishSum: { fontSize: 16, lineHeight: 22, fontFamily: fonts.bold, color: colors.primary },
   tablesHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   picked: { color: colors.primary, fontFamily: fonts.medium },
-  areas: {
-    flexDirection: "row",
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.control,
-    overflow: "hidden",
-    backgroundColor: colors.white,
-  },
-  areaItem: { minWidth: 32, height: 36, alignItems: "center", justifyContent: "center" },
-  areaAll: { paddingHorizontal: 8 },
-  areaDivider: { borderLeftWidth: 1, borderLeftColor: colors.border },
-  areaOn: { backgroundColor: colors.primary },
-  areaText: { fontSize: 14, lineHeight: 20, fontFamily: fonts.bold, color: colors.ink },
   groupHead: {
     flexDirection: "row",
     alignItems: "baseline",
