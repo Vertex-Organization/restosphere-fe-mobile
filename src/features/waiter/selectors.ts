@@ -2,7 +2,6 @@ import type { ReceptionState } from "../reservations/types";
 import type { OrderItem } from "../orders/types";
 import type { SessionChangeRequest, TableSession, WaiterNotification } from "./types";
 import { hasPermission } from "../auth/permissions";
-import { dayKey } from "../../utils/dates";
 
 export const money = (amount: number) => `${amount.toLocaleString("vi-VN")} ₫`;
 export const sessionItems = (state: ReceptionState, sessionId: string) => {
@@ -217,14 +216,29 @@ export function deliveryTables(state: ReceptionState, scope: "mine" | "all"): De
         a.code.localeCompare(b.code, "vi", { numeric: true }),
     );
 }
-/** Dishes this waiter carried out today, newest first; `proxy` when the table belongs to someone else. */
+/**
+ * Start of the waiter's current shift: the scheduled shift when there is one, otherwise the start
+ * of today. Service history only covers work from this moment.
+ */
+export function shiftStart(state: ReceptionState, now: Date = new Date()): Date {
+  const scheduled = state.session?.shiftStartsAt;
+  if (scheduled) return new Date(scheduled);
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  return start;
+}
+/** Whether `at` falls in the waiter's current shift. */
+export const inCurrentShift = (
+  state: ReceptionState,
+  at: string | undefined,
+  now: Date = new Date(),
+) => !!at && new Date(at).getTime() >= shiftStart(state, now).getTime();
+/** Dishes this waiter carried out this shift, newest first; `proxy` when the table belongs to someone else. */
 export function deliveryHistory(state: ReceptionState, now: Date = new Date()) {
   const me = state.session?.id;
-  const today = dayKey(now);
   return state.orderItems
     .filter(
-      (i) =>
-        i.status === "SERVED" && i.servedBy === me && !!i.servedAt && dayKey(i.servedAt) === today,
+      (i) => i.status === "SERVED" && i.servedBy === me && inCurrentShift(state, i.servedAt, now),
     )
     .map((item) => {
       const order = state.orders.find((o) => o.id === item.orderId);
@@ -234,7 +248,7 @@ export function deliveryHistory(state: ReceptionState, now: Date = new Date()) {
     .sort((a, b) => (b.item.servedAt ?? "").localeCompare(a.item.servedAt ?? ""));
 }
 export const deliveryTotal = (rows: { proxy: boolean }[]) =>
-  `Tổng hôm nay: ${rows.length} món · ${rows.filter((r) => r.proxy).length} mang hộ`;
+  `Tổng trong ca: ${rows.length} món · ${rows.filter((r) => r.proxy).length} mang hộ`;
 export function canViewNotification(state: ReceptionState, n: WaiterNotification) {
   if (n.kind === "MENU_AVAILABILITY") return hasPermission(state.session, "table.read_assigned");
   const session = state.tableSessions.find((s) => s.id === n.sessionId);

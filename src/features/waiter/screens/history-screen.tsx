@@ -8,7 +8,7 @@ import { useApp } from "@/store/app-store";
 import { tableCode } from "@/features/tables/labels";
 import { dateLabel, dateTimeLabel } from "@/utils/dates";
 import { normalizeSearch } from "@/utils/search";
-import { sessionItems } from "../selectors";
+import { inCurrentShift, sessionItems } from "../selectors";
 import { openTable } from "../components/service-ui";
 
 export default function HistoryScreen() {
@@ -19,6 +19,7 @@ export default function HistoryScreen() {
       (s) =>
         s.waiterId === state.session?.id &&
         s.closedAt &&
+        inCurrentShift(state, s.closedAt) &&
         normalizeSearch(`${tableCode(state.tables, s.tableId)} ${dateLabel(s.closedAt)}`).includes(
           normalizeSearch(query),
         ),
@@ -39,7 +40,9 @@ export default function HistoryScreen() {
               onChangeText={setQuery}
               placeholder="Mã bàn hoặc ngày hoàn tất…"
             />
-            <Text style={ui.caption}>{sessions.length} lượt hoàn tất · Mới nhất trước</Text>
+            <Text style={ui.caption}>
+              {sessions.length} lượt hoàn tất trong ca · Mới nhất trước
+            </Text>
           </View>
         }
         renderItem={({ item: session }) => (
@@ -82,7 +85,7 @@ export default function HistoryScreen() {
         ItemSeparatorComponent={() => <View style={{ height: 6 }} />}
         ListEmptyComponent={
           <EmptyState
-            title="Chưa có lượt hoàn tất phù hợp"
+            title="Chưa có lượt hoàn tất trong ca"
             description="Lượt được ghi nhận sau khi bàn đã dọn xong."
           />
         }

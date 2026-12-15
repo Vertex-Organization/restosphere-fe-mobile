@@ -5,6 +5,8 @@ export interface Staff {
   username: string;
   role: Role;
   shift: string;
+  /** Start of the shift the staff member is on now; absent when not on a scheduled shift. */
+  shiftStartsAt?: string;
   areaId?: string;
   shiftId?: string;
 }

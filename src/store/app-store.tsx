@@ -105,7 +105,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     commit({
       ...mapped,
       assisting: current.current.assisting,
-      session: employee ? { ...session, shift: employee.shift, areaId: employee.areaId } : session,
+      session: employee
+        ? {
+            ...session,
+            shift: employee.shift,
+            shiftStartsAt: employee.shiftStartsAt,
+            areaId: employee.areaId,
+          }
+        : session,
     });
   }
   function assist(sessionIds: string[]) {
@@ -288,7 +295,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const employee = mapped.employees.find((e) => e.id === staff.id);
       commit({
         ...mapped,
-        session: { ...staff, shift: employee?.shift ?? staff.shift, areaId: employee?.areaId },
+        session: {
+          ...staff,
+          shift: employee?.shift ?? staff.shift,
+          shiftStartsAt: employee?.shiftStartsAt,
+          areaId: employee?.areaId,
+        },
       });
       setStorageError("");
     } catch (e) {

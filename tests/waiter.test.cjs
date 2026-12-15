@@ -332,7 +332,7 @@ test("delivery history lists only today's own dishes and counts the covered ones
   const covered = selectors.deliveryHistory(s, now);
   assert.equal(covered.length, 1);
   assert.equal(covered[0].proxy, true);
-  assert.equal(selectors.deliveryTotal(covered), "Tổng hôm nay: 1 món · 1 mang hộ");
+  assert.equal(selectors.deliveryTotal(covered), "Tổng trong ca: 1 món · 1 mang hộ");
   s.session = { ...DEMO_WAITER };
   assert.equal(selectors.deliveryHistory(s, now).length, 0, "the owner did not carry it out");
   const tomorrow = new Date(now.getTime() + 36 * 3600_000);
@@ -341,7 +341,14 @@ test("delivery history lists only today's own dishes and counts the covered ones
   const own = served();
   const mineRows = selectors.deliveryHistory(own, now);
   assert.equal(mineRows[0].proxy, false);
-  assert.equal(selectors.deliveryTotal(mineRows), "Tổng hôm nay: 1 món · 0 mang hộ");
+  assert.equal(selectors.deliveryTotal(mineRows), "Tổng trong ca: 1 món · 0 mang hộ");
+  const later = new Date(now.getTime() + 60_000).toISOString();
+  own.session = { ...own.session, shiftStartsAt: later };
+  assert.equal(
+    selectors.deliveryHistory(own, new Date(now.getTime() + 120_000)).length,
+    0,
+    "a dish served before the current shift started is not in its history",
+  );
 });
 test("tables on one open bill collapse into the first card", () => {
   const a = { id: "a", billId: "b1" };
