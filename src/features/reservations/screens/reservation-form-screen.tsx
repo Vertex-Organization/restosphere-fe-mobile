@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { Text } from "@/components/ui/text";
 import { AreaPicker } from "@/components/ui/area-picker";
 import { Screen } from "@/components/layout/screen";
@@ -18,7 +18,7 @@ import { errorField } from "@/features/auth/api";
 import { tableRows, useTableColumns } from "@/features/tables/components/table-grid";
 import { useApp } from "@/store/app-store";
 import { money } from "@/features/waiter/selectors";
-import { colors, fonts, radius } from "@/theme";
+import { colors, fonts } from "@/theme";
 import { dayKey, shiftDay, timeLabel } from "@/utils/dates";
 import { BookingTableCard } from "../components/booking-table-card";
 import { PreorderSheet } from "../components/preorder-sheet";
