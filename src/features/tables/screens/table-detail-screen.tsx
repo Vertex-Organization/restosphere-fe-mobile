@@ -41,7 +41,7 @@ export default function TableDetailScreen() {
           </Text>
           <StatusBadge status={table.status} />
         </View>
-        <Text style={ui.caption}>
+        <Text style={ui.caption} numberOfLines={2}>
           {[areaName, `${table.capacity} chỗ`].filter(Boolean).join(" · ")}
         </Text>
         {current && (

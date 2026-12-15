@@ -309,8 +309,10 @@ export default function TablesScreen() {
                   heads.current[section.id] = e.nativeEvent.layout.height;
                 }}
               >
-                <Text style={styles.sectionTitle}>{section.name}</Text>
-                <Text style={styles.sectionMeta}>
+                <Text style={styles.sectionTitle} numberOfLines={1}>
+                  {section.name}
+                </Text>
+                <Text style={styles.sectionMeta} numberOfLines={1}>
                   {section.free}/{section.total} bàn trống
                 </Text>
               </View>
@@ -630,7 +632,13 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bold,
     color: colors.ink,
   },
-  sectionMeta: { fontSize: 13, lineHeight: 18, fontFamily: fonts.medium, color: colors.success },
+  sectionMeta: {
+    flexShrink: 0,
+    fontSize: 13,
+    lineHeight: 18,
+    fontFamily: fonts.medium,
+    color: colors.success,
+  },
   body: { gap: 10, paddingBottom: 8 },
   row: { flexDirection: "row", gap: 10 },
   cell: { flex: 1, minWidth: 0 },

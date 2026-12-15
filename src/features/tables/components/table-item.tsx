@@ -91,7 +91,9 @@ export function TableItem({
         </Text>
       </View>
       {!hideArea && (
-        <Text style={ui.caption}>{state.areas.find((a) => a.id === t.areaId)?.name}</Text>
+        <Text style={ui.caption} numberOfLines={1}>
+          {state.areas.find((a) => a.id === t.areaId)?.name}
+        </Text>
       )}
       {current && (
         <Text style={ui.caption} numberOfLines={1}>
