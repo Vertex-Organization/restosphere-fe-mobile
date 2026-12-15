@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { Text } from "@/components/ui/text";
-import { router } from "expo-router";
+import { Stack, router } from "expo-router";
 import { Screen } from "@/components/layout/screen";
 import { AppIcon, Button, ConfirmDialog, EmptyState, Field, Message, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
@@ -52,6 +52,7 @@ export default function CartScreen() {
   const session = useServiceSession();
   const { act, error } = useWaiterAction();
   const [confirm, setConfirm] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [expandedDraft, setExpandedDraft] = useState<string>();
   if (!session) return <MissingSession />;
   const drafts = sessionDrafts(state, session.id);
@@ -64,8 +65,36 @@ export default function CartScreen() {
   const unavailable = drafts.some(
     (d) => state.menuItems.find((m) => m.id === d.menuItemId)?.status !== "AVAILABLE",
   );
+  const removable = drafts.filter((d) => !d.preorder);
+  const removableCount = removable.reduce((n, d) => n + d.quantity, 0);
+  const keptPreorders = drafts.length > removable.length;
   return (
     <Screen contentContainerStyle={{ gap: 8, paddingTop: 10 }}>
+      <Stack.Screen
+        options={{
+          headerRight: () =>
+            editable && removable.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Xóa tất cả món trong giỏ"
+                hitSlop={6}
+                onPress={() => setConfirmClear(true)}
+                style={({ pressed }) => ({
+                  minHeight: 36,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 4,
+                  paddingHorizontal: 10,
+                  borderRadius: radius.full,
+                  backgroundColor: pressed ? colors.dangerSoft : "transparent",
+                })}
+              >
+                <AppIcon name="trash-outline" size={17} color={colors.danger} />
+                <Text style={[ui.label, { color: colors.danger }]}>Xóa giỏ</Text>
+              </Pressable>
+            ) : null,
+        }}
+      />
       <SessionHeading session={session} />
       {!!(error || syncError) && <Message>{error || syncError}</Message>}
       {!editable && <Message kind="info">Lượt phục vụ đang khóa chỉnh sửa giỏ.</Message>}
@@ -194,6 +223,21 @@ export default function CartScreen() {
           title="Chọn thêm món"
           variant="secondary"
           onPress={() => openServiceScreen("menu", session)}
+        />
+      )}
+      {confirmClear && (
+        <ConfirmDialog
+          title="Xóa giỏ món"
+          confirmLabel="Xóa tất cả"
+          message={`Xóa ${removableCount} phần chưa gửi khỏi giỏ của bàn ${groupTitle(state, session)}?${
+            keptPreorders ? " Món đặt trước được giữ lại vì cần chọn lý do khi bỏ." : ""
+          }`}
+          onCancel={() => setConfirmClear(false)}
+          onConfirm={() => {
+            setConfirmClear(false);
+            setExpandedDraft(undefined);
+            removable.forEach((d) => adjustDraft(d, "remove"));
+          }}
         />
       )}
       {confirm && (
