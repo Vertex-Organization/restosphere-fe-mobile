@@ -24,10 +24,12 @@ import {
 import type { Reservation } from "../types";
 import { SourceTag, StatusBadge, statusTone } from "./status-badge";
 
+const TIME_WIDTH = 60;
+
 const CLOSED_VERB: Partial<Record<string, string>> = {
   CANCELLED: "Hủy",
   REJECTED: "Từ chối",
-  NO_SHOW: "Ghi nhận không đến",
+  NO_SHOW: "Ghi nhận",
 };
 
 export function ReservationListItem({
@@ -112,7 +114,9 @@ export function ReservationListItem({
           </>
         ) : (
           <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}>
-            <View style={{ minWidth: 50, paddingVertical: 2, gap: 2 }}>
+            {/* Fixed width: the font's digits differ in width, so "11:00" and "14:00" would
+                otherwise push the divider and the guest name to different places. */}
+            <View style={{ width: TIME_WIDTH, paddingVertical: 2, gap: 2 }}>
               <Text
                 style={{
                   ...typography.heading,
@@ -136,9 +140,9 @@ export function ReservationListItem({
               >
                 <AppIcon name="people-outline" size={14} color={colors.muted} />
                 <Text style={ui.caption}>{r.actualGuests ?? r.guests} khách</Text>
-                <Text style={ui.caption}>·</Text>
+                {/* The dot travels with the table so a narrow card never ends a line on "·". */}
                 <Text style={ui.caption}>
-                  {tableIds.length ? `Bàn ${tableCodes(state.tables, tableIds)}` : "Chưa gán bàn"}
+                  · {tableIds.length ? `Bàn ${tableCodes(state.tables, tableIds)}` : "Chưa gán bàn"}
                 </Text>
               </View>
               {/* Code and closing time sit with the guest facts: on a narrow phone a code in the
@@ -147,7 +151,7 @@ export function ReservationListItem({
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                   <AppIcon name="time-outline" size={14} color={colors.muted} />
                   <Text style={[ui.caption, { fontVariant: ["tabular-nums"] }]}>
-                    {CLOSED_VERB[r.status]} lúc {timeLabel(closed.at)} ·{" "}
+                    {CLOSED_VERB[r.status]} {timeLabel(closed.at)} ·{" "}
                     {dateLabel(closed.at).slice(0, -5)}
                   </Text>
                 </View>
