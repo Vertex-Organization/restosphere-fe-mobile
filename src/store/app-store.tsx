@@ -70,6 +70,8 @@ interface Store {
   retrySave(): void;
 }
 const Context = createContext<Store | null>(null);
+/** How long a notice stays before it hides by itself. */
+const NOTICE_VISIBLE_MS = 5000;
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(emptyState);
   const current = useRef(state);
@@ -88,10 +90,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [storageError, setStorageError] = useState("");
   const [notice, setNoticeText] = useState("");
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  function setNotice(text: string, autoHide = false) {
+  /** Every notice hides by itself; tapping it still closes it sooner. */
+  function setNotice(text: string) {
     clearTimeout(noticeTimer.current);
     setNoticeText(text);
-    if (text && autoHide) noticeTimer.current = setTimeout(() => setNoticeText(""), 3000);
+    if (text) noticeTimer.current = setTimeout(() => setNoticeText(""), NOTICE_VISIBLE_MS);
   }
   function commit(next: ReceptionState) {
     current.current = next;
@@ -346,7 +349,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           value.type,
         )
       )
-        setNotice(result.summary, true);
+        setNotice(result.summary);
       return result.reservationId;
     } finally {
       pending.current = false;
@@ -399,7 +402,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             const { data, sessionId } = await openWaiterTables(value);
             return { data, result: sessionId };
           });
-          setNotice("Đã mở bàn.", true);
+          setNotice("Đã mở bàn.");
           return id;
         },
         changeSession: async (value) => {
