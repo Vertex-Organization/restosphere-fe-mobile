@@ -3,16 +3,24 @@ import { useState } from "react";
 import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
-import { AppIcon, Button, ConfirmDialog, EmptyState, Field, Message, ui } from "@/components/ui";
+import {
+  AppIcon,
+  Button,
+  ConfirmDialog,
+  DateField,
+  EmptyState,
+  Field,
+  Message,
+  ui,
+} from "@/components/ui";
 import { errorField } from "@/features/auth/api";
 import { tableRows, useTableColumns } from "@/features/tables/components/table-grid";
 import { useApp } from "@/store/app-store";
 import { money } from "@/features/waiter/selectors";
 import { colors, fonts, radius } from "@/theme";
-import { addMinutes, dayKey, shiftDay, timeLabel } from "@/utils/dates";
+import { dayKey, shiftDay, timeLabel } from "@/utils/dates";
 import { BookingTableCard } from "../components/booking-table-card";
 import { PreorderSheet } from "../components/preorder-sheet";
-import { Stepper, WheelSheet, type WheelColumn } from "../components/wheel-picker";
 import {
   bookingDay,
   closedDayMessage,
@@ -98,26 +106,19 @@ function ReservationForm({
   const narrow = useWindowDimensions().width < 360;
   const [initial] = useState(() => {
     if (r) return new Date(r.startsAt);
-    // An hour from now, rounded up to the next quarter so the typed time starts tidy.
-    const fallback = addMinutes(now, 60);
-    fallback.setMinutes(Math.ceil(fallback.getMinutes() / 15) * 15, 0, 0);
-    if (!bookingDate || !/^\d{4}-\d{2}-\d{2}$/.test(bookingDate)) return fallback;
+    // Untouched, the fields read the current date and time (or the day picked on the list).
+    const current = new Date(now);
+    current.setSeconds(0, 0);
+    if (!bookingDate || !/^\d{4}-\d{2}-\d{2}$/.test(bookingDate)) return current;
     const picked = new Date(`${bookingDate}T12:00:00`);
-    picked.setHours(fallback.getHours(), fallback.getMinutes());
-    const last = lastBookableDay(state.settings);
-    return Number.isFinite(picked.getTime()) &&
-      dayKey(picked) === bookingDate &&
-      picked >= now &&
-      (!last || bookingDate <= dayKey(last))
-      ? picked
-      : fallback;
+    picked.setHours(current.getHours(), current.getMinutes());
+    return Number.isFinite(picked.getTime()) && dayKey(picked) === bookingDate ? picked : current;
   });
   const [name, setName] = useState(r?.customer.name ?? "");
   const [phone, setPhone] = useState(r?.customer.phone ?? "");
   const [date, setDate] = useState(initial);
-  // The sheet being shown and the value scrolled to in it, kept until "Xong".
-  const [sheet, setSheet] = useState<"" | "date" | "time">("");
-  const [draft, setDraft] = useState(initial);
+  // Date and time are checked as soon as staff pick one, and all of them again on save.
+  const [touched, setTouched] = useState(false);
   const [guests, setGuests] = useState(String(r?.guests ?? 2));
   const [areaId, setArea] = useState(r?.areaId ?? "");
   const [tableIds, setTables] = useState<string[]>(r ? reservationTableIds(r) : []);
@@ -217,94 +218,26 @@ function ReservationForm({
       setField("");
     }
   }
-  function openSheet(kind: "date" | "time") {
-    setDraft(date);
-    setSheet(kind);
-  }
+  const pad = (n: number) => String(n).padStart(2, "0");
   const lastDay = lastBookableDay(state.settings);
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  function turn(key: string, value: number) {
-    setDraft((current) => {
-      const next = new Date(current);
-      if (key === "hour") next.setHours(value);
-      else if (key === "minute") next.setMinutes(value);
-      else {
-        const parts = { day: next.getDate(), month: next.getMonth(), year: next.getFullYear() };
-        parts[key as keyof typeof parts] = value;
-        // 31/01 turned to February lands on its last day instead of rolling into March.
-        const last = new Date(parts.year, parts.month + 1, 0).getDate();
-        next.setFullYear(parts.year, parts.month, Math.min(parts.day, last));
-        // A new month or year may fall outside the bookable days: keep the nearest one.
-        const time = [next.getHours(), next.getMinutes()] as const;
-        if (next < today) next.setFullYear(today.getFullYear(), today.getMonth(), today.getDate());
-        if (lastDay && dayKey(next) > dayKey(lastDay))
-          next.setFullYear(lastDay.getFullYear(), lastDay.getMonth(), lastDay.getDate());
-        next.setHours(...time);
-      }
-      return next;
-    });
-  }
-  function closeSheet() {
-    setDate(draft);
-    setSheet("");
+  const dateProblem =
+    dayKey(date) < dayKey(now)
+      ? "Ngày này đã qua, chọn từ hôm nay trở đi."
+      : lastDay && dayKey(date) > dayKey(lastDay)
+        ? `Chỉ nhận đặt bàn đến hết ngày ${dayMonthYear(dayKey(lastDay))}.`
+        : closed
+          ? closedDayMessage(day, closed.reason)
+          : "";
+  const timeProblem = dateProblem
+    ? ""
+    : date < now
+      ? "Giờ này đã qua, chọn giờ muộn hơn."
+      : (openingHoursError(date.toISOString(), input.duration, state.settings) ?? "");
+  function pickDate(next: Date) {
+    setDate(next);
+    setTouched(true);
     clearDateError();
   }
-  const draftLate = !!lastDay && dayKey(draft) > dayKey(lastDay);
-  const draftPast = sheet === "date" ? dayKey(draft) < dayKey(now) : draft < now;
-  const sheetNote = draftPast
-    ? sheet === "date"
-      ? "Ngày này đã qua."
-      : "Giờ này đã qua."
-    : draftLate
-      ? `Chỉ nhận đặt bàn đến hết ngày ${dayMonthYear(dayKey(lastDay))}.`
-      : "";
-  const range = (from: number, to: number, label: (n: number) => string, step = 1) =>
-    Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => {
-      const value = from + i * step;
-      return { value, label: label(value) };
-    });
-  const pad = (n: number) => String(n).padStart(2, "0");
-  // Only bookable days are offered: from today to the last day the restaurant takes bookings.
-  const year = draft.getFullYear();
-  const month = draft.getMonth();
-  const inRange = (from: Date, to: Date) => to >= today && (!lastDay || from <= lastDay);
-  const months = range(0, 11, (m) => `Tháng ${m + 1}`).filter(({ value }) =>
-    inRange(new Date(year, value, 1), new Date(year, value + 1, 0)),
-  );
-  const firstDay = year === today.getFullYear() && month === today.getMonth() ? today.getDate() : 1;
-  const endDay =
-    lastDay && year === lastDay.getFullYear() && month === lastDay.getMonth()
-      ? lastDay.getDate()
-      : new Date(year, month + 1, 0).getDate();
-  const sheetColumns: WheelColumn[] =
-    sheet === "time"
-      ? [
-          { key: "hour", label: "Giờ", items: range(0, 23, pad), value: draft.getHours() },
-          {
-            key: "minute",
-            label: "Phút",
-            items: range(0, 55, pad, 5),
-            value: draft.getMinutes() - (draft.getMinutes() % 5),
-          },
-        ]
-      : [
-          {
-            key: "day",
-            label: "Ngày",
-            items: range(firstDay, endDay, pad),
-            value: draft.getDate(),
-          },
-          { key: "month", label: "Tháng", items: months, value: month, flex: 1.6 },
-        ];
-  const yearStepper = sheet === "date" && (
-    <Stepper
-      label="Năm"
-      value={year}
-      canBack={year > today.getFullYear()}
-      canForward={!lastDay || year < lastDay.getFullYear()}
-      onChange={(value) => turn("year", value)}
-    />
-  );
   function pickArea(id: string) {
     setArea(id);
     clearNotice();
@@ -315,6 +248,8 @@ function ReservationForm({
   async function save() {
     setError("");
     setField("");
+    setTouched(true);
+    if (dateProblem || timeProblem) return;
     try {
       if (r) {
         await run({ type: "edit", id: r.id, input });
@@ -408,39 +343,25 @@ function ReservationForm({
 
       <View style={[ui.panel, styles.block]}>
         <BlockTitle icon="calendar-outline" title="Thời gian đến" />
-        <View style={styles.pair}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <PickerBox
-              label="Ngày *"
-              icon="calendar-outline"
-              value={`${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`}
-              onPress={() => openSheet("date")}
-            />
+        {/* Small phones stack the two so the time (with AM/PM in some browsers) is never cut. */}
+        <View style={[styles.pair, narrow && styles.stack]}>
+          <View style={narrow ? undefined : { flex: 1, minWidth: 0 }}>
+            <DateField label="Ngày *" value={date} onChange={pickDate} />
           </View>
-          <View style={styles.time}>
-            <PickerBox
-              label="Giờ *"
-              icon="time-outline"
-              value={`${pad(date.getHours())}:${pad(date.getMinutes())}`}
-              onPress={() => openSheet("time")}
-            />
+          <View style={narrow ? undefined : styles.time}>
+            <DateField label="Giờ *" mode="time" value={date} onChange={pickDate} />
           </View>
         </View>
         <Text style={[ui.caption, { color: colors.primary, fontFamily: fonts.medium }]}>
-          {dayHint(date, dayKey(now))}
+          {dayHint(date, dayKey(now))} · {pad(date.getHours())}:{pad(date.getMinutes())}
         </Text>
-        {!!openingHoursError(date.toISOString(), input.duration, state.settings) && (
-          <Message kind="info">
-            {openingHoursError(date.toISOString(), input.duration, state.settings)}
-          </Message>
+        {touched && !!(dateProblem || timeProblem) && (
+          <Message>{dateProblem || timeProblem}</Message>
         )}
         {!!state.settings.lastBookableDate && (
           <Text style={ui.caption}>
             Nhận đặt bàn đến hết ngày {dayMonthYear(state.settings.lastBookableDate)}.
           </Text>
-        )}
-        {closed && !fieldError("startsAt") && (
-          <Message kind="info">{closedDayMessage(day, closed.reason)}</Message>
         )}
         {!!fieldError("startsAt", "duration") && (
           <Message>{fieldError("startsAt", "duration")}</Message>
@@ -577,22 +498,6 @@ function ReservationForm({
         ))}
         {!!fieldError("tableId") && <Message>{fieldError("tableId")}</Message>}
       </View>
-      <WheelSheet
-        visible={!!sheet}
-        title={sheet === "time" ? "Chọn giờ đến" : "Chọn ngày đến"}
-        preview={
-          sheet === "time"
-            ? `${pad(draft.getHours())}:${pad(draft.getMinutes())}`
-            : `${WEEKDAYS[draft.getDay()]}, ${pad(draft.getDate())}/${pad(draft.getMonth() + 1)}/${draft.getFullYear()}`
-        }
-        note={sheetNote}
-        header={yearStepper || undefined}
-        columns={sheetColumns}
-        onChange={turn}
-        onCancel={() => setSheet("")}
-        onDone={closeSheet}
-        doneDisabled={!!sheetNote}
-      />
       {menuOpen && (
         <PreorderSheet
           initialItems={preorder}
@@ -620,34 +525,6 @@ function ReservationForm({
   );
 }
 
-/** A field-looking box that opens the wheel sheet instead of a keyboard. */
-function PickerBox({
-  label,
-  icon,
-  value,
-  onPress,
-}: {
-  label: string;
-  icon: IconName;
-  value: string;
-  onPress(): void;
-}) {
-  return (
-    <View style={{ gap: 6 }}>
-      <Text style={ui.label}>{label}</Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${label.replace(" *", "")}: ${value}. Chạm để đổi`}
-        onPress={onPress}
-        style={({ pressed }) => [styles.pickerBox, pressed && { borderColor: colors.primary }]}
-      >
-        <Text style={styles.pickerText}>{value}</Text>
-        <AppIcon name={icon} size={18} color={colors.primary} />
-      </Pressable>
-    </View>
-  );
-}
-
 function BlockTitle({ icon, title }: { icon?: IconName; title: string }) {
   return (
     <View style={styles.blockTitleRow}>
@@ -666,31 +543,13 @@ const styles = StyleSheet.create({
   blockTitle: { fontSize: 16, lineHeight: 22, fontFamily: fonts.bold, color: colors.ink },
   pair: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
   small: { width: 96 },
-  time: { width: 112 },
+  time: { width: 150 },
+  stack: { flexDirection: "column", alignItems: "stretch" },
   dishRow: { flexDirection: "row", justifyContent: "space-between", gap: 10 },
   dishName: { flex: 1, fontSize: 15, lineHeight: 21, fontFamily: fonts.medium, color: colors.ink },
   dishPrice: { fontSize: 14, lineHeight: 21, fontFamily: fonts.medium, color: colors.muted },
   dishTotal: { paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.border },
   dishSum: { fontSize: 16, lineHeight: 22, fontFamily: fonts.bold, color: colors.primary },
-  pickerBox: {
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.control,
-    backgroundColor: colors.white,
-  },
-  pickerText: {
-    fontSize: 16,
-    lineHeight: 22,
-    fontFamily: fonts.medium,
-    color: colors.ink,
-    fontVariant: ["tabular-nums"],
-  },
   tablesHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   picked: { color: colors.primary, fontFamily: fonts.medium },
   areas: {
