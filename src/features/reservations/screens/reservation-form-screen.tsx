@@ -238,6 +238,7 @@ function ReservationForm({
     setTouched(true);
     clearDateError();
   }
+  const preferredArea = areas.find((a) => a.id === areaId);
   function pickArea(id: string) {
     setArea(id);
     clearNotice();
@@ -462,10 +463,18 @@ function ReservationForm({
             })}
           </View>
         </View>
+        {/* The area switch is the guest's preferred area, saved with the booking. */}
+        {!!preferredArea && (
+          <Text style={[ui.caption, { marginTop: -4 }]}>
+            Khu mong muốn: <Text style={styles.picked}>{preferredArea.name}</Text>
+          </Text>
+        )}
         <Text style={[ui.caption, tableIds.length > 0 && styles.picked, { marginTop: -4 }]}>
           {tableIds.length
             ? `Đã chọn ${tableIds.length} bàn · ${selectedCapacity} chỗ`
-            : "Chọn ngay hoặc xếp bàn sau khi lưu."}
+            : preferredArea
+              ? "Không chọn bàn thì tự xếp bàn trong khu này."
+              : "Chọn ngay hoặc để trống, hệ thống tự xếp bàn."}
         </Text>
         {!!fieldError("areaId") && <Message>{fieldError("areaId")}</Message>}
         {groups.map(({ area, tables, free }) => (
