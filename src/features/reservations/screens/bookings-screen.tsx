@@ -81,6 +81,21 @@ export default function BookingsScreen() {
   const [shownCreated, setShownCreated] = useState(created);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<BookingFilter>("ALL");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [menuFade] = useState(() => new Animated.Value(0));
+  // The status list drops open under the button with a short fade.
+  const toggleFilter = () => {
+    if (!filterOpen) {
+      menuFade.setValue(0);
+      Animated.timing(menuFade, {
+        toValue: 1,
+        duration: 150,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    }
+    setFilterOpen(!filterOpen);
+  };
   const [direction, setDirection] = useState(1);
   const [enter] = useState(() => new Animated.Value(1));
   if (created !== shownCreated) {
@@ -168,47 +183,68 @@ export default function BookingsScreen() {
           </View>
           {day < today && todayButton}
         </View>
-        {[0, 4].map((first) => (
-          <View key={first} style={styles.gridRow}>
-            {BOOKING_FILTERS.slice(first, first + 4).map((f) => {
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: filterOpen }}
+          accessibilityLabel={`Lọc theo trạng thái: ${filterLabel}, ${counts[filter]} lịch`}
+          onPress={toggleFilter}
+          style={({ pressed }) => [
+            styles.filterButton,
+            (filterOpen || filter !== "ALL") && styles.filterButtonOn,
+            pressed && styles.stepPressed,
+          ]}
+        >
+          <AppIcon name="funnel-outline" size={18} color={colors.primary} />
+          <Text style={styles.filterTitle}>Lọc</Text>
+          <View style={styles.filterValue}>
+            <Text style={styles.filterValueText}>{filterLabel}</Text>
+            <View style={styles.filterBadge}>
+              <Text style={styles.filterBadgeText}>{counts[filter]}</Text>
+            </View>
+            <AppIcon
+              name={filterOpen ? "chevron-up" : "chevron-down"}
+              size={16}
+              color={colors.muted}
+            />
+          </View>
+        </Pressable>
+        {filterOpen && (
+          <Animated.View style={[styles.filterMenu, { opacity: menuFade }]}>
+            {BOOKING_FILTERS.map((f, i) => {
               const active = f.key === filter;
-              const empty = !counts[f.key];
               return (
                 <Pressable
                   key={f.key}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
                   accessibilityLabel={`${f.label}, ${counts[f.key]} lịch`}
-                  onPress={() => pick(f.key)}
+                  onPress={() => {
+                    pick(f.key);
+                    setFilterOpen(false);
+                  }}
                   style={({ pressed }) => [
-                    styles.cell,
-                    active && styles.cellActive,
-                    pressed && styles.cellPressed,
+                    styles.filterRow,
+                    i > 0 && styles.filterRowLine,
+                    active && styles.filterRowOn,
+                    pressed && !active && { backgroundColor: colors.surface },
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.cellCount,
-                      empty && { color: colors.subtle },
-                      active && { color: colors.white },
-                    ]}
-                  >
-                    {counts[f.key]}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.cellLabel,
-                      empty && { color: colors.subtle },
-                      active && { color: colors.white },
-                    ]}
-                  >
+                  <AppIcon
+                    name="checkmark"
+                    size={18}
+                    color={active ? colors.primary : "transparent"}
+                  />
+                  <Text style={[styles.filterRowText, active && styles.filterRowTextOn]}>
                     {f.label}
+                  </Text>
+                  <Text style={[styles.filterRowCount, !counts[f.key] && { color: colors.subtle }]}>
+                    {counts[f.key]}
                   </Text>
                 </Pressable>
               );
             })}
-          </View>
-        ))}
+          </Animated.View>
+        )}
       </View>
       <Animated.View
         style={{
@@ -285,38 +321,74 @@ const styles = StyleSheet.create({
   },
   todayCompact: { width: 46, paddingHorizontal: 0, justifyContent: "center" },
   todayText: { fontSize: 14, lineHeight: 18, fontFamily: fonts.bold, color: colors.white },
-  // Tiles in a row share the tallest height, so a label that wraps on a narrow phone keeps the grid even.
-  gridRow: { flexDirection: "row", alignItems: "stretch", gap: 6 },
-  cell: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: 56,
-    paddingVertical: 6,
-    paddingHorizontal: 2,
+  filterButton: {
+    minHeight: 46,
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 1,
+    gap: 8,
+    paddingHorizontal: 12,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.control,
     backgroundColor: colors.white,
     boxShadow: shadows.card,
   },
-  cellActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  cellPressed: { transform: [{ scale: 0.96 }] },
-  cellCount: {
-    fontSize: 18,
-    lineHeight: 22,
+  filterButtonOn: { borderColor: colors.primaryBorder },
+  filterTitle: { fontSize: 14, lineHeight: 20, fontFamily: fonts.medium, color: colors.muted },
+  filterValue: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 8,
+  },
+  filterValueText: { fontSize: 15, lineHeight: 20, fontFamily: fonts.bold, color: colors.ink },
+  filterBadge: {
+    minWidth: 24,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    alignItems: "center",
+    borderRadius: radius.badge,
+    backgroundColor: colors.primary,
+  },
+  filterBadgeText: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontFamily: fonts.bold,
+    color: colors.white,
+    fontVariant: ["tabular-nums"],
+  },
+  filterMenu: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.control,
+    overflow: "hidden",
+    backgroundColor: colors.white,
+    boxShadow: shadows.card,
+  },
+  filterRow: {
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 12,
+  },
+  filterRowLine: { borderTopWidth: 1, borderTopColor: colors.border },
+  filterRowOn: { backgroundColor: colors.primarySoft },
+  filterRowText: {
+    flex: 1,
+    fontSize: 15,
+    lineHeight: 20,
+    fontFamily: fonts.medium,
+    color: colors.ink,
+  },
+  filterRowTextOn: { fontFamily: fonts.bold, color: colors.primary },
+  filterRowCount: {
+    fontSize: 14,
+    lineHeight: 20,
     fontFamily: fonts.bold,
     color: colors.ink,
     fontVariant: ["tabular-nums"],
-  },
-  cellLabel: {
-    fontSize: 12,
-    lineHeight: 15,
-    textAlign: "center",
-    fontFamily: fonts.medium,
-    color: colors.ink,
   },
   pressed: { opacity: 0.7, transform: [{ scale: 0.97 }] },
 });
