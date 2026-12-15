@@ -2,7 +2,7 @@ import { useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import { ScrollView, View } from "react-native";
 import { Screen } from "@/components/layout/screen";
-import { Button, EmptyState, FilterChip, SearchInput, Select } from "@/components/ui";
+import { Button, EmptyState, FilterChip, SearchInput } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { TableGridList } from "@/features/tables/components/table-grid";
 import { spacing } from "@/theme";
@@ -37,10 +37,9 @@ export default function WaiterTablesScreen() {
       session,
       matches: { all: true, mine: session.waiterId === state.session?.id },
     }));
-  const options = keys.map((value) => ({
-    value,
-    label: `${filterLabels[value]} · ${all.filter(({ matches }) => matches[value]).length}`,
-  }));
+  const scopeLabel = (value: keyof typeof filterLabels) =>
+    `${filterLabels[value]} · ${all.filter(({ matches }) => matches[value]).length}`;
+  const otherFilter = filter === "mine" ? "all" : "mine";
   const search = normalizeSearch(query);
   // One card per table group, so the status counts match the cards on screen.
   const owned = all
@@ -72,12 +71,15 @@ export default function WaiterTablesScreen() {
                 <SearchInput compact value={query} onChangeText={setQuery} placeholder="Tìm bàn…" />
               </View>
               <View style={{ width: "46%", maxWidth: 200 }}>
-                <Select
-                  compact
-                  label="Lọc bàn"
-                  value={filter}
-                  options={options}
-                  onChange={(next) => router.setParams({ filter: next })}
+                {/* One tap switches between my tables and all tables; the count stays visible. */}
+                <Button
+                  title={scopeLabel(filter)}
+                  accessibilityLabel={`Đang xem ${scopeLabel(filter)}. Chạm để xem ${scopeLabel(otherFilter)}`}
+                  icon="swap-horizontal"
+                  size="sm"
+                  variant="secondary"
+                  singleLine
+                  onPress={() => router.setParams({ filter: otherFilter })}
                 />
               </View>
             </View>
