@@ -150,10 +150,20 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
     }).start();
   };
 
+  // How far each half has popped out towards the finger.
+  const [popLeft] = useState(() => new Animated.Value(0));
+  const [popRight] = useState(() => new Animated.Value(0));
   const toggle = (next: boolean) => {
     setOpen(next);
-    if (next) setShown(true);
-    else setHovered(null);
+    if (next) {
+      // A half can be left popped out when the page changed mid-animation (the native animation
+      // stops with its view): every opening starts from two flat halves.
+      for (const value of [popLeft, popRight]) {
+        value.stopAnimation();
+        value.setValue(0);
+      }
+      setShown(true);
+    } else setHovered(null);
     progress.stopAnimation();
     (next
       ? Animated.spring(progress, {
@@ -248,8 +258,6 @@ export function ReceptionNav({ children }: { children: React.ReactNode }) {
   };
 
   // The half being pointed at grows and bounces out; the other settles back.
-  const [popLeft] = useState(() => new Animated.Value(0));
-  const [popRight] = useState(() => new Animated.Value(0));
   useEffect(() => {
     for (const [side, value] of [
       ["left", popLeft],
