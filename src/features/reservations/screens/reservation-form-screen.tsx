@@ -416,7 +416,7 @@ function ReservationForm({
             value={date}
             onChange={pickDate}
             onClose={() => setPicker(null)}
-            hours={bookingHours(state.settings)}
+            hours={bookingHours(state.settings, date)}
           />
         )}
         <Text style={[ui.caption, { color: colors.primary, fontFamily: fonts.medium }]}>

@@ -74,11 +74,21 @@ export interface TableAssignment {
   assignedAt: string;
   releasedAt?: string;
 }
+export interface WeekdayHours {
+  dayOfWeek: number;
+  open: boolean;
+  openMinutes?: number | null;
+  /** Past 1440 when the day closes after midnight. */
+  closeMinutes?: number | null;
+}
 export interface ReservationSettings {
   bufferMinutes: number;
   noShowMinutes: number;
+  /** Widest window of the week; per-day hours are in weeklyHours. */
   openMinutes?: number;
   closeMinutes?: number;
+  /** Admin's hours per weekday, Monday first (ISO dayOfWeek); absent = openMinutes/closeMinutes daily. */
+  weeklyHours?: WeekdayHours[] | null;
   earlyCheckInMinutes?: number;
   timezone?: string;
   bookingWindowDays?: number;

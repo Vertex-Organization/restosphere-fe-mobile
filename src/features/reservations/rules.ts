@@ -316,6 +316,33 @@ export function canCheckIn(r: Reservation, now = new Date(), earlyMinutes = 60):
 }
 const hhmm = (m: number) =>
   `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const WEEKDAY_NAMES = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"];
+type Shift = { open: number; close: number; day?: number } | { closed: true; day: number };
+const isoDay = (d: Date) => (d.getDay() === 0 ? 7 : d.getDay());
+/** The shift that opens on this weekday; undefined = no hours configured. */
+function shiftOn(day: number, settings?: ReservationSettings): Shift | undefined {
+  const weekly = settings?.weeklyHours?.find((d) => d.dayOfWeek === day);
+  if (weekly)
+    return weekly.open && weekly.openMinutes != null && weekly.closeMinutes != null
+      ? { open: weekly.openMinutes, close: weekly.closeMinutes, day }
+      : { closed: true, day };
+  const open = settings?.openMinutes,
+    close = settings?.closeMinutes;
+  return open == null || close == null ? undefined : { open, close };
+}
+/**
+ * The shift an arrival at `at` falls in: last night's while it runs past midnight, else the one
+ * opening that day. `minutes` is counted from that shift's midnight (past 1440 after midnight).
+ */
+function shiftAt(at: Date, settings?: ReservationSettings) {
+  let minutes = at.getHours() * 60 + at.getMinutes();
+  const today = isoDay(at);
+  const lastNight = shiftOn(today === 1 ? 7 : today - 1, settings);
+  if (lastNight && !("closed" in lastNight) && minutes + 1440 < lastNight.close)
+    return { shift: lastNight as Shift, minutes: minutes + 1440 };
+  const shift = shiftOn(today, settings);
+  return shift && { shift, minutes };
+}
 // Uses device local time; the server re-checks with the restaurant timezone.
 export function openingHoursError(
   startsAt: string,
@@ -323,35 +350,33 @@ export function openingHoursError(
   settings?: ReservationSettings,
   walkIn = false,
 ): string | undefined {
-  const open = settings?.openMinutes,
-    close = settings?.closeMinutes;
-  if (open == null || close == null) return;
-  const d = new Date(startsAt);
-  let m = d.getHours() * 60 + d.getMinutes();
-  if (m < open && close > 1440) m += 1440;
-  if (m < open || (walkIn ? m + 1 : m + duration) > close)
-    return `Nhà hàng mở ${hhmm(open)}–${hhmm(close)}; giờ đến + thời lượng phải nằm trong giờ mở cửa.`;
-  const last = lastArrivalMinutes(settings);
-  if (!walkIn && last != null && m > last)
-    return `Giờ đến muộn nhất là ${hhmm(last)}, giống đặt bàn trên web.`;
+  const found = shiftAt(new Date(startsAt), settings);
+  if (!found) return;
+  const { shift, minutes: m } = found;
+  if ("closed" in shift)
+    return `Nhà hàng nghỉ vào ${WEEKDAY_NAMES[shift.day - 1]} hằng tuần, chọn ngày khác.`;
+  if (m < shift.open || (walkIn ? m + 1 : m + duration) > shift.close)
+    return `Nhà hàng mở ${hhmm(shift.open)}–${hhmm(shift.close)}; giờ đến + thời lượng phải nằm trong giờ mở cửa.`;
+  const last = shift.close - SITTING_MINUTES;
+  if (!walkIn && m > last) return `Giờ đến muộn nhất là ${hhmm(last)}, giống đặt bàn trên web.`;
 }
 /**
  * Latest bookable arrival, in minutes from the opening day's midnight: one sitting before closing,
- * like a web booking (21:30 when closing 23:30).
+ * like a web booking (21:30 when closing 23:30). With `day`, that day's own hours.
  */
-export function lastArrivalMinutes(settings?: ReservationSettings): number | undefined {
-  const open = settings?.openMinutes,
-    close = settings?.closeMinutes;
-  if (open == null || close == null) return;
-  return close - SITTING_MINUTES;
+export function lastArrivalMinutes(settings?: ReservationSettings, day?: Date): number | undefined {
+  const shift = day ? shiftOn(isoDay(day), settings) : shiftOn(0, settings);
+  if (!shift || "closed" in shift) return;
+  return shift.close - SITTING_MINUTES;
 }
-/** Hours a booking can start in (opening hour to the last arrival), for the time wheel. */
-export function bookingHours(settings?: ReservationSettings): number[] | undefined {
-  const open = settings?.openMinutes,
-    last = lastArrivalMinutes(settings);
-  if (open == null || last == null || last < open) return;
+/** Hours a booking can start in (opening hour to the last arrival) on `day`, for the time wheel. */
+export function bookingHours(settings?: ReservationSettings, day?: Date): number[] | undefined {
+  const shift = day ? shiftOn(isoDay(day), settings) : shiftOn(0, settings);
+  if (!shift || "closed" in shift) return;
+  const last = shift.close - SITTING_MINUTES;
+  if (last < shift.open) return;
   const hours: number[] = [];
-  for (let h = Math.floor(open / 60); h <= Math.floor(last / 60); h++) hours.push(h % 24);
+  for (let h = Math.floor(shift.open / 60); h <= Math.floor(last / 60); h++) hours.push(h % 24);
   return hours;
 }
 export function canMarkNoShow(

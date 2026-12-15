@@ -1073,3 +1073,39 @@ test("a table with guests now only blocks bookings within one sitting from now",
     true,
   );
 });
+test("weekly opening hours: each day has its own window, a weekly day off is refused", () => {
+  // Monday off, Tuesday-Friday 10:00-22:00, Saturday and Sunday 17:00-02:00.
+  const weeklyHours = [1, 2, 3, 4, 5, 6, 7].map((dayOfWeek) =>
+    dayOfWeek === 1
+      ? { dayOfWeek, open: false, openMinutes: null, closeMinutes: null }
+      : dayOfWeek >= 6
+        ? { dayOfWeek, open: true, openMinutes: 1020, closeMinutes: 1560 }
+        : { dayOfWeek, open: true, openMinutes: 600, closeMinutes: 1320 },
+  );
+  const settings = {
+    bufferMinutes: 15,
+    noShowMinutes: 30,
+    openMinutes: 600,
+    closeMinutes: 1560,
+    weeklyHours,
+  };
+  // Local wall clock: 14/12/2026 is a Monday, 15/12 a Tuesday, 19/12 a Saturday, 21/12 a Monday.
+  const at = (day, h, m = 0) => new Date(2026, 11, day, h, m).toISOString();
+  assert.match(rules.openingHoursError(at(14, 12), 120, settings), /Thứ Hai hằng tuần/);
+  assert.equal(rules.openingHoursError(at(15, 12), 120, settings), undefined);
+  assert.match(rules.openingHoursError(at(15, 21), 120, settings), /10:00–22:00/);
+  assert.match(rules.openingHoursError(at(19, 12), 120, settings), /17:00–02:00/);
+  assert.equal(rules.openingHoursError(at(19, 23, 30), 120, settings), undefined);
+  // Sunday's shift runs into Monday morning even though Monday itself is off.
+  assert.equal(rules.openingHoursError(at(21, 0), 120, settings), undefined);
+  assert.match(rules.openingHoursError(at(21, 0, 30), 60, settings), /muộn nhất là 00:00/);
+  assert.deepEqual(
+    rules.bookingHours(settings, new Date(2026, 11, 15)),
+    [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+  );
+  assert.equal(rules.bookingHours(settings, new Date(2026, 11, 14)), undefined);
+  assert.equal(rules.lastArrivalMinutes(settings, new Date(2026, 11, 19)), 1440);
+  // Old servers without weeklyHours keep the single window for every day.
+  const legacy = { bufferMinutes: 15, noShowMinutes: 30, openMinutes: 600, closeMinutes: 1320 };
+  assert.equal(rules.openingHoursError(at(14, 12), 120, legacy), undefined);
+});
