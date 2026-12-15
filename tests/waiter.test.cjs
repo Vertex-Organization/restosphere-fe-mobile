@@ -838,9 +838,12 @@ test("helping unlocks ordering but never cancelling or merging", () => {
   assert.equal(selectors.cancelNeedsApproval(item), false);
   for (const status of ["PREPARING", "READY", "SERVED"]) {
     assert.equal(selectors.canCancelItem(s, session, { status }), true);
-    assert.equal(selectors.cancelNeedsApproval({ status }), status === "SERVED");
+    // Cooking, ready and served dishes all wait for a manager or cashier to approve.
+    assert.equal(selectors.cancelNeedsApproval({ status }), true);
   }
   assert.equal(selectors.canCancelItem(s, session, { status: "CANCELLED" }), false);
+  assert.equal(selectors.cancelNeedsApproval({ status: "SUBMITTED" }), false);
+  assert.equal(selectors.cancelNeedsApproval({ status: "CANCELLED" }), false);
 
   const other = { ...s, session: OTHER_WAITER };
   assert.equal(selectors.canOrder(other, session), false);

@@ -273,8 +273,12 @@ export const canCancelItem = (state: ReceptionState, session: TableSession, item
   ["SUBMITTED", "PREPARING", "READY", "SERVED"].includes(item.status) &&
   isOwner(state, session) &&
   canOrder(state, session);
-/** Only a dish the guest already has needs a manager or cashier to approve its cancellation. */
-export const cancelNeedsApproval = (item: OrderItem) => item.status === "SERVED";
+/**
+ * Once the kitchen is cooking the dish, has finished it, or the guest has it, a manager or cashier
+ * must approve the cancellation. The dish stays as it is until then.
+ */
+export const cancelNeedsApproval = (item: OrderItem) =>
+  item.status === "PREPARING" || item.status === "READY" || item.status === "SERVED";
 /** Sent but not picked up by the kitchen: cancelling removes the dish outright, without a reason. */
 export const cancelIsWithdrawal = (item: OrderItem) =>
   item.status === "SUBMITTED" && !item.preorder;

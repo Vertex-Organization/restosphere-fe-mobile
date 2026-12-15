@@ -537,7 +537,9 @@ export function ItemRow({
                 />
                 {needsApproval && (
                   <Text style={ui.caption}>
-                    Món đã ra: quản lý hoặc thu ngân duyệt rồi mới trừ khỏi hóa đơn.
+                    {item.status === "SERVED"
+                      ? "Món đã ra: quản lý hoặc thu ngân duyệt rồi mới trừ khỏi hóa đơn."
+                      : "Bếp đã làm món này: quản lý hoặc thu ngân duyệt rồi mới hủy. Trong lúc chờ, bếp vẫn làm tiếp."}
                   </Text>
                 )}
                 <Button
