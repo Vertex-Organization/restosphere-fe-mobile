@@ -34,6 +34,7 @@ import {
   holdsTable,
   isTableAvailableForTimeRange,
   isValidPhone,
+  needsDepositApproval,
   reservationTableIds,
   samePhoneOverlaps,
 } from "../rules";
@@ -126,12 +127,15 @@ function ReservationForm({
   const [notes, setNotes] = useState(
     [r?.notes, r?.specialRequests].filter((text) => !!text?.trim()).join("\n"),
   );
-  // Dishes and email from the preorder sheet. Only a new booking picks dishes here: once
-  // confirmed the kitchen plans around them, so an edit keeps the list it has.
+  // Dishes and email from the preorder sheet. A new or still pending booking may change its
+  // dishes (the deposit follows them); once confirmed the kitchen plans around the list.
   const [preorder, setPreorder] = useState(r?.preorder ?? []);
   const [email, setEmail] = useState(r?.email ?? "");
   const [menuOpen, setMenuOpen] = useState(false);
   const [sendMail, setSendMail] = useState(false);
+  const dishesLocked = !!r && r.status !== "PENDING";
+  // A web booking not approved yet gets its deposit link when reception approves it.
+  const mailOnSave = sendMail && preorder.length > 0 && !(r && needsDepositApproval(r));
   const preorderTotal = preorder.reduce(
     (n, p) => n + p.quantity * (state.menuItems.find((m) => m.id === p.menuItemId)?.price ?? 0),
     0,
@@ -254,6 +258,9 @@ function ReservationForm({
     try {
       if (r) {
         await run({ type: "edit", id: r.id, input });
+        // "Gửi mail" in the dish sheet: the guest gets the (new) deposit link right away.
+        if (mailOnSave)
+          await run({ type: "deposit-link", id: r.id, mail: true }).catch(() => undefined);
         router.replace(`/reception/reservations/${r.id}`);
         return;
       }
@@ -262,6 +269,7 @@ function ReservationForm({
       // Reception took this booking itself, so it needs no second approval: confirm it at once.
       // A deposit still owed or no free table keeps it pending, as on the detail screen.
       await run({ type: "confirm", id }).catch(() => undefined);
+      if (mailOnSave) await run({ type: "deposit-link", id, mail: true }).catch(() => undefined);
       // A preorder owes a deposit: open the booking so the guest can scan the payOS code
       // there, or reception can send it to the cashier as cash.
       if (preorder.length) {
@@ -337,6 +345,16 @@ function ReservationForm({
             />
           </View>
         </View>
+        <Field
+          label="Email khách"
+          value={email}
+          onChangeText={setEmail}
+          placeholder="ten@email.com"
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoCorrect={false}
+          error={fieldError("email")}
+        />
         {duplicates.length > 0 && (
           <Message kind="info">
             Số này đã có lịch trùng giờ: {duplicates.map((d) => d.code).join(", ")}. Vẫn lưu được
@@ -405,15 +423,15 @@ function ReservationForm({
               <Text style={ui.label}>Tổng món</Text>
               <Text style={styles.dishSum}>{money(preorderTotal)}</Text>
             </View>
-            {!!email && (
-              <Text style={ui.caption}>
-                {sendMail ? `Gửi link cọc qua email ${email}` : `Email khách: ${email}`}
-              </Text>
-            )}
+            {mailOnSave && <Text style={ui.caption}>Lưu xong gửi link cọc qua email {email}</Text>}
           </View>
         )}
-        {r ? (
-          !preorder.length && <Text style={ui.caption}>Lịch này không đặt món trước.</Text>
+        {dishesLocked ? (
+          <Text style={ui.caption}>
+            {preorder.length
+              ? "Lịch đã xác nhận nên không đổi món đặt trước được: bếp đã chuẩn bị theo danh sách này."
+              : "Lịch này không đặt món trước."}
+          </Text>
         ) : (
           <>
             <Button
@@ -421,15 +439,21 @@ function ReservationForm({
               variant="secondary"
               onPress={() => setMenuOpen(true)}
             />
-            {preorder.length > 0 && (
+            {preorder.length > 0 && !r && (
               <Text style={ui.caption}>
                 Lịch có món cần cọc. Lưu xong sẽ mở trang thu cọc: khách quét mã payOS, hoặc chuyển
                 thu ngân nếu khách trả tiền mặt.
               </Text>
             )}
+            {!!r && (
+              <Text style={ui.caption}>
+                Đổi món thì tiền cọc được tính lại và link cọc cũ bị hủy. Bấm “Gửi mail” trong danh
+                sách món để gửi link mới cho khách khi lưu.
+              </Text>
+            )}
           </>
         )}
-        {!!fieldError("preorder", "email") && <Message>{fieldError("preorder", "email")}</Message>}
+        {!!fieldError("preorder") && <Message>{fieldError("preorder")}</Message>}
       </View>
 
       <View style={[ui.panel, styles.block]}>
