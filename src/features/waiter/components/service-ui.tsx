@@ -14,6 +14,7 @@ import { FoodThumbnail } from "@/features/menu/components/food-thumbnail";
 import {
   awaitingAcceptance,
   canCancelItem,
+  cancelIsWithdrawal,
   cancelNeedsApproval,
   canViewSession,
   groupDrafts,
@@ -423,6 +424,8 @@ export function ItemRow({
   const request = state.requests.find((r) => r.type === "CANCEL_ITEM" && r.itemId === item.id);
   const canCancel = session && canCancelItem(state, session, item) && request?.status !== "PENDING";
   const needsApproval = cancelNeedsApproval(item);
+  // The kitchen has not picked it up yet: one tap takes the dish back, no reason, and it leaves the list.
+  const withdrawable = cancelIsWithdrawal(item);
   const statusColor =
     item.status === "READY" || item.status === "SERVED"
       ? colors.success
@@ -501,7 +504,17 @@ export function ItemRow({
               {request.decisionNote ? ` · ${request.decisionNote}` : ""}
             </Text>
           )}
+          {canCancel && withdrawable && (
+            <Button
+              title="Hủy món"
+              accessibilityLabel={`Hủy ${item.quantity} phần ${item.name}, bếp chưa làm`}
+              size="sm"
+              variant="secondary"
+              onPress={() => act({ type: "request-cancel", sessionId: session.id, itemId: item.id })}
+            />
+          )}
           {canCancel &&
+            !withdrawable &&
             (cancelling ? (
               <View style={{ gap: 8 }}>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>

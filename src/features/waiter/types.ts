@@ -123,9 +123,10 @@ export type WaiterCommand =
     }
   | { type: "submit"; sessionId: string }
   | { type: "serve"; sessionId: string; itemId: string }
-  | { type: "request-cancel"; sessionId: string; itemId: string; reason: string }
+  | { type: "request-cancel"; sessionId: string; itemId: string; reason?: string }
   | { type: "request-priority"; sessionId: string; orderId: string; reason: string }
   | { type: "clean"; sessionId: string; confirmed: boolean }
+  | { type: "release-table"; sessionId: string }
   | { type: "accept-tables"; sessionIds: string[] }
   | { type: "serve-items"; itemIds: string[] }
   | { type: "clean-tables"; sessionIds: string[]; confirmed: boolean }

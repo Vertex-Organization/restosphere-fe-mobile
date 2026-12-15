@@ -19,6 +19,7 @@ const permissions: Record<WaiterCommand["type"], WaiterPermission> = {
   serve: "order.mark_served",
   clean: "table.mark_cleaned",
   "clean-tables": "table.mark_cleaned",
+  "release-table": "table.accept",
   "accept-tables": "table.accept",
   "serve-items": "order.mark_served",
   "read-notification": "table.read_assigned",
@@ -232,7 +233,7 @@ export function executeWaiterCommand(
     }
     case "request-cancel": {
       const item = sessionItems(state, session.id).find((i) => i.id === command.itemId);
-      const reason = command.reason.trim();
+      const reason = (command.reason ?? "").trim();
       if (!canOrder(state, session) || !item || !["PREPARING", "READY"].includes(item.status))
         throw new Error("Chỉ yêu cầu hủy món đang chế biến hoặc sẵn sàng.");
       if (reason.length < 5 || reason.length > 200)
@@ -273,7 +274,7 @@ export function executeWaiterCommand(
       const order = state.orders.find(
         (o) => o.id === command.orderId && o.sessionId === session.id,
       );
-      const reason = command.reason.trim();
+      const reason = (command.reason ?? "").trim();
       if (!canOrder(state, session) || !order)
         throw new Error("Không tìm thấy lượt gọi món đang phục vụ.");
       if (reason.length < 5 || reason.length > 200)

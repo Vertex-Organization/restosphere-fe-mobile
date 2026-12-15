@@ -23,6 +23,8 @@ export interface OrderItem {
   servedBy?: string;
   cancellationReason?: string;
   rejectionReason?: string;
+  /** Line comes from a booking's preorder. */
+  preorder?: boolean;
 }
 export interface DraftItem {
   id: string;

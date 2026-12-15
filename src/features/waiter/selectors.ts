@@ -275,6 +275,9 @@ export const canCancelItem = (state: ReceptionState, session: TableSession, item
   canOrder(state, session);
 /** Only a dish the guest already has needs a manager or cashier to approve its cancellation. */
 export const cancelNeedsApproval = (item: OrderItem) => item.status === "SERVED";
+/** Sent but not picked up by the kitchen: cancelling removes the dish outright, without a reason. */
+export const cancelIsWithdrawal = (item: OrderItem) =>
+  item.status === "SUBMITTED" && !item.preorder;
 export function paymentBlockReason(state: ReceptionState, session: TableSession) {
   if (!isOwner(state, session) || !canOrder(state, session))
     return "Lượt phục vụ không ở trạng thái có thể yêu cầu thanh toán.";

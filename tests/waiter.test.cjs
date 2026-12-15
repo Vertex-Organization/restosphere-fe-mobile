@@ -853,6 +853,13 @@ test("helping unlocks ordering but never cancelling or merging", () => {
   assert.equal(selectors.canChangeSession(helping, session), false);
 });
 
+test("a dish the kitchen has not picked up is withdrawn without a reason", () => {
+  assert.equal(selectors.cancelIsWithdrawal({ status: "SUBMITTED" }), true);
+  assert.equal(selectors.cancelIsWithdrawal({ status: "SUBMITTED", preorder: true }), false);
+  for (const status of ["PREPARING", "READY", "SERVED", "CANCELLED"])
+    assert.equal(selectors.cancelIsWithdrawal({ status }), false);
+});
+
 test("a merged group lists the same tables in the same order from any member", () => {
   const s = createMockState(now);
   const [first, second] = s.tableSessions.filter((x) => !x.closedAt);

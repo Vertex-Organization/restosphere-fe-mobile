@@ -50,7 +50,7 @@ import type { TableSession } from "../types";
 type ItemTab = "all" | "ready" | "other";
 
 type ServiceAction = {
-  id: "accept" | "cart" | "clean";
+  id: "accept" | "cart" | "clean" | "release";
   key: string;
   title: string;
   icon: IconName;
@@ -131,6 +131,7 @@ function TableDetail({ session }: { session: TableSession }) {
   const [selectedTab, setSelectedTab] = useState<ItemTab>();
   const [confirmItems, setConfirmItems] = useState<string[]>([]);
   const [servingAll, setServingAll] = useState(false);
+  const [releasing, setReleasing] = useState(false);
   // A merged group is one bill: one list of dishes, one cart, ordered on its representative table.
   const members = groupSessions(state, session);
   const scope = members;
@@ -220,6 +221,26 @@ function TableDetail({ session }: { session: TableSession }) {
         onPress: () => act({ type: "clean", sessionId: s.id, confirmed: true }),
       });
   }
+  // Guests left without ordering: no dish, no cart, nothing paid. The waiter frees the table; a
+  // bill with dishes (or a deposit, checked by the server) goes to the cashier instead.
+  const billableItems = items.filter(
+    (item) => !["REJECTED", "CANCELLED", "VOIDED"].includes(item.status),
+  );
+  if (
+    members.length === 1 &&
+    isOwner(state, focus) &&
+    !focus.closedAt &&
+    bill?.status !== "PAID" &&
+    !billableItems.length &&
+    !draftPortions
+  )
+    actions.push({
+      id: "release",
+      key: `release-${focus.id}`,
+      title: "Hủy bàn trống",
+      icon: "close-circle-outline",
+      onPress: () => setReleasing(true),
+    });
   const primary = actions.find((action) => action.id === step?.action);
   const more = actions.filter((action) => action !== primary);
 
@@ -388,6 +409,18 @@ function TableDetail({ session }: { session: TableSession }) {
         <Text style={ui.muted}>Bắt đầu lượt lúc {dateTimeLabel(session.handedOverAt)}</Text>
         <Text style={ui.muted}>Phụ trách: {owners.join(", ") || "Chưa tiếp nhận"}</Text>
       </Section>
+      {releasing && (
+        <ConfirmDialog
+          title="Hủy bàn trống"
+          message="Khách về mà chưa gọi món nào. Bàn sẽ được trả về trạng thái trống, không cần thu tiền."
+          confirmLabel="Hủy bàn"
+          onCancel={() => setReleasing(false)}
+          onConfirm={() => {
+            setReleasing(false);
+            act({ type: "release-table", sessionId: focus.id });
+          }}
+        />
+      )}
     </Screen>
   );
 }
