@@ -39,9 +39,25 @@ import {
   samePhoneOverlaps,
 } from "../rules";
 import type { IconName } from "@/components/ui/app-icon";
-import type { Reservation, ReservationInput } from "../types";
+import type { PreorderItem, Reservation, ReservationInput } from "../types";
 
 // Server field names shown beside their own input instead of the top banner.
+/** A confirmed booking may add preorder dishes until this long before arrival (server rule). */
+const ADD_CUTOFF_MINUTES = 120;
+
+function sumPreorder(lines: PreorderItem[]): PreorderItem[] {
+  const sums = new Map<string, PreorderItem>();
+  for (const { menuItemId, quantity, note } of lines) {
+    const seen = sums.get(menuItemId);
+    sums.set(menuItemId, {
+      menuItemId,
+      quantity: (seen?.quantity ?? 0) + quantity,
+      note: seen?.note || note,
+    });
+  }
+  return [...sums.values()];
+}
+
 const FIELDS = [
   "name",
   "phone",
@@ -128,14 +144,20 @@ function ReservationForm({
     [r?.notes, r?.specialRequests].filter((text) => !!text?.trim()).join("\n"),
   );
   // Dishes and email from the preorder sheet. A new or still pending booking may change its
-  // dishes (the deposit follows them); once confirmed the kitchen plans around the list.
-  const [preorder, setPreorder] = useState(r?.preorder ?? []);
+  // dishes (the deposit follows them). Once confirmed the kitchen plans around the list: dishes
+  // may only be added, until ADD_CUTOFF_MINUTES before arrival, and the deposit stays as is.
+  // A dish added later is a second line on the server, so lines are summed per dish here.
+  const [bookedDishes] = useState(() => sumPreorder(r?.preorder ?? []));
+  const [preorder, setPreorder] = useState(bookedDishes);
   const [email, setEmail] = useState(r?.email ?? "");
   const [menuOpen, setMenuOpen] = useState(false);
   const [sendMail, setSendMail] = useState(false);
-  const dishesLocked = !!r && r.status !== "PENDING";
+  const confirmed = r?.status === "CONFIRMED";
+  const addCutoff = r ? new Date(new Date(r.startsAt).getTime() - ADD_CUTOFF_MINUTES * 60000) : now;
+  const dishesLocked = !!r && r.status !== "PENDING" && !(confirmed && now < addCutoff);
   // A web booking not approved yet gets its deposit link when reception approves it.
-  const mailOnSave = sendMail && preorder.length > 0 && !(r && needsDepositApproval(r));
+  const mailOnSave =
+    sendMail && preorder.length > 0 && !confirmed && !(r && needsDepositApproval(r));
   const preorderTotal = preorder.reduce(
     (n, p) => n + p.quantity * (state.menuItems.find((m) => m.id === p.menuItemId)?.price ?? 0),
     0,
@@ -428,9 +450,11 @@ function ReservationForm({
         )}
         {dishesLocked ? (
           <Text style={ui.caption}>
-            {preorder.length
-              ? "Lịch đã xác nhận nên không đổi món đặt trước được: bếp đã chuẩn bị theo danh sách này."
-              : "Lịch này không đặt món trước."}
+            {confirmed
+              ? `Đã quá giờ thêm món đặt trước (${timeLabel(addCutoff)}). Khách muốn gọi thêm thì gọi tại bàn.`
+              : preorder.length
+                ? "Lịch này không đổi món đặt trước được nữa."
+                : "Lịch này không đặt món trước."}
           </Text>
         ) : (
           <>
@@ -445,7 +469,13 @@ function ReservationForm({
                 thu ngân nếu khách trả tiền mặt.
               </Text>
             )}
-            {!!r && (
+            {confirmed && (
+              <Text style={ui.caption}>
+                Lịch đã xác nhận chỉ thêm được món, không bớt món đã đặt. Thêm được đến{" "}
+                {timeLabel(addCutoff)}; món thêm tính vào bill, tiền cọc giữ nguyên.
+              </Text>
+            )}
+            {!!r && !confirmed && (
               <Text style={ui.caption}>
                 Đổi món thì tiền cọc được tính lại và link cọc cũ bị hủy. Bấm “Gửi mail” trong danh
                 sách món để gửi link mới cho khách khi lưu.
@@ -538,6 +568,10 @@ function ReservationForm({
         <PreorderSheet
           initialItems={preorder}
           initialEmail={email}
+          floor={
+            confirmed ? Object.fromEntries(bookedDishes.map((p) => [p.menuItemId, p.quantity])) : {}
+          }
+          canMail={!confirmed}
           onCancel={() => setMenuOpen(false)}
           onDone={(items, mail, send) => {
             setPreorder(items);

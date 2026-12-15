@@ -19,11 +19,17 @@ export const isEmail = (text: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(te
 export function PreorderSheet({
   initialItems,
   initialEmail,
+  floor = {},
+  canMail = true,
   onCancel,
   onDone,
 }: {
   initialItems: PreorderItem[];
   initialEmail: string;
+  /** A confirmed booking may only add: each dish keeps at least the quantity it has. */
+  floor?: Record<string, number>;
+  /** Hidden when there is no deposit link to send (a confirmed booking). */
+  canMail?: boolean;
   onCancel(): void;
   /** sendMail: the deposit link should go to the guest's email once the booking is saved. */
   onDone(items: PreorderItem[], email: string, sendMail: boolean): void;
@@ -63,7 +69,7 @@ export function PreorderSheet({
   const step = (id: string, by: number) =>
     setLines((current) => ({
       ...current,
-      [id]: Math.max(0, Math.min(99, (current[id] ?? 0) + by)),
+      [id]: Math.max(floor[id] ?? 0, Math.min(99, (current[id] ?? 0) + by)),
     }));
   function confirm(sendMail: boolean) {
     setTried(sendMail ? "mail" : "confirm");
@@ -107,9 +113,11 @@ export function PreorderSheet({
                 autoCorrect={false}
                 error={tried ? emailError(tried === "mail") || undefined : undefined}
               />
-              <Text style={ui.caption}>
-                Không bắt buộc. Cần khi bấm “Gửi mail” để gửi link thanh toán cọc cho khách.
-              </Text>
+              {canMail && (
+                <Text style={ui.caption}>
+                  Không bắt buộc. Cần khi bấm “Gửi mail” để gửi link thanh toán cọc cho khách.
+                </Text>
+              )}
               <SearchInput value={query} onChangeText={setQuery} placeholder="Tìm món…" compact />
               <ScrollView
                 horizontal
@@ -156,8 +164,14 @@ export function PreorderSheet({
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`Bớt ${item.name}`}
+                      accessibilityState={{ disabled: quantity <= (floor[item.id] ?? 0) }}
+                      disabled={quantity <= (floor[item.id] ?? 0)}
                       onPress={() => step(item.id, -1)}
-                      style={({ pressed }) => [styles.countBtn, pressed && styles.pressed]}
+                      style={({ pressed }) => [
+                        styles.countBtn,
+                        pressed && styles.pressed,
+                        quantity <= (floor[item.id] ?? 0) && { opacity: 0.35 },
+                      ]}
                     >
                       <AppIcon name="remove" size={18} color={colors.primary} />
                     </Pressable>
@@ -182,9 +196,11 @@ export function PreorderSheet({
             <Text style={styles.total}>{money(total)}</Text>
           </View>
           <View style={styles.buttons}>
-            <View style={{ flex: 1 }}>
-              <Button title="Gửi mail" variant="secondary" onPress={() => confirm(true)} />
-            </View>
+            {canMail && (
+              <View style={{ flex: 1 }}>
+                <Button title="Gửi mail" variant="secondary" onPress={() => confirm(true)} />
+              </View>
+            )}
             <View style={{ flex: 1 }}>
               <Button title="Xác nhận" onPress={() => confirm(false)} />
             </View>
