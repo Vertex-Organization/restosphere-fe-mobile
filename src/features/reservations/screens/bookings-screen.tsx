@@ -1,9 +1,10 @@
 import { useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   Animated,
   Easing,
   FlatList,
+  Modal,
   Pressable,
   StyleSheet,
   View,
@@ -84,8 +85,13 @@ export default function BookingsScreen() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [menuFade] = useState(() => new Animated.Value(0));
   // The status list drops open under the button with a short fade.
-  const toggleFilter = () => {
-    if (!filterOpen) {
+  const filterButton = useRef<ComponentRef<typeof View>>(null);
+  const { width: screenWidth } = useWindowDimensions();
+  const [anchor, setAnchor] = useState({ top: 0, right: 0 });
+  // The menu floats just under the square button, right edges lined up.
+  const openFilter = () =>
+    filterButton.current?.measureInWindow((x, y, w, h) => {
+      setAnchor({ top: y + h + 6, right: Math.max(8, screenWidth - (x + w)) });
       menuFade.setValue(0);
       Animated.timing(menuFade, {
         toValue: 1,
@@ -93,9 +99,8 @@ export default function BookingsScreen() {
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }).start();
-    }
-    setFilterOpen(!filterOpen);
-  };
+      setFilterOpen(true);
+    });
   const [direction, setDirection] = useState(1);
   const [enter] = useState(() => new Animated.Value(1));
   if (created !== shownCreated) {
@@ -138,12 +143,44 @@ export default function BookingsScreen() {
   return (
     <Screen tabbed scroll={false}>
       <View style={[ui.content, styles.head]}>
-        <SearchInput
-          compact
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Tên, SĐT, mã lịch…"
-        />
+        <View style={styles.searchRow}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <SearchInput
+              compact
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Tên, SĐT, mã lịch…"
+            />
+          </View>
+          <Pressable
+            ref={filterButton}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: filterOpen }}
+            accessibilityLabel={`Lọc theo trạng thái: ${filterLabel}, ${counts[filter]} lịch`}
+            onPress={openFilter}
+            style={({ pressed }) => [
+              styles.filterButton,
+              filter !== "ALL" && styles.filterButtonOn,
+              pressed && styles.pressed,
+            ]}
+          >
+            <AppIcon
+              name="funnel-outline"
+              size={20}
+              color={filter !== "ALL" ? colors.white : colors.primary}
+            />
+            {filter !== "ALL" && (
+              <View style={styles.filterBadge}>
+                <Text style={styles.filterBadgeText}>{counts[filter]}</Text>
+              </View>
+            )}
+          </Pressable>
+        </View>
+        {filter !== "ALL" && (
+          <Text style={styles.filterNote}>
+            Đang lọc: <Text style={styles.filterNoteValue}>{filterLabel}</Text>
+          </Text>
+        )}
       </View>
       <View style={[ui.content, styles.controls]}>
         <View style={styles.dayRow}>
@@ -183,68 +220,6 @@ export default function BookingsScreen() {
           </View>
           {day < today && todayButton}
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: filterOpen }}
-          accessibilityLabel={`Lọc theo trạng thái: ${filterLabel}, ${counts[filter]} lịch`}
-          onPress={toggleFilter}
-          style={({ pressed }) => [
-            styles.filterButton,
-            (filterOpen || filter !== "ALL") && styles.filterButtonOn,
-            pressed && styles.stepPressed,
-          ]}
-        >
-          <AppIcon name="funnel-outline" size={18} color={colors.primary} />
-          <Text style={styles.filterTitle}>Lọc</Text>
-          <View style={styles.filterValue}>
-            <Text style={styles.filterValueText}>{filterLabel}</Text>
-            <View style={styles.filterBadge}>
-              <Text style={styles.filterBadgeText}>{counts[filter]}</Text>
-            </View>
-            <AppIcon
-              name={filterOpen ? "chevron-up" : "chevron-down"}
-              size={16}
-              color={colors.muted}
-            />
-          </View>
-        </Pressable>
-        {filterOpen && (
-          <Animated.View style={[styles.filterMenu, { opacity: menuFade }]}>
-            {BOOKING_FILTERS.map((f, i) => {
-              const active = f.key === filter;
-              return (
-                <Pressable
-                  key={f.key}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  accessibilityLabel={`${f.label}, ${counts[f.key]} lịch`}
-                  onPress={() => {
-                    pick(f.key);
-                    setFilterOpen(false);
-                  }}
-                  style={({ pressed }) => [
-                    styles.filterRow,
-                    i > 0 && styles.filterRowLine,
-                    active && styles.filterRowOn,
-                    pressed && !active && { backgroundColor: colors.surface },
-                  ]}
-                >
-                  <AppIcon
-                    name="checkmark"
-                    size={18}
-                    color={active ? colors.primary : "transparent"}
-                  />
-                  <Text style={[styles.filterRowText, active && styles.filterRowTextOn]}>
-                    {f.label}
-                  </Text>
-                  <Text style={[styles.filterRowCount, !counts[f.key] && { color: colors.subtle }]}>
-                    {counts[f.key]}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </Animated.View>
-        )}
       </View>
       <Animated.View
         style={{
@@ -286,12 +261,61 @@ export default function BookingsScreen() {
           }
         />
       </Animated.View>
+      <Modal
+        visible={filterOpen}
+        transparent
+        animationType="none"
+        onRequestClose={() => setFilterOpen(false)}
+      >
+        <Pressable
+          accessibilityLabel="Đóng bộ lọc"
+          style={StyleSheet.absoluteFill}
+          onPress={() => setFilterOpen(false)}
+        />
+        <Animated.View
+          style={[styles.filterMenu, { top: anchor.top, right: anchor.right, opacity: menuFade }]}
+        >
+          {BOOKING_FILTERS.map((f, i) => {
+            const active = f.key === filter;
+            return (
+              <Pressable
+                key={f.key}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={`${f.label}, ${counts[f.key]} lịch`}
+                onPress={() => {
+                  pick(f.key);
+                  setFilterOpen(false);
+                }}
+                style={({ pressed }) => [
+                  styles.filterRow,
+                  i > 0 && styles.filterRowLine,
+                  active && styles.filterRowOn,
+                  pressed && !active && { backgroundColor: colors.surface },
+                ]}
+              >
+                <AppIcon
+                  name="checkmark"
+                  size={18}
+                  color={active ? colors.primary : "transparent"}
+                />
+                <Text style={[styles.filterRowText, active && styles.filterRowTextOn]}>
+                  {f.label}
+                </Text>
+                <Text style={[styles.filterRowCount, !counts[f.key] && { color: colors.subtle }]}>
+                  {counts[f.key]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </Animated.View>
+      </Modal>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  head: { paddingTop: 0, paddingBottom: 10, gap: 8, flexGrow: 0 },
+  head: { paddingTop: 0, paddingBottom: 10, gap: 6, flexGrow: 0 },
   controls: { paddingTop: 0, paddingBottom: 12, gap: 6, flexGrow: 0 },
   dayRow: { flexDirection: "row", alignItems: "stretch", gap: 8 },
   dayBar: {
@@ -321,50 +345,47 @@ const styles = StyleSheet.create({
   },
   todayCompact: { width: 46, paddingHorizontal: 0, justifyContent: "center" },
   todayText: { fontSize: 14, lineHeight: 18, fontFamily: fonts.bold, color: colors.white },
+  searchRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   filterButton: {
-    minHeight: 46,
-    flexDirection: "row",
+    width: 44,
+    height: 44,
     alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 12,
+    justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.control,
     backgroundColor: colors.white,
     boxShadow: shadows.card,
   },
-  filterButtonOn: { borderColor: colors.primaryBorder },
-  filterTitle: { fontSize: 14, lineHeight: 20, fontFamily: fonts.medium, color: colors.muted },
-  filterValue: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 8,
-  },
-  filterValueText: { fontSize: 15, lineHeight: 20, fontFamily: fonts.bold, color: colors.ink },
+  filterButtonOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  filterNote: { fontSize: 13, lineHeight: 18, fontFamily: fonts.regular, color: colors.muted },
+  filterNoteValue: { fontFamily: fonts.bold, color: colors.primary },
   filterBadge: {
-    minWidth: 24,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
+    position: "absolute",
+    top: 3,
+    right: 3,
+    minWidth: 18,
+    paddingHorizontal: 4,
     alignItems: "center",
     borderRadius: radius.badge,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.brandGold,
   },
   filterBadgeText: {
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 11,
+    lineHeight: 15,
     fontFamily: fonts.bold,
-    color: colors.white,
+    color: colors.ink,
     fontVariant: ["tabular-nums"],
   },
   filterMenu: {
+    position: "absolute",
+    width: 236,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.control,
     overflow: "hidden",
     backgroundColor: colors.white,
-    boxShadow: shadows.card,
+    boxShadow: "0 8px 24px rgba(22, 50, 59, 0.14)",
   },
   filterRow: {
     minHeight: 44,
