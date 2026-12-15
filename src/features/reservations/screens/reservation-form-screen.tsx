@@ -138,7 +138,6 @@ function ReservationForm({
     picked.setHours(current.getHours(), current.getMinutes());
     return Number.isFinite(picked.getTime()) && dayKey(picked) === bookingDate ? picked : current;
   });
-  const startOfToday = new Date(`${dayKey(now)}T00:00:00`);
   const [name, setName] = useState(r?.customer.name ?? "");
   const [phone, setPhone] = useState(r?.customer.phone ?? "");
   const [date, setDate] = useState(initial);
@@ -399,22 +398,11 @@ function ReservationForm({
         {/* Small phones (and iOS, see stackWhen) stack the two so neither is ever cut. */}
         <View style={[styles.pair, stackWhen && styles.stack]}>
           <View style={stackWhen ? undefined : { flex: 1, minWidth: 0 }}>
-            <DateField
-              label="Ngày *"
-              value={date}
-              onChange={pickDate}
-              minimumDate={r ? undefined : startOfToday}
-            />
+            {/* No min/max on the wheels: staff pick freely, the choice is checked once made. */}
+            <DateField label="Ngày *" value={date} onChange={pickDate} />
           </View>
           <View style={stackWhen ? undefined : styles.time}>
-            {/* Today's times already past are greyed out in the wheel. */}
-            <DateField
-              label="Giờ *"
-              mode="time"
-              value={date}
-              onChange={pickDate}
-              minimumDate={dayKey(date) === dayKey(now) ? new Date(now) : undefined}
-            />
+            <DateField label="Giờ *" mode="time" value={date} onChange={pickDate} />
           </View>
         </View>
         <Text style={[ui.caption, { color: colors.primary, fontFamily: fonts.medium }]}>
