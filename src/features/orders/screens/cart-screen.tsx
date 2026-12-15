@@ -29,10 +29,11 @@ function DraftNote({
 }) {
   const [text, setText] = useState(note);
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: 6 }}>
       <Field
         label={`Ghi chú ${name}`}
-        placeholder="Ít cay, không hành, ít đá…"
+        hideLabel
+        placeholder="Ghi chú cho món"
         multiline
         maxLength={300}
         value={text}
@@ -168,7 +169,7 @@ export default function CartScreen() {
               <Message>Món hết hoặc ngừng bán. Xóa món để gửi bếp.</Message>
             )}
             {expanded && (
-              <View style={{ gap: 8 }}>
+              <View style={{ gap: 6 }}>
                 <View style={ui.row}>
                   <Button
                     title="−"
@@ -187,15 +188,6 @@ export default function CartScreen() {
                     disabled={!editable || draft.quantity >= 99 || menu.status !== "AVAILABLE"}
                     onPress={() => adjustDraft(draft, 1)}
                   />
-                  {!draft.preorder && (
-                    <Button
-                      title="Xóa món"
-                      accessibilityLabel={`Xóa ${menu.name} khỏi giỏ`}
-                      variant="danger"
-                      disabled={!editable}
-                      onPress={() => adjustDraft(draft, "remove")}
-                    />
-                  )}
                 </View>
                 {draft.preorder && (
                   <View style={{ gap: 8 }}>
