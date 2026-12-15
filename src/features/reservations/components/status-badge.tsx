@@ -20,12 +20,20 @@ export function statusTone(status: ReservationStatus | TableStatus) {
     return { ink: colors.info, background: colors.infoSoft };
   return { ink: colors.muted, background: colors.background };
 }
-export function StatusBadge({ status }: { status: ReservationStatus | TableStatus }) {
+export function StatusBadge({
+  status,
+  label: override,
+}: {
+  status: ReservationStatus | TableStatus;
+  /** Replaces the status name, e.g. "Chờ cọc" for a PENDING booking waiting for its deposit. */
+  label?: string;
+}) {
   const tone = statusTone(status);
   const label =
-    status in STATUS_LABELS
+    override ??
+    (status in STATUS_LABELS
       ? STATUS_LABELS[status as ReservationStatus]
-      : TABLE_LABELS[status as TableStatus];
+      : TABLE_LABELS[status as TableStatus]);
   const icon: IconName = ["AVAILABLE", "COMPLETED"].includes(status)
     ? "checkmark-circle-outline"
     : ["ARRIVED", "SEATED", "OCCUPIED"].includes(status)

@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
-import { Animated, Easing, Linking, Modal, Pressable, Share, StyleSheet, View } from "react-native";
+import { Animated, Easing, Linking, Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/text";
 import { PaymentQr } from "@/components/ui/payment-qr";
@@ -385,18 +385,23 @@ export default function ReservationDetailScreen() {
                       size={168}
                       value={r.deposit.payos.qrCode || r.deposit.payos.checkoutUrl}
                     />
-                    <Button
-                      title="Gửi link cho khách (Zalo / SMS)"
-                      onPress={async () => {
-                        try {
-                          await Share.share({
-                            message: `Thanh toán cọc đặt bàn ${r.code}: ${r.deposit!.payos!.checkoutUrl}`,
-                          });
-                        } catch (e) {
-                          fail(e);
-                        }
-                      }}
-                    />
+                    {r.email ? (
+                      <Button
+                        title="Gửi lại link qua email"
+                        disabled={busy}
+                        onPress={async () => {
+                          try {
+                            await run({ type: "deposit-link", id: r.id, mail: true });
+                          } catch (e) {
+                            fail(e);
+                          }
+                        }}
+                      />
+                    ) : (
+                      <Text style={ui.caption}>
+                        Lịch chưa có email khách. Sửa thông tin để thêm email rồi gửi lại link.
+                      </Text>
+                    )}
                     <View style={styles.pair}>
                       <View style={{ flex: 1 }}>
                         <Button

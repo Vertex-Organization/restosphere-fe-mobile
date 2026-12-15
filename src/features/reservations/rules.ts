@@ -1,4 +1,5 @@
 import { isReceptionist } from "../auth/roles";
+import { STATUS_LABELS } from "./labels";
 import type { Role } from "../auth/types";
 import type { RestaurantTable } from "../tables/types";
 import { addMinutes, dayKey, lateMinutes } from "../../utils/dates";
@@ -286,6 +287,9 @@ export const depositApprovalText = (r: Reservation, table?: string | null) =>
   `Duyệt ${r.code}, giữ bàn ${table || "phù hợp"} và gửi email link cọc ` +
   `${(r.deposit?.amount ?? 0).toLocaleString("vi-VN")}đ cho khách? ` +
   "Lịch tự xác nhận khi khách chuyển đủ cọc.";
+/** PENDING reads "Chờ cọc" once the deposit was asked for; the server status stays PENDING. */
+export const statusLabelOf = (r: Reservation) =>
+  awaitingDepositPayment(r) ? "Chờ cọc" : STATUS_LABELS[r.status];
 /** Approved (or a phone booking) and waiting for the guest's money: confirming is blocked. */
 export const awaitingDepositPayment = (r: Reservation) =>
   r.status === "PENDING" && !!r.deposit && !r.deposit.paidAt && !!r.deposit.dueAt;

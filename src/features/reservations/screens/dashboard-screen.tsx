@@ -20,14 +20,15 @@ import {
 } from "../rules";
 import type { Reservation } from "../types";
 
-type Tab = "pending" | "arrivals";
+type Tab = "pending" | "deposit" | "arrivals";
 const WEEKDAYS = ["Chủ nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
 const two = (n: number) => String(n).padStart(2, "0");
 /** e.g. "Thứ Ba, 15/12/2026": shown only, not a filter. */
 const todayLabel = (d: Date) =>
   `${WEEKDAYS[d.getDay()]}, ${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()}`;
 const TABS: { key: Tab; label: string }[] = [
-  { key: "pending", label: "Chờ xác nhận" },
+  { key: "pending", label: "Chờ duyệt" },
+  { key: "deposit", label: "Chờ cọc" },
   { key: "arrivals", label: "Sắp đến" },
 ];
 /** A pending booking can be confirmed here unless the guest still owes a requested deposit. */
@@ -43,11 +44,18 @@ export default function DashboardScreen() {
   const [enter] = useState(() => new Animated.Value(1));
   const [direction, setDirection] = useState(1);
 
-  const pending = pendingQueue(state);
+  const queue = pendingQueue(state);
+  // Approved bookings waiting for the guest's deposit get their own tab.
+  const pending = queue.filter((r) => !awaitingDepositPayment(r));
+  const deposits = queue.filter(awaitingDepositPayment);
   const arrivals = arrivalQueue(state, now);
   const ready = pending.filter(confirmable);
-  const list = tab === "pending" ? pending : arrivals;
-  const counts: Record<Tab, number> = { pending: pending.length, arrivals: arrivals.length };
+  const list = tab === "pending" ? pending : tab === "deposit" ? deposits : arrivals;
+  const counts: Record<Tab, number> = {
+    pending: pending.length,
+    deposit: deposits.length,
+    arrivals: arrivals.length,
+  };
 
   // Switching tabs slides the underline and brings the new list in from the side it lies on.
   const switchTo = (next: Tab) => {
@@ -144,7 +152,12 @@ export default function DashboardScreen() {
                   accessibilityState={{ selected: active }}
                   accessibilityLabel={`${t.label}, ${counts[t.key]} lịch`}
                   onPress={() => switchTo(t.key)}
-                  style={({ pressed }) => [styles.tab, pressed && { opacity: 0.6 }]}
+                  style={({ pressed }) => [
+                    styles.tab,
+                    // Three tabs on a narrow phone: the count goes under the label, never wraps.
+                    tabWidth > 0 && tabWidth < 124 && styles.tabStacked,
+                    pressed && { opacity: 0.6 },
+                  ]}
                 >
                   <Text style={[styles.tabText, active && styles.tabTextActive]}>{t.label}</Text>
                   <View style={[styles.count, active && styles.countActive]}>
@@ -187,9 +200,9 @@ export default function DashboardScreen() {
               <ReservationListItem
                 reservation={r}
                 compact
-                showDate={tab === "pending"}
+                showDate={tab !== "arrivals"}
                 trailing={
-                  tab === "pending" ? (
+                  tab !== "arrivals" ? (
                     confirmable(r) ? (
                       <Button
                         title={needsDepositApproval(r) ? "Duyệt" : "Xác nhận"}
@@ -228,11 +241,19 @@ export default function DashboardScreen() {
           ListEmptyComponent={
             <View>
               <EmptyState
-                title={tab === "pending" ? "Không có lịch chờ xác nhận" : "Chưa có khách sắp đến"}
+                title={
+                  tab === "pending"
+                    ? "Không có lịch chờ duyệt"
+                    : tab === "deposit"
+                      ? "Không có lịch chờ cọc"
+                      : "Chưa có khách sắp đến"
+                }
                 description={
                   tab === "pending"
                     ? "Lịch khách đặt trên web sẽ hiện ở đây để xác nhận."
-                    : "Lịch đã xác nhận của hôm nay sẽ hiện ở đây theo giờ đến."
+                    : tab === "deposit"
+                      ? "Lịch đã duyệt và đã gửi link cọc, chờ khách chuyển tiền."
+                      : "Lịch đã xác nhận của hôm nay sẽ hiện ở đây theo giờ đến."
                 }
               />
             </View>
@@ -295,6 +316,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 8,
   },
+  tabStacked: { flexDirection: "column", gap: 2, paddingVertical: 6 },
   tabText: { fontSize: 15, lineHeight: 20, fontFamily: fonts.bold, color: colors.ink },
   tabTextActive: { color: colors.white },
   count: {

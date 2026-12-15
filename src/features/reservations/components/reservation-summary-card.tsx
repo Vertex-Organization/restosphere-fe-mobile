@@ -4,7 +4,7 @@ import { Text } from "@/components/ui/text";
 import { AppIcon, ui } from "@/components/ui";
 import { colors, fonts, radius } from "@/theme";
 import { dateLabel, dateTimeLabel, timeLabel } from "@/utils/dates";
-import { summarizeGuestChanges, type ChangedValue } from "../rules";
+import { statusLabelOf, summarizeGuestChanges, type ChangedValue } from "../rules";
 import type { Reservation } from "../types";
 import { StatusBadge } from "./status-badge";
 
@@ -138,7 +138,7 @@ export function ReservationSummaryCard({
           </Text>
           <Text style={styles.code}>{r.code}</Text>
         </View>
-        <StatusBadge status={r.status} />
+        <StatusBadge status={r.status} label={statusLabelOf(r)} />
       </View>
       {changes && (
         <View

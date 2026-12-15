@@ -5,8 +5,13 @@ import { useApp } from "@/store/app-store";
 import { colors, fonts, radius, typography } from "@/theme";
 import { addMinutes, dateTimeLabel, dayKey, lateMinutes, timeLabel } from "@/utils/dates";
 import { useOpenInStack } from "../hooks/use-open-in-stack";
-import { STATUS_LABELS } from "../labels";
-import { guestChanges, reservationTableIds, samePhoneOverlaps, tableCodes } from "../rules";
+import {
+  guestChanges,
+  reservationTableIds,
+  samePhoneOverlaps,
+  statusLabelOf,
+  tableCodes,
+} from "../rules";
 import type { Reservation } from "../types";
 import { SourceTag, StatusBadge, statusTone } from "./status-badge";
 
@@ -56,7 +61,7 @@ export function ReservationListItem({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${r.code}, ${r.customer.name}, ${STATUS_LABELS[r.status]}`}
+        accessibilityLabel={`${r.code}, ${r.customer.name}, ${statusLabelOf(r)}`}
         onPress={onPress ?? (() => openInStack("reservations/[id]", r.id))}
         style={({ pressed }) => ({
           flex: compact ? 1 : undefined,
@@ -81,7 +86,7 @@ export function ReservationListItem({
               </Text>
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <Text style={[ui.caption, { color: tone.ink }]}>{STATUS_LABELS[r.status]}</Text>
+              <Text style={[ui.caption, { color: tone.ink }]}>{statusLabelOf(r)}</Text>
               <SourceTag source={r.source} small />
             </View>
           </>
@@ -131,7 +136,7 @@ export function ReservationListItem({
             }}
           >
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <StatusBadge status={r.status} />
+              <StatusBadge status={r.status} label={statusLabelOf(r)} />
               <SourceTag source={r.source} />
               {justCreated && (
                 <Text style={[ui.caption, { color: colors.primary, fontFamily: fonts.medium }]}>
