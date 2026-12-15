@@ -3,10 +3,18 @@ import { Text } from "@/components/ui/text";
 import { AppIcon, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { colors, fonts, radius, typography } from "@/theme";
-import { addMinutes, dateTimeLabel, dayKey, lateMinutes, timeLabel } from "@/utils/dates";
+import {
+  addMinutes,
+  dateLabel,
+  dateTimeLabel,
+  dayKey,
+  lateMinutes,
+  timeLabel,
+} from "@/utils/dates";
 import { useOpenInStack } from "../hooks/use-open-in-stack";
 import {
   awaitingDepositPayment,
+  closedEvent,
   guestChanges,
   reservationTableIds,
   samePhoneOverlaps,
@@ -42,6 +50,7 @@ export function ReservationListItem({
     ? { ink: colors.info, background: colors.infoSoft }
     : statusTone(r.status);
   const tableIds = reservationTableIds(r);
+  const closed = closedEvent(r);
   // Only worth flagging while the booking is still ahead of reception.
   const lastChange = ["PENDING", "CONFIRMED"].includes(r.status) ? guestChanges(r)[0] : undefined;
   const duplicates = ["PENDING", "CONFIRMED", "ARRIVED"].includes(r.status)
@@ -143,6 +152,11 @@ export function ReservationListItem({
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <StatusBadge status={r.status} label={statusLabelOf(r)} />
               <SourceTag source={r.source} />
+              {!!closed && (
+                <Text style={[ui.caption, { fontVariant: ["tabular-nums"] }]}>
+                  lúc {timeLabel(closed.at)} · {dateLabel(closed.at).slice(0, -5)}
+                </Text>
+              )}
               {justCreated && (
                 <Text style={[ui.caption, { color: colors.primary, fontFamily: fonts.medium }]}>
                   Vừa tạo

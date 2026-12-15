@@ -497,6 +497,21 @@ export function arrivalQueue(state: ReceptionState, now = new Date()) {
 }
 /** Cancellations the system makes on the restaurant's side, not the guest's. */
 const SYSTEM_CANCEL_REASONS = ["Quá giờ chưa xác nhận", "Quá hạn chuyển tiền cọc"];
+const CLOSING_ACTIONS: Partial<Record<Reservation["status"], string>> = {
+  CANCELLED: "cancel",
+  REJECTED: "reject",
+  NO_SHOW: "no-show",
+};
+/** When a cancelled, rejected or no-show booking was closed, and the reason typed with it. */
+export function closedEvent(r: Reservation): { at: string; reason?: string } | null {
+  const action = CLOSING_ACTIONS[r.status];
+  if (!action) return null;
+  const entry = [...r.history].reverse().find((h) => h.action === action);
+  if (!entry) return null;
+  // History reads "<label>: <reason>"; a bare label has no reason.
+  const split = entry.text.indexOf(": ");
+  return { at: entry.at, reason: split >= 0 ? entry.text.slice(split + 2) : undefined };
+}
 /** A cancelled booking the guest called off themselves (not staff, not the system). */
 export function cancelledByGuest(r: Reservation): boolean {
   if (r.status !== "CANCELLED") return false;
