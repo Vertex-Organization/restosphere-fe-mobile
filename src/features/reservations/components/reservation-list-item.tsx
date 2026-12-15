@@ -97,7 +97,7 @@ export function ReservationListItem({
       >
         {compact ? (
           <>
-            <Text style={[ui.label, { fontFamily: fonts.medium }]} numberOfLines={2}>
+            <Text style={[ui.label, { fontFamily: fonts.bold }]} numberOfLines={2}>
               {r.customer.name}
             </Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
@@ -138,7 +138,7 @@ export function ReservationListItem({
             <View style={{ width: 1, alignSelf: "stretch", backgroundColor: colors.border }} />
             <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
               <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-                <Text style={[ui.text, { fontFamily: fonts.medium, flex: 1 }]}>
+                <Text style={[ui.text, { fontFamily: fonts.bold, flex: 1 }]}>
                   {r.customer.name}
                 </Text>
                 <AppIcon name="chevron-forward" size={16} color={colors.subtle} />
