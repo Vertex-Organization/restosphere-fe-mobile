@@ -415,7 +415,9 @@ const styles = StyleSheet.create({
     color: colors.ink,
   },
   pressed: { transform: [{ scale: 0.96 }] },
-  listContent: { paddingTop: 0, gap: 0, paddingBottom: 120 },
+  // paddingTop 1 offsets the header's marginTop -1: a native sticky header at y < 0
+  // makes ScrollView build a non-monotonic inputRange and crash.
+  listContent: { paddingTop: 1, gap: 0, paddingBottom: 120 },
   sectionHead: {
     flexDirection: "row",
     alignItems: "baseline",
