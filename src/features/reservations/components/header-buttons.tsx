@@ -1,11 +1,15 @@
 import { router, useNavigation } from "expo-router";
 import { useEffect, useState } from "react";
-import { Platform, Pressable } from "react-native";
+import { Platform, Pressable, useWindowDimensions } from "react-native";
 import { Text } from "@/components/ui/text";
 import { AppIcon, type IconName } from "@/components/ui";
 import { colors, fonts, radius } from "@/theme";
 
 type StackState = { routes: { key: string }[] } | undefined;
+
+// Below this width a labelled pill on each side squeezes the centred title off-centre (and
+// into the right pill), so both buttons shrink to round icons.
+const LABEL_MIN_WIDTH = 480;
 
 // White pill used for the reception header's back and home buttons.
 export function HeaderPill({
@@ -19,6 +23,7 @@ export function HeaderPill({
   accessibilityLabel: string;
   onPress(): void;
 }) {
+  const withLabel = useWindowDimensions().width >= LABEL_MIN_WIDTH;
   return (
     <Pressable
       accessibilityRole="button"
@@ -27,10 +32,12 @@ export function HeaderPill({
       hitSlop={4}
       style={({ pressed }) => ({
         minHeight: 36,
+        minWidth: 36,
         flexDirection: "row",
         alignItems: "center",
+        justifyContent: "center",
         gap: 4,
-        paddingHorizontal: 10,
+        paddingHorizontal: withLabel ? 10 : 0,
         borderRadius: radius.full,
         borderWidth: 1,
         borderColor: colors.border,
@@ -40,9 +47,11 @@ export function HeaderPill({
       })}
     >
       <AppIcon name={icon} size={17} color={colors.ink} />
-      <Text style={{ fontSize: 13, lineHeight: 18, fontFamily: fonts.medium, color: colors.ink }}>
-        {label}
-      </Text>
+      {withLabel && (
+        <Text style={{ fontSize: 13, lineHeight: 18, fontFamily: fonts.medium, color: colors.ink }}>
+          {label}
+        </Text>
+      )}
     </Pressable>
   );
 }
