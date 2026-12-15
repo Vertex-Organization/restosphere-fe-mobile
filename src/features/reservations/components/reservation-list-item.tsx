@@ -116,7 +116,6 @@ export function ReservationListItem({
               >
                 {timeLabel(r.startsAt)}
               </Text>
-              <Text style={ui.caption}>{r.duration} phút</Text>
             </View>
             <View style={{ width: 1, alignSelf: "stretch", backgroundColor: colors.border }} />
             <View style={{ flex: 1, minWidth: 0, gap: 4 }}>

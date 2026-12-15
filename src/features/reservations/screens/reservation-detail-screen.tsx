@@ -17,7 +17,7 @@ import {
 } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { colors, fonts, radius } from "@/theme";
-import { dateTimeLabel, durationLabel, timeLabel } from "@/utils/dates";
+import { dateTimeLabel, timeLabel } from "@/utils/dates";
 import { HomeButton } from "../components/header-buttons";
 import { ReservationSummaryCard } from "../components/reservation-summary-card";
 import { useOpenInStack } from "../hooks/use-open-in-stack";
@@ -452,7 +452,6 @@ export default function ReservationDetailScreen() {
             label="Số khách"
             value={r.actualGuests ? `${r.actualGuests} khách` : "Chưa đến"}
           />
-          <InfoRow label="Thời lượng dự kiến" value={durationLabel(r.duration)} />
           {tables.length ? (
             tables.map((t, index) => (
               <InfoRow
