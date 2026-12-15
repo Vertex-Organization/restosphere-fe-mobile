@@ -80,13 +80,16 @@ const SOURCE_ICONS: Record<ReservationSource, IconName> = {
 export function SourceTag({
   source,
   small = false,
+  label,
 }: {
   source: ReservationSource;
   small?: boolean;
+  /** A longer wording ("Khách tự đặt") where there is room; the list keeps the short tag. */
+  label?: string;
 }) {
   return (
     <View
-      accessibilityLabel={`Nguồn: ${SOURCE_TAGS[source]}`}
+      accessibilityLabel={`Nguồn: ${label ?? SOURCE_TAGS[source]}`}
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -102,7 +105,7 @@ export function SourceTag({
     >
       <AppIcon name={SOURCE_ICONS[source]} size={small ? 12 : 13} color={colors.muted} />
       <Text style={[ui.caption, { fontFamily: fonts.medium, color: colors.muted }]}>
-        {SOURCE_TAGS[source]}
+        {label ?? SOURCE_TAGS[source]}
       </Text>
     </View>
   );

@@ -21,6 +21,8 @@ import { colors, fonts, radius } from "@/theme";
 import { dayKey, shiftDay, timeLabel } from "@/utils/dates";
 import { BookingTableCard } from "../components/booking-table-card";
 import { PreorderSheet } from "../components/preorder-sheet";
+import { SourceTag } from "../components/status-badge";
+import { SOURCE_ORIGINS } from "../labels";
 import {
   bookingDay,
   closedDayMessage,
@@ -336,6 +338,7 @@ function ReservationForm({
             ? `${r.code} · ${r.customer.name}`
             : "Khách gọi điện hoặc đặt tại quầy · lịch được xác nhận ngay khi lưu."}
         </Text>
+        {!!r && <SourceTag source={r.source} label={SOURCE_ORIGINS[r.source]} />}
       </View>
 
       <View style={[ui.panel, styles.block]}>

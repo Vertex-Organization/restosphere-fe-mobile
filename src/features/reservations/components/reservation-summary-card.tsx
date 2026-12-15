@@ -5,8 +5,9 @@ import { AppIcon, ui } from "@/components/ui";
 import { colors, fonts, radius } from "@/theme";
 import { dateLabel, dateTimeLabel, timeLabel } from "@/utils/dates";
 import { closedEvent, statusLabelOf, summarizeGuestChanges, type ChangedValue } from "../rules";
+import { SOURCE_ORIGINS } from "../labels";
 import type { Reservation } from "../types";
-import { StatusBadge } from "./status-badge";
+import { SourceTag, StatusBadge } from "./status-badge";
 
 const CLOSED_VERB: Partial<Record<Reservation["status"], string>> = {
   CANCELLED: "Đã hủy",
@@ -144,6 +145,9 @@ export function ReservationSummaryCard({
             {r.customer.name}
           </Text>
           <Text style={styles.code}>{r.code}</Text>
+          <View style={{ marginTop: 4 }}>
+            <SourceTag source={r.source} label={SOURCE_ORIGINS[r.source]} />
+          </View>
         </View>
         <StatusBadge status={r.status} label={statusLabelOf(r)} />
       </View>

@@ -15,6 +15,12 @@ export const SOURCE_LABELS = {
   WALK_IN: "Lễ tân tạo",
 } as const;
 /** Short source names for list tags. */
+/** Who made the booking, spelled out on the detail and edit screens. */
+export const SOURCE_ORIGINS = {
+  WEB: "Khách tự đặt",
+  PHONE: "Lễ tân tạo",
+  WALK_IN: "Lễ tân tạo",
+} as const;
 export const SOURCE_TAGS = {
   WEB: "Web",
   PHONE: "Lễ tân",
