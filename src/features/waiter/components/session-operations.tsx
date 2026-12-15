@@ -133,7 +133,9 @@ export function SessionOperations({ session }: { session: TableSession }) {
       item,
       sequence: state.orders.find((o) => o.id === item.orderId)?.sequence,
     }));
-  const nameCount = (name: string) => splitRows.filter((row) => row.item.name === name).length;
+  // Same dish by menu id, so a dish renamed mid-service is still one dish.
+  const dishCount = (menuItemId: string) =>
+    splitRows.filter((row) => row.item.menuItemId === menuItemId).length;
   const pickedPortions = pickedList.reduce((n, p) => n + p.quantity, 0);
   const available = state.tables.filter(
     (t) =>
@@ -412,7 +414,7 @@ export function SessionOperations({ session }: { session: TableSession }) {
                       {i.name}{" "}
                       <Text style={ui.muted}>
                         ×{i.quantity}
-                        {sequence != null && nameCount(i.name) > 1 ? ` · lần gọi ${sequence}` : ""}
+                        {sequence != null && dishCount(i.menuItemId) > 1 ? ` · lần gọi ${sequence}` : ""}
                       </Text>
                     </Text>
                     {checked && splittable && (
