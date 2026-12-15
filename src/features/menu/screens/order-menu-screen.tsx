@@ -19,6 +19,8 @@ import { normalizeSearch } from "@/utils/search";
 import { canOrder, groupTitle, money, sessionDrafts } from "@/features/waiter/selectors";
 import {
   MissingSession,
+  NOTE_MAX_LENGTH,
+  NoteCounter,
   SessionHeading,
   openServiceScreen,
   useServiceSession,
@@ -155,7 +157,8 @@ export default function OrderMenuScreen({ browse = false }: { browse?: boolean }
             placeholder="Ít cay, không hành, ít đá…"
             multiline
             autoFocus
-            maxLength={300}
+            maxLength={NOTE_MAX_LENGTH}
+            trailing={<NoteCounter length={note.length} />}
             value={note}
             onChangeText={setNote}
           />

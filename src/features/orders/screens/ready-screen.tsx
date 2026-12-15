@@ -197,7 +197,11 @@ function ReadyBlock({ block, now, act }: { block: Block; now: Date; act: Act }) 
                     <Text style={[ui.label, { fontFamily: fonts.medium }]}>
                       {row.quantity} × {row.name}
                     </Text>
-                    {!!row.notes.length && <Text style={ui.caption}>{row.notes.join(", ")}</Text>}
+                    {!!row.notes.length && (
+                      <Text style={ui.caption} numberOfLines={2} ellipsizeMode="tail">
+                        {row.notes.join(", ")}
+                      </Text>
+                    )}
                     {!!row.readyAt && (
                       <Text
                         style={[

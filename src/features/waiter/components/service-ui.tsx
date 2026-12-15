@@ -470,7 +470,11 @@ export function ItemRow({
               {item.quantity} × {item.name}
             </Text>
             <Text style={[ui.caption, { color: statusColor }]}>{ITEM_LABELS[item.status]}</Text>
-            {!!item.note && <Text style={ui.caption}>{item.note}</Text>}
+            {!!item.note && (
+              <Text style={ui.caption} numberOfLines={2} ellipsizeMode="tail">
+                {item.note}
+              </Text>
+            )}
           </View>
           <AppIcon name={expanded ? "chevron-up" : "chevron-down"} size={14} color={colors.muted} />
         </Pressable>
@@ -579,6 +583,21 @@ export function ItemRow({
     </View>
   );
 }
+/** Longest note a dish may carry; the kitchen ticket cannot show more. */
+export const NOTE_MAX_LENGTH = 120;
+
+/** Small "n/120" counter that sits next to a note input. */
+export function NoteCounter({ length }: { length: number }) {
+  return (
+    <Text
+      accessibilityLabel={`${length} trên ${NOTE_MAX_LENGTH} ký tự`}
+      style={[ui.caption, { alignSelf: "flex-end", padding: 8, color: colors.muted }]}
+    >
+      {length}/{NOTE_MAX_LENGTH}
+    </Text>
+  );
+}
+
 export function AmountRow({ label, amount }: { label: string; amount: number }) {
   return (
     <View style={[ui.row, { justifyContent: "space-between", paddingVertical: 10 }]}>

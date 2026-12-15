@@ -10,6 +10,8 @@ import { colors, fonts, radius } from "@/theme";
 import { canOrder, groupTitle, money, sessionDrafts } from "@/features/waiter/selectors";
 import {
   MissingSession,
+  NOTE_MAX_LENGTH,
+  NoteCounter,
   SessionHeading,
   openServiceScreen,
   useServiceSession,
@@ -35,7 +37,8 @@ function DraftNote({
         hideLabel
         placeholder="Ghi chú cho món"
         multiline
-        maxLength={300}
+        maxLength={NOTE_MAX_LENGTH}
+        trailing={<NoteCounter length={text.length} />}
         value={text}
         editable={editable}
         onChangeText={setText}
@@ -158,7 +161,11 @@ export default function CartScreen() {
                 <Text style={[ui.label, { fontFamily: fonts.medium }]}>
                   {draft.quantity} × {menu.name}
                 </Text>
-                {!!draft.note && <Text style={ui.caption}>{draft.note}</Text>}
+                {!!draft.note && (
+                  <Text style={ui.caption} numberOfLines={2} ellipsizeMode="tail">
+                    {draft.note}
+                  </Text>
+                )}
               </View>
               <Text style={[ui.caption, { color: colors.primary, maxWidth: "34%" }]}>
                 {money(menu.price * draft.quantity)}
