@@ -331,6 +331,28 @@ export function openingHoursError(
   if (m < open && close > 1440) m += 1440;
   if (m < open || (walkIn ? m + 1 : m + duration) > close)
     return `Nhà hàng mở ${hhmm(open)}–${hhmm(close)}; giờ đến + thời lượng phải nằm trong giờ mở cửa.`;
+  const last = lastArrivalMinutes(settings);
+  if (!walkIn && last != null && m > last)
+    return `Giờ đến muộn nhất là ${hhmm(last)}, giống đặt bàn trên web.`;
+}
+/**
+ * Latest bookable arrival, in minutes from the opening day's midnight: one sitting before closing,
+ * like a web booking (21:30 when closing 23:30).
+ */
+export function lastArrivalMinutes(settings?: ReservationSettings): number | undefined {
+  const open = settings?.openMinutes,
+    close = settings?.closeMinutes;
+  if (open == null || close == null) return;
+  return close - SITTING_MINUTES;
+}
+/** Hours a booking can start in (opening hour to the last arrival), for the time wheel. */
+export function bookingHours(settings?: ReservationSettings): number[] | undefined {
+  const open = settings?.openMinutes,
+    last = lastArrivalMinutes(settings);
+  if (open == null || last == null || last < open) return;
+  const hours: number[] = [];
+  for (let h = Math.floor(open / 60); h <= Math.floor(last / 60); h++) hours.push(h % 24);
+  return hours;
 }
 export function canMarkNoShow(
   r: Reservation,

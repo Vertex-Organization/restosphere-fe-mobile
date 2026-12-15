@@ -2,7 +2,7 @@ import { useRef, type CSSProperties } from "react";
 import { View } from "react-native";
 import { colors, fonts, radius } from "@/theme";
 import { dayKey, timeLabel } from "@/utils/dates";
-import type { DateFieldProps } from "./date-field";
+import type { DateFieldProps, DatePickerPanelProps } from "./date-field";
 import { ui } from "./styles";
 import { Text } from "./text";
 
@@ -138,4 +138,9 @@ export function DateField({
       {!!hint && <Text style={ui.muted}>{hint}</Text>}
     </View>
   );
+}
+
+/** The browser opens its own picker from the field, so there is no panel to draw. */
+export function DatePickerPanel(_props: DatePickerPanelProps) {
+  return null;
 }

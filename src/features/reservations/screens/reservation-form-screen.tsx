@@ -9,6 +9,7 @@ import {
   Button,
   ConfirmDialog,
   DateField,
+  DatePickerPanel,
   EmptyState,
   Field,
   Message,
@@ -26,6 +27,7 @@ import { SourceTag } from "../components/status-badge";
 import { SOURCE_ORIGINS } from "../labels";
 import {
   bookingDay,
+  bookingHours,
   closedDayMessage,
   closedDayOn,
   dayMonthYear,
@@ -116,6 +118,8 @@ function ReservationForm({
   const columns = useTableColumns();
   // Small phones drop the icon beside "Chọn bàn" so the area switch fits on the same row.
   const narrow = useWindowDimensions().width < 360;
+  // One picker at a time, drawn under both fields (see "Thời gian đến").
+  const [picker, setPicker] = useState<"date" | "time" | null>(null);
   const [initial] = useState(() => {
     if (r) return new Date(r.startsAt);
     // Untouched, the fields read the current date and time (or the day picked on the list).
@@ -385,13 +389,36 @@ function ReservationForm({
         <BlockTitle icon="calendar-outline" title="Thời gian đến" />
         {/* Small phones stack the two so the time (with AM/PM in some browsers) is never cut. */}
         <View style={[styles.pair, narrow && styles.stack]}>
-          <View style={narrow ? undefined : { flex: 1, minWidth: 0 }}>
-            <DateField label="Ngày *" value={date} onChange={pickDate} />
+          <View style={narrow ? undefined : styles.day}>
+            <DateField
+              label="Ngày *"
+              value={date}
+              onChange={pickDate}
+              open={picker === "date"}
+              onOpenChange={(open) => setPicker(open ? "date" : null)}
+            />
           </View>
           <View style={narrow ? undefined : styles.time}>
-            <DateField label="Giờ *" mode="time" value={date} onChange={pickDate} />
+            <DateField
+              label="Giờ *"
+              mode="time"
+              value={date}
+              onChange={pickDate}
+              open={picker === "time"}
+              onOpenChange={(open) => setPicker(open ? "time" : null)}
+            />
           </View>
         </View>
+        {/* The picker spans the whole card, not half a row: the iOS spinner needs the width. */}
+        {!!picker && (
+          <DatePickerPanel
+            mode={picker}
+            value={date}
+            onChange={pickDate}
+            onClose={() => setPicker(null)}
+            hours={bookingHours(state.settings)}
+          />
+        )}
         <Text style={[ui.caption, { color: colors.primary, fontFamily: fonts.medium }]}>
           {dayHint(date, dayKey(now))} · {pad(date.getHours())}:{pad(date.getMinutes())}
         </Text>
@@ -585,7 +612,8 @@ const styles = StyleSheet.create({
   blockTitle: { fontSize: 16, lineHeight: 22, fontFamily: fonts.bold, color: colors.ink },
   pair: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
   small: { width: 96 },
-  time: { width: 150 },
+  day: { flex: 1.15, minWidth: 0 },
+  time: { flex: 1, minWidth: 0 },
   stack: { flexDirection: "column", alignItems: "stretch" },
   dishRow: { flexDirection: "row", justifyContent: "space-between", gap: 10 },
   dishName: { flex: 1, fontSize: 15, lineHeight: 21, fontFamily: fonts.medium, color: colors.ink },

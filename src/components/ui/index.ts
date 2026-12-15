@@ -2,7 +2,7 @@
 export { AppIcon, type IconName } from "./app-icon";
 export { Button, IconButton } from "./button";
 export { ConfirmDialog } from "./confirm-dialog";
-export { DateField } from "./date-field";
+export { DateField, DatePickerPanel } from "./date-field";
 export { DetailRow } from "./detail-row";
 export { EmptyState } from "./empty-state";
 export { Field, SearchInput } from "./field";

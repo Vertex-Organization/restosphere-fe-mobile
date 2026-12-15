@@ -14,6 +14,7 @@ export function Button({
   style,
   accessibilityLabel,
   size = "md",
+  singleLine = false,
 }: {
   title: string;
   onPress(): void;
@@ -24,6 +25,8 @@ export function Button({
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
   size?: "sm" | "md";
+  /** Keep the title on one line, shrinking it a little rather than wrapping ("15/12/2026"). */
+  singleLine?: boolean;
 }) {
   const { busy } = useApp();
   disabled = disabled || busy;
@@ -78,6 +81,9 @@ export function Button({
         />
       )}
       <Text
+        numberOfLines={singleLine ? 1 : undefined}
+        adjustsFontSizeToFit={singleLine}
+        minimumFontScale={0.8}
         style={{
           color:
             variant === "primary"
