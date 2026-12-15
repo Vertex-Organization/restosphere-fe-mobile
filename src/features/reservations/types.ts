@@ -59,7 +59,8 @@ export interface Reservation extends ReservationInput {
 export interface Deposit {
   /** Whole VND. */
   amount: number;
-  dueAt: string;
+  /** Set when the deposit was asked for; a web booking gets it only once reception approves. */
+  dueAt?: string;
   paidAt?: string;
   /** Transfer note the customer was told to use. */
   reference: string;
@@ -116,7 +117,9 @@ export type ReceptionCommand =
       reason?: string;
     }
   | { type: "assign"; id: string; tableId?: string; tableIds?: string[] }
-  | { type: "deposit-link" | "deposit-cash"; id: string }
+  /** mail: also email the guest the link (and its QR) again. */
+  | { type: "deposit-link"; id: string; mail?: boolean }
+  | { type: "deposit-cash"; id: string }
   | { type: "check-in"; id: string; actualGuests: number }
   | { type: "read"; id?: string };
 export type RuleResult = { ok: true } | { ok: false; reason: string };

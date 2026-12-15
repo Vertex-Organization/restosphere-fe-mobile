@@ -3,16 +3,26 @@ import { useState } from "react";
 import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
-import { AppIcon, Button, ConfirmDialog, EmptyState, Field, Message, ui } from "@/components/ui";
+import {
+  AppIcon,
+  Button,
+  ConfirmDialog,
+  DateField,
+  EmptyState,
+  Field,
+  Message,
+  ui,
+} from "@/components/ui";
 import { errorField } from "@/features/auth/api";
 import { tableRows, useTableColumns } from "@/features/tables/components/table-grid";
 import { useApp } from "@/store/app-store";
 import { money } from "@/features/waiter/selectors";
 import { colors, fonts, radius } from "@/theme";
-import { addMinutes, dayKey, shiftDay, timeLabel } from "@/utils/dates";
+import { dayKey, shiftDay, timeLabel } from "@/utils/dates";
 import { BookingTableCard } from "../components/booking-table-card";
 import { PreorderSheet } from "../components/preorder-sheet";
-import { Stepper, WheelSheet, type WheelColumn } from "../components/wheel-picker";
+import { SourceTag } from "../components/status-badge";
+import { SOURCE_ORIGINS } from "../labels";
 import {
   bookingDay,
   closedDayMessage,
@@ -26,13 +36,30 @@ import {
   holdsTable,
   isTableAvailableForTimeRange,
   isValidPhone,
+  needsDepositApproval,
   reservationTableIds,
   samePhoneOverlaps,
 } from "../rules";
 import type { IconName } from "@/components/ui/app-icon";
-import type { Reservation, ReservationInput } from "../types";
+import type { PreorderItem, Reservation, ReservationInput } from "../types";
 
 // Server field names shown beside their own input instead of the top banner.
+/** A confirmed booking may add preorder dishes until this long before arrival (server rule). */
+const ADD_CUTOFF_MINUTES = 120;
+
+function sumPreorder(lines: PreorderItem[]): PreorderItem[] {
+  const sums = new Map<string, PreorderItem>();
+  for (const { menuItemId, quantity, note } of lines) {
+    const seen = sums.get(menuItemId);
+    sums.set(menuItemId, {
+      menuItemId,
+      quantity: (seen?.quantity ?? 0) + quantity,
+      note: seen?.note || note,
+    });
+  }
+  return [...sums.values()];
+}
+
 const FIELDS = [
   "name",
   "phone",
@@ -98,26 +125,19 @@ function ReservationForm({
   const narrow = useWindowDimensions().width < 360;
   const [initial] = useState(() => {
     if (r) return new Date(r.startsAt);
-    // An hour from now, rounded up to the next quarter so the typed time starts tidy.
-    const fallback = addMinutes(now, 60);
-    fallback.setMinutes(Math.ceil(fallback.getMinutes() / 15) * 15, 0, 0);
-    if (!bookingDate || !/^\d{4}-\d{2}-\d{2}$/.test(bookingDate)) return fallback;
+    // Untouched, the fields read the current date and time (or the day picked on the list).
+    const current = new Date(now);
+    current.setSeconds(0, 0);
+    if (!bookingDate || !/^\d{4}-\d{2}-\d{2}$/.test(bookingDate)) return current;
     const picked = new Date(`${bookingDate}T12:00:00`);
-    picked.setHours(fallback.getHours(), fallback.getMinutes());
-    const last = lastBookableDay(state.settings);
-    return Number.isFinite(picked.getTime()) &&
-      dayKey(picked) === bookingDate &&
-      picked >= now &&
-      (!last || bookingDate <= dayKey(last))
-      ? picked
-      : fallback;
+    picked.setHours(current.getHours(), current.getMinutes());
+    return Number.isFinite(picked.getTime()) && dayKey(picked) === bookingDate ? picked : current;
   });
   const [name, setName] = useState(r?.customer.name ?? "");
   const [phone, setPhone] = useState(r?.customer.phone ?? "");
   const [date, setDate] = useState(initial);
-  // The sheet being shown and the value scrolled to in it, kept until "Xong".
-  const [sheet, setSheet] = useState<"" | "date" | "time">("");
-  const [draft, setDraft] = useState(initial);
+  // Date and time are checked as soon as staff pick one, and all of them again on save.
+  const [touched, setTouched] = useState(false);
   const [guests, setGuests] = useState(String(r?.guests ?? 2));
   const [areaId, setArea] = useState(r?.areaId ?? "");
   const [tableIds, setTables] = useState<string[]>(r ? reservationTableIds(r) : []);
@@ -125,11 +145,21 @@ function ReservationForm({
   const [notes, setNotes] = useState(
     [r?.notes, r?.specialRequests].filter((text) => !!text?.trim()).join("\n"),
   );
-  // Dishes and email from the preorder sheet. Only a new booking picks dishes here: once
-  // confirmed the kitchen plans around them, so an edit keeps the list it has.
-  const [preorder, setPreorder] = useState(r?.preorder ?? []);
+  // Dishes and email from the preorder sheet. A new or still pending booking may change its
+  // dishes (the deposit follows them). Once confirmed the kitchen plans around the list: dishes
+  // may only be added, until ADD_CUTOFF_MINUTES before arrival, and the deposit stays as is.
+  // A dish added later is a second line on the server, so lines are summed per dish here.
+  const [bookedDishes] = useState(() => sumPreorder(r?.preorder ?? []));
+  const [preorder, setPreorder] = useState(bookedDishes);
   const [email, setEmail] = useState(r?.email ?? "");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sendMail, setSendMail] = useState(false);
+  const confirmed = r?.status === "CONFIRMED";
+  const addCutoff = r ? new Date(new Date(r.startsAt).getTime() - ADD_CUTOFF_MINUTES * 60000) : now;
+  const dishesLocked = !!r && r.status !== "PENDING" && !(confirmed && now < addCutoff);
+  // A web booking not approved yet gets its deposit link when reception approves it.
+  const mailOnSave =
+    sendMail && preorder.length > 0 && !confirmed && !(r && needsDepositApproval(r));
   const preorderTotal = preorder.reduce(
     (n, p) => n + p.quantity * (state.menuItems.find((m) => m.id === p.menuItemId)?.price ?? 0),
     0,
@@ -216,94 +246,27 @@ function ReservationForm({
       setField("");
     }
   }
-  function openSheet(kind: "date" | "time") {
-    setDraft(date);
-    setSheet(kind);
-  }
+  const pad = (n: number) => String(n).padStart(2, "0");
   const lastDay = lastBookableDay(state.settings);
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  function turn(key: string, value: number) {
-    setDraft((current) => {
-      const next = new Date(current);
-      if (key === "hour") next.setHours(value);
-      else if (key === "minute") next.setMinutes(value);
-      else {
-        const parts = { day: next.getDate(), month: next.getMonth(), year: next.getFullYear() };
-        parts[key as keyof typeof parts] = value;
-        // 31/01 turned to February lands on its last day instead of rolling into March.
-        const last = new Date(parts.year, parts.month + 1, 0).getDate();
-        next.setFullYear(parts.year, parts.month, Math.min(parts.day, last));
-        // A new month or year may fall outside the bookable days: keep the nearest one.
-        const time = [next.getHours(), next.getMinutes()] as const;
-        if (next < today) next.setFullYear(today.getFullYear(), today.getMonth(), today.getDate());
-        if (lastDay && dayKey(next) > dayKey(lastDay))
-          next.setFullYear(lastDay.getFullYear(), lastDay.getMonth(), lastDay.getDate());
-        next.setHours(...time);
-      }
-      return next;
-    });
-  }
-  function closeSheet() {
-    setDate(draft);
-    setSheet("");
+  const dateProblem =
+    dayKey(date) < dayKey(now)
+      ? "Ngày này đã qua, chọn từ hôm nay trở đi."
+      : lastDay && dayKey(date) > dayKey(lastDay)
+        ? `Chỉ nhận đặt bàn đến hết ngày ${dayMonthYear(dayKey(lastDay))}.`
+        : closed
+          ? closedDayMessage(day, closed.reason)
+          : "";
+  const timeProblem = dateProblem
+    ? ""
+    : date < now
+      ? "Giờ này đã qua, chọn giờ muộn hơn."
+      : (openingHoursError(date.toISOString(), input.duration, state.settings) ?? "");
+  function pickDate(next: Date) {
+    setDate(next);
+    setTouched(true);
     clearDateError();
   }
-  const draftLate = !!lastDay && dayKey(draft) > dayKey(lastDay);
-  const draftPast = sheet === "date" ? dayKey(draft) < dayKey(now) : draft < now;
-  const sheetNote = draftPast
-    ? sheet === "date"
-      ? "Ngày này đã qua."
-      : "Giờ này đã qua."
-    : draftLate
-      ? `Chỉ nhận đặt bàn đến hết ngày ${dayMonthYear(dayKey(lastDay))}.`
-      : "";
-  const range = (from: number, to: number, label: (n: number) => string, step = 1) =>
-    Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => {
-      const value = from + i * step;
-      return { value, label: label(value) };
-    });
-  const pad = (n: number) => String(n).padStart(2, "0");
-  // Only bookable days are offered: from today to the last day the restaurant takes bookings.
-  const year = draft.getFullYear();
-  const month = draft.getMonth();
-  const inRange = (from: Date, to: Date) => to >= today && (!lastDay || from <= lastDay);
-  const months = range(0, 11, (m) => `Tháng ${m + 1}`).filter(({ value }) =>
-    inRange(new Date(year, value, 1), new Date(year, value + 1, 0)),
-  );
-  const firstDay = year === today.getFullYear() && month === today.getMonth() ? today.getDate() : 1;
-  const endDay =
-    lastDay && year === lastDay.getFullYear() && month === lastDay.getMonth()
-      ? lastDay.getDate()
-      : new Date(year, month + 1, 0).getDate();
-  const sheetColumns: WheelColumn[] =
-    sheet === "time"
-      ? [
-          { key: "hour", label: "Giờ", items: range(0, 23, pad), value: draft.getHours() },
-          {
-            key: "minute",
-            label: "Phút",
-            items: range(0, 55, pad, 5),
-            value: draft.getMinutes() - (draft.getMinutes() % 5),
-          },
-        ]
-      : [
-          {
-            key: "day",
-            label: "Ngày",
-            items: range(firstDay, endDay, pad),
-            value: draft.getDate(),
-          },
-          { key: "month", label: "Tháng", items: months, value: month, flex: 1.6 },
-        ];
-  const yearStepper = sheet === "date" && (
-    <Stepper
-      label="Năm"
-      value={year}
-      canBack={year > today.getFullYear()}
-      canForward={!lastDay || year < lastDay.getFullYear()}
-      onChange={(value) => turn("year", value)}
-    />
-  );
+  const preferredArea = areas.find((a) => a.id === areaId);
   function pickArea(id: string) {
     setArea(id);
     clearNotice();
@@ -314,9 +277,14 @@ function ReservationForm({
   async function save() {
     setError("");
     setField("");
+    setTouched(true);
+    if (dateProblem || timeProblem) return;
     try {
       if (r) {
         await run({ type: "edit", id: r.id, input });
+        // "Gửi mail" in the dish sheet: the guest gets the (new) deposit link right away.
+        if (mailOnSave)
+          await run({ type: "deposit-link", id: r.id, mail: true }).catch(() => undefined);
         router.replace(`/reception/reservations/${r.id}`);
         return;
       }
@@ -325,6 +293,7 @@ function ReservationForm({
       // Reception took this booking itself, so it needs no second approval: confirm it at once.
       // A deposit still owed or no free table keeps it pending, as on the detail screen.
       await run({ type: "confirm", id }).catch(() => undefined);
+      if (mailOnSave) await run({ type: "deposit-link", id, mail: true }).catch(() => undefined);
       // A preorder owes a deposit: open the booking so the guest can scan the payOS code
       // there, or reception can send it to the cashier as cash.
       if (preorder.length) {
@@ -356,7 +325,10 @@ function ReservationForm({
   );
   return (
     <Screen contentContainerStyle={{ gap: 12, paddingTop: 6 }} footer={footer}>
-      <Stack.Screen options={{ title: r ? `Sửa ${r.code}` : "Tạo đặt bàn" }} />
+      {/* The page already opens with its own big title, so the bar keeps only its buttons. */}
+      <Stack.Screen
+        options={{ title: r ? `Sửa ${r.code}` : "Tạo đặt bàn", headerTitle: () => null }}
+      />
       <View style={styles.intro}>
         <Text accessibilityRole="header" style={ui.title}>
           {r ? "Sửa đặt bàn" : "Đặt bàn mới"}
@@ -366,6 +338,7 @@ function ReservationForm({
             ? `${r.code} · ${r.customer.name}`
             : "Khách gọi điện hoặc đặt tại quầy · lịch được xác nhận ngay khi lưu."}
         </Text>
+        {!!r && <SourceTag source={r.source} label={SOURCE_ORIGINS[r.source]} />}
       </View>
 
       <View style={[ui.panel, styles.block]}>
@@ -397,6 +370,16 @@ function ReservationForm({
             />
           </View>
         </View>
+        <Field
+          label="Email khách"
+          value={email}
+          onChangeText={setEmail}
+          placeholder="ten@email.com"
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoCorrect={false}
+          error={fieldError("email")}
+        />
         {duplicates.length > 0 && (
           <Message kind="info">
             Số này đã có lịch trùng giờ: {duplicates.map((d) => d.code).join(", ")}. Vẫn lưu được
@@ -407,39 +390,25 @@ function ReservationForm({
 
       <View style={[ui.panel, styles.block]}>
         <BlockTitle icon="calendar-outline" title="Thời gian đến" />
-        <View style={styles.pair}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <PickerBox
-              label="Ngày *"
-              icon="calendar-outline"
-              value={`${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`}
-              onPress={() => openSheet("date")}
-            />
+        {/* Small phones stack the two so the time (with AM/PM in some browsers) is never cut. */}
+        <View style={[styles.pair, narrow && styles.stack]}>
+          <View style={narrow ? undefined : { flex: 1, minWidth: 0 }}>
+            <DateField label="Ngày *" value={date} onChange={pickDate} />
           </View>
-          <View style={styles.time}>
-            <PickerBox
-              label="Giờ *"
-              icon="time-outline"
-              value={`${pad(date.getHours())}:${pad(date.getMinutes())}`}
-              onPress={() => openSheet("time")}
-            />
+          <View style={narrow ? undefined : styles.time}>
+            <DateField label="Giờ *" mode="time" value={date} onChange={pickDate} />
           </View>
         </View>
         <Text style={[ui.caption, { color: colors.primary, fontFamily: fonts.medium }]}>
-          {dayHint(date, dayKey(now))}
+          {dayHint(date, dayKey(now))} · {pad(date.getHours())}:{pad(date.getMinutes())}
         </Text>
-        {!!openingHoursError(date.toISOString(), input.duration, state.settings) && (
-          <Message kind="info">
-            {openingHoursError(date.toISOString(), input.duration, state.settings)}
-          </Message>
+        {touched && !!(dateProblem || timeProblem) && (
+          <Message>{dateProblem || timeProblem}</Message>
         )}
         {!!state.settings.lastBookableDate && (
           <Text style={ui.caption}>
             Nhận đặt bàn đến hết ngày {dayMonthYear(state.settings.lastBookableDate)}.
           </Text>
-        )}
-        {closed && !fieldError("startsAt") && (
-          <Message kind="info">{closedDayMessage(day, closed.reason)}</Message>
         )}
         {!!fieldError("startsAt", "duration") && (
           <Message>{fieldError("startsAt", "duration")}</Message>
@@ -479,11 +448,17 @@ function ReservationForm({
               <Text style={ui.label}>Tổng món</Text>
               <Text style={styles.dishSum}>{money(preorderTotal)}</Text>
             </View>
-            {!!email && <Text style={ui.caption}>Gửi link cọc tới {email}</Text>}
+            {mailOnSave && <Text style={ui.caption}>Lưu xong gửi link cọc qua email {email}</Text>}
           </View>
         )}
-        {r ? (
-          !preorder.length && <Text style={ui.caption}>Lịch này không đặt món trước.</Text>
+        {dishesLocked ? (
+          <Text style={ui.caption}>
+            {confirmed
+              ? `Đã quá giờ thêm món đặt trước (${timeLabel(addCutoff)}). Khách muốn gọi thêm thì gọi tại bàn.`
+              : preorder.length
+                ? "Lịch này không đổi món đặt trước được nữa."
+                : "Lịch này không đặt món trước."}
+          </Text>
         ) : (
           <>
             <Button
@@ -491,15 +466,27 @@ function ReservationForm({
               variant="secondary"
               onPress={() => setMenuOpen(true)}
             />
-            {preorder.length > 0 && (
+            {preorder.length > 0 && !r && (
               <Text style={ui.caption}>
                 Lịch có món cần cọc. Lưu xong sẽ mở trang thu cọc: khách quét mã payOS, hoặc chuyển
                 thu ngân nếu khách trả tiền mặt.
               </Text>
             )}
+            {confirmed && (
+              <Text style={ui.caption}>
+                Lịch đã xác nhận chỉ thêm được món, không bớt món đã đặt. Thêm được đến{" "}
+                {timeLabel(addCutoff)}; món thêm tính vào bill, tiền cọc giữ nguyên.
+              </Text>
+            )}
+            {!!r && !confirmed && (
+              <Text style={ui.caption}>
+                Đổi món thì tiền cọc được tính lại và link cọc cũ bị hủy. Bấm “Gửi mail” trong danh
+                sách món để gửi link mới cho khách khi lưu.
+              </Text>
+            )}
           </>
         )}
-        {!!fieldError("preorder", "email") && <Message>{fieldError("preorder", "email")}</Message>}
+        {!!fieldError("preorder") && <Message>{fieldError("preorder")}</Message>}
       </View>
 
       <View style={[ui.panel, styles.block]}>
@@ -533,10 +520,18 @@ function ReservationForm({
             })}
           </View>
         </View>
+        {/* The area switch is the guest's preferred area, saved with the booking. */}
+        {!!preferredArea && (
+          <Text style={[ui.caption, { marginTop: -4 }]}>
+            Khu mong muốn: <Text style={styles.picked}>{preferredArea.name}</Text>
+          </Text>
+        )}
         <Text style={[ui.caption, tableIds.length > 0 && styles.picked, { marginTop: -4 }]}>
           {tableIds.length
             ? `Đã chọn ${tableIds.length} bàn · ${selectedCapacity} chỗ`
-            : "Chọn ngay hoặc xếp bàn sau khi lưu."}
+            : preferredArea
+              ? "Không chọn bàn thì tự xếp bàn trong khu này."
+              : "Chọn ngay hoặc để trống, hệ thống tự xếp bàn."}
         </Text>
         {!!fieldError("areaId") && <Message>{fieldError("areaId")}</Message>}
         {groups.map(({ area, tables, free }) => (
@@ -572,30 +567,19 @@ function ReservationForm({
         ))}
         {!!fieldError("tableId") && <Message>{fieldError("tableId")}</Message>}
       </View>
-      <WheelSheet
-        visible={!!sheet}
-        title={sheet === "time" ? "Chọn giờ đến" : "Chọn ngày đến"}
-        preview={
-          sheet === "time"
-            ? `${pad(draft.getHours())}:${pad(draft.getMinutes())}`
-            : `${WEEKDAYS[draft.getDay()]}, ${pad(draft.getDate())}/${pad(draft.getMonth() + 1)}/${draft.getFullYear()}`
-        }
-        note={sheetNote}
-        header={yearStepper || undefined}
-        columns={sheetColumns}
-        onChange={turn}
-        onCancel={() => setSheet("")}
-        onDone={closeSheet}
-        doneDisabled={!!sheetNote}
-      />
       {menuOpen && (
         <PreorderSheet
           initialItems={preorder}
           initialEmail={email}
+          floor={
+            confirmed ? Object.fromEntries(bookedDishes.map((p) => [p.menuItemId, p.quantity])) : {}
+          }
+          canMail={!confirmed}
           onCancel={() => setMenuOpen(false)}
-          onDone={(items, mail) => {
+          onDone={(items, mail, send) => {
             setPreorder(items);
             setEmail(mail);
+            setSendMail(send);
             setMenuOpen(false);
           }}
         />
@@ -611,34 +595,6 @@ function ReservationForm({
         />
       )}
     </Screen>
-  );
-}
-
-/** A field-looking box that opens the wheel sheet instead of a keyboard. */
-function PickerBox({
-  label,
-  icon,
-  value,
-  onPress,
-}: {
-  label: string;
-  icon: IconName;
-  value: string;
-  onPress(): void;
-}) {
-  return (
-    <View style={{ gap: 6 }}>
-      <Text style={ui.label}>{label}</Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${label.replace(" *", "")}: ${value}. Chạm để đổi`}
-        onPress={onPress}
-        style={({ pressed }) => [styles.pickerBox, pressed && { borderColor: colors.primary }]}
-      >
-        <Text style={styles.pickerText}>{value}</Text>
-        <AppIcon name={icon} size={18} color={colors.primary} />
-      </Pressable>
-    </View>
   );
 }
 
@@ -660,31 +616,13 @@ const styles = StyleSheet.create({
   blockTitle: { fontSize: 16, lineHeight: 22, fontFamily: fonts.bold, color: colors.ink },
   pair: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
   small: { width: 96 },
-  time: { width: 112 },
+  time: { width: 150 },
+  stack: { flexDirection: "column", alignItems: "stretch" },
   dishRow: { flexDirection: "row", justifyContent: "space-between", gap: 10 },
   dishName: { flex: 1, fontSize: 15, lineHeight: 21, fontFamily: fonts.medium, color: colors.ink },
   dishPrice: { fontSize: 14, lineHeight: 21, fontFamily: fonts.medium, color: colors.muted },
   dishTotal: { paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.border },
   dishSum: { fontSize: 16, lineHeight: 22, fontFamily: fonts.bold, color: colors.primary },
-  pickerBox: {
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.control,
-    backgroundColor: colors.white,
-  },
-  pickerText: {
-    fontSize: 16,
-    lineHeight: 22,
-    fontFamily: fonts.medium,
-    color: colors.ink,
-    fontVariant: ["tabular-nums"],
-  },
   tablesHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   picked: { color: colors.primary, fontFamily: fonts.medium },
   areas: {

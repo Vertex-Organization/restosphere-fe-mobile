@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
-import { Animated, Easing, Linking, Modal, Pressable, Share, StyleSheet, View } from "react-native";
+import { Animated, Easing, Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/text";
 import { PaymentQr } from "@/components/ui/payment-qr";
@@ -17,13 +17,16 @@ import {
 } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { colors, fonts, radius } from "@/theme";
-import { dateTimeLabel, durationLabel, timeLabel } from "@/utils/dates";
+import { dateTimeLabel, timeLabel } from "@/utils/dates";
 import { HomeButton } from "../components/header-buttons";
 import { ReservationSummaryCard } from "../components/reservation-summary-card";
 import { useOpenInStack } from "../hooks/use-open-in-stack";
 import { SOURCE_LABELS } from "../labels";
 import {
+  awaitingDepositPayment,
+  depositApprovalText,
   getReservationActions,
+  needsDepositApproval,
   needsGuestCall,
   preorderLines,
   reservationTableIds,
@@ -211,7 +214,10 @@ export default function ReservationDetailScreen() {
   const actions = r
     ? getReservationActions(r, now, state.session!.role, state.settings.noShowMinutes)
     : [];
-  const awaitingDeposit = r?.status === "PENDING" && !!r.deposit && !r.deposit.paidAt;
+  // Approved and waiting for the guest's money (phone bookings wait from creation).
+  const awaitingDeposit = !!r && awaitingDepositPayment(r);
+  // A web preorder: approving it (confirm) emails the guest the deposit link.
+  const approveDeposit = !!r && needsDepositApproval(r);
   const nextAction: ReservationAction | undefined =
     r?.status === "PENDING" ? "confirm" : r?.status === "CONFIRMED" ? "check-in" : undefined;
   // Confirming is blocked server-side until the deposit arrives, so don't offer it.
@@ -276,7 +282,14 @@ export default function ReservationDetailScreen() {
       {error && <Message>{error}</Message>}
       {primaryAction && (
         <Appear key={primaryAction} delay={120} rise={16}>
-          <Button title={ACTION_LABELS[primaryAction]} onPress={() => act(primaryAction)} />
+          <Button
+            title={
+              approveDeposit && primaryAction === "confirm"
+                ? "Duyệt & gửi link cọc"
+                : ACTION_LABELS[primaryAction]
+            }
+            onPress={() => act(primaryAction)}
+          />
         </Appear>
       )}
     </View>
@@ -321,8 +334,8 @@ export default function ReservationDetailScreen() {
           <View style={[ui.panel, styles.block]}>
             <View style={styles.blockHead}>
               <Text style={styles.blockTitle}>Tiền cọc</Text>
-              <Tag tone={r.deposit.paidAt ? "success" : "warning"}>
-                {r.deposit.paidAt ? "Đã nhận" : "Chưa nhận"}
+              <Tag tone={r.deposit.paidAt ? "success" : approveDeposit ? "info" : "warning"}>
+                {r.deposit.paidAt ? "Đã nhận" : approveDeposit ? "Chờ duyệt" : "Chưa nhận"}
               </Tag>
             </View>
             <View style={{ gap: 2 }}>
@@ -330,7 +343,9 @@ export default function ReservationDetailScreen() {
               <Text style={ui.caption}>
                 {r.deposit.paidAt
                   ? `Nhận lúc ${dateTimeLabel(r.deposit.paidAt)}`
-                  : `Hạn thu: ${dateTimeLabel(r.deposit.dueAt)} · không hoàn khi khách hủy hoặc không đến`}
+                  : r.deposit.dueAt
+                    ? `Hạn thu: ${dateTimeLabel(r.deposit.dueAt)} · không hoàn khi khách hủy hoặc không đến`
+                    : "Duyệt đơn sẽ gửi link cọc qua email cho khách; hạn chuyển tính từ lúc duyệt."}
               </Text>
             </View>
             {!!r.deposit.cashRequestedAt && !r.deposit.paidAt && (
@@ -340,20 +355,23 @@ export default function ReservationDetailScreen() {
             )}
             {awaitingDeposit && actions.length > 0 && (
               <>
+                {/* A live link is never replaced: the server would hand back the same one. */}
                 <View style={styles.pair}>
-                  <View style={{ flex: 1 }}>
-                    <Button
-                      title={r.deposit.payos?.checkoutUrl ? "Tạo lại link" : "Link payOS"}
-                      disabled={busy}
-                      onPress={async () => {
-                        try {
-                          await run({ type: "deposit-link", id: r.id });
-                        } catch (e) {
-                          fail(e);
-                        }
-                      }}
-                    />
-                  </View>
+                  {!r.deposit.payos?.checkoutUrl && (
+                    <View style={{ flex: 1 }}>
+                      <Button
+                        title="Tạo link payOS"
+                        disabled={busy}
+                        onPress={async () => {
+                          try {
+                            await run({ type: "deposit-link", id: r.id });
+                          } catch (e) {
+                            fail(e);
+                          }
+                        }}
+                      />
+                    </View>
+                  )}
                   <View style={{ flex: 1 }}>
                     <Button
                       title="Thu tiền mặt"
@@ -370,50 +388,38 @@ export default function ReservationDetailScreen() {
                       size={168}
                       value={r.deposit.payos.qrCode || r.deposit.payos.checkoutUrl}
                     />
+                    {r.email ? (
+                      <Button
+                        title="Gửi lại link qua email"
+                        disabled={busy}
+                        onPress={async () => {
+                          try {
+                            await run({ type: "deposit-link", id: r.id, mail: true });
+                          } catch (e) {
+                            fail(e);
+                          }
+                        }}
+                      />
+                    ) : (
+                      <Text style={ui.caption}>
+                        Lịch chưa có email khách. Sửa thông tin để thêm email rồi gửi lại link.
+                      </Text>
+                    )}
                     <Button
-                      title="Gửi link cho khách (Zalo / SMS)"
+                      title="Kiểm tra đã nhận cọc chưa"
+                      disabled={busy}
+                      variant="secondary"
                       onPress={async () => {
                         try {
-                          await Share.share({
-                            message: `Thanh toán cọc đặt bàn ${r.code}: ${r.deposit!.payos!.checkoutUrl}`,
+                          await changeSession({
+                            type: "refresh-payment",
+                            paymentId: r.deposit!.payos!.paymentId,
                           });
                         } catch (e) {
                           fail(e);
                         }
                       }}
                     />
-                    <View style={styles.pair}>
-                      <View style={{ flex: 1 }}>
-                        <Button
-                          title="Mở payOS"
-                          variant="secondary"
-                          onPress={async () => {
-                            try {
-                              await Linking.openURL(r.deposit!.payos!.checkoutUrl);
-                            } catch (e) {
-                              fail(e);
-                            }
-                          }}
-                        />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Button
-                          title="Kiểm tra lại"
-                          disabled={busy}
-                          variant="secondary"
-                          onPress={async () => {
-                            try {
-                              await changeSession({
-                                type: "refresh-payment",
-                                paymentId: r.deposit!.payos!.paymentId,
-                              });
-                            } catch (e) {
-                              fail(e);
-                            }
-                          }}
-                        />
-                      </View>
-                    </View>
                   </View>
                 )}
               </>
@@ -446,7 +452,6 @@ export default function ReservationDetailScreen() {
             label="Số khách"
             value={r.actualGuests ? `${r.actualGuests} khách` : "Chưa đến"}
           />
-          <InfoRow label="Thời lượng dự kiến" value={durationLabel(r.duration)} />
           {tables.length ? (
             tables.map((t, index) => (
               <InfoRow
@@ -504,12 +509,16 @@ export default function ReservationDetailScreen() {
       {dialog && (
         <ConfirmDialog
           key={dialog}
-          title={ACTION_LABELS[dialog]}
+          title={
+            dialog === "confirm" && approveDeposit ? "Duyệt & gửi link cọc" : ACTION_LABELS[dialog]
+          }
           requireReason={dialog !== "confirm"}
           message={
-            dialog === "confirm"
-              ? `Xác nhận ${r.code} và giữ bàn ${candidate || "phù hợp"}?`
-              : `${ACTION_LABELS[dialog]} ${r.code}? Bàn đang giữ cho lịch này sẽ được trả lại.`
+            dialog === "confirm" && approveDeposit
+              ? depositApprovalText(r, candidate)
+              : dialog === "confirm"
+                ? `Xác nhận ${r.code} và giữ bàn ${candidate || "phù hợp"}?`
+                : `${ACTION_LABELS[dialog]} ${r.code}? Bàn đang giữ cho lịch này sẽ được trả lại.`
           }
           onCancel={() => setDialog(null)}
           onConfirm={async (reason) => {

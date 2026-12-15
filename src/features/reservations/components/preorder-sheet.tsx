@@ -1,5 +1,16 @@
-import { useState } from "react";
-import { FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useEffect, useState } from "react";
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  FlatList,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/text";
 import { AppIcon, Button, Field, FilterChip, SearchInput, ui } from "@/components/ui";
@@ -19,13 +30,20 @@ export const isEmail = (text: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(te
 export function PreorderSheet({
   initialItems,
   initialEmail,
+  floor = {},
+  canMail = true,
   onCancel,
   onDone,
 }: {
   initialItems: PreorderItem[];
   initialEmail: string;
+  /** A confirmed booking may only add: each dish keeps at least the quantity it has. */
+  floor?: Record<string, number>;
+  /** Hidden when there is no deposit link to send (a confirmed booking). */
+  canMail?: boolean;
   onCancel(): void;
-  onDone(items: PreorderItem[], email: string): void;
+  /** sendMail: the deposit link should go to the guest's email once the booking is saved. */
+  onDone(items: PreorderItem[], email: string, sendMail: boolean): void;
 }) {
   const { state } = useApp();
   const insets = useSafeAreaInsets();
@@ -35,7 +53,8 @@ export function PreorderSheet({
   );
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
-  const [tried, setTried] = useState(false);
+  // Which button was pressed last: an email is only required to send one.
+  const [tried, setTried] = useState<"" | "confirm" | "mail">("");
   const search = normalizeSearch(query);
   const menu = state.menuItems.filter(
     (m) =>
@@ -49,23 +68,31 @@ export function PreorderSheet({
     (n, [id, quantity]) => n + quantity * (state.menuItems.find((m) => m.id === id)?.price ?? 0),
     0,
   );
-  const emailError =
-    count > 0 && !isEmail(email)
-      ? email.trim()
-        ? "Email chưa đúng định dạng."
-        : "Cần email để gửi link thanh toán cọc."
-      : "";
-  const step = (id: string, by: number) =>
+  // Email is optional (a guest at the desk pays on the spot); "Gửi mail" needs one.
+  const emailError = (sending: boolean) =>
+    email.trim()
+      ? isEmail(email)
+        ? ""
+        : "Email chưa đúng định dạng."
+      : sending
+        ? "Nhập email để gửi link thanh toán cọc."
+        : "";
+  // Each +1 replays a small "+1" over the dish; the key remounts it.
+  const [pops, setPops] = useState<Record<string, number>>({});
+  const step = (id: string, by: number) => {
+    if (by > 0 && (lines[id] ?? 0) < 99) setPops((p) => ({ ...p, [id]: (p[id] ?? 0) + 1 }));
     setLines((current) => ({
       ...current,
-      [id]: Math.max(0, Math.min(99, (current[id] ?? 0) + by)),
+      [id]: Math.max(floor[id] ?? 0, Math.min(99, (current[id] ?? 0) + by)),
     }));
-  function confirm() {
-    setTried(true);
-    if (emailError) return;
+  };
+  function confirm(sendMail: boolean) {
+    setTried(sendMail ? "mail" : "confirm");
+    if (emailError(sendMail)) return;
     onDone(
       chosen.map(([menuItemId, quantity]) => ({ menuItemId, quantity })),
       email.trim(),
+      sendMail,
     );
   }
   return (
@@ -92,18 +119,20 @@ export function PreorderSheet({
           ListHeaderComponent={
             <View style={styles.head}>
               <Field
-                label="Email khách *"
+                label="Email khách"
                 value={email}
                 onChangeText={setEmail}
                 placeholder="ten@email.com"
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
-                error={tried ? emailError || undefined : undefined}
+                error={tried ? emailError(tried === "mail") || undefined : undefined}
               />
-              <Text style={ui.caption}>
-                Lưu đặt bàn xong, link thanh toán cọc payOS gửi tới email này.
-              </Text>
+              {canMail && (
+                <Text style={ui.caption}>
+                  Không bắt buộc. Cần khi bấm “Gửi mail” để gửi link thanh toán cọc cho khách.
+                </Text>
+              )}
               <SearchInput value={query} onChangeText={setQuery} placeholder="Tìm món…" compact />
               <ScrollView
                 horizontal
@@ -130,7 +159,19 @@ export function PreorderSheet({
           renderItem={({ item }) => {
             const quantity = lines[item.id] ?? 0;
             return (
-              <View style={[ui.panel, styles.dish, quantity > 0 && styles.dishOn]}>
+              // A tap anywhere on the dish adds one (a scroll that starts on it does not); the
+              // +/- buttons inside keep their own presses.
+              <Pressable
+                accessible={false}
+                onPress={() => step(item.id, 1)}
+                style={({ pressed }) => [
+                  ui.panel,
+                  styles.dish,
+                  quantity > 0 && styles.dishOn,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                {!!pops[item.id] && <PlusOne key={pops[item.id]} />}
                 <FoodThumbnail itemId={item.id} name={item.name} size={56} />
                 <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                   <Text style={styles.dishName}>{item.name}</Text>
@@ -150,8 +191,14 @@ export function PreorderSheet({
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`Bớt ${item.name}`}
+                      accessibilityState={{ disabled: quantity <= (floor[item.id] ?? 0) }}
+                      disabled={quantity <= (floor[item.id] ?? 0)}
                       onPress={() => step(item.id, -1)}
-                      style={({ pressed }) => [styles.countBtn, pressed && styles.pressed]}
+                      style={({ pressed }) => [
+                        styles.countBtn,
+                        pressed && styles.pressed,
+                        quantity <= (floor[item.id] ?? 0) && { opacity: 0.35 },
+                      ]}
                     >
                       <AppIcon name="remove" size={18} color={colors.primary} />
                     </Pressable>
@@ -166,7 +213,7 @@ export function PreorderSheet({
                     </Pressable>
                   </View>
                 )}
-              </View>
+              </Pressable>
             );
           }}
         />
@@ -175,8 +222,15 @@ export function PreorderSheet({
             <Text style={ui.caption}>{count ? `${count} món` : "Chưa chọn món"}</Text>
             <Text style={styles.total}>{money(total)}</Text>
           </View>
-          <View style={{ flex: 1 }}>
-            <Button title="Xác nhận" onPress={confirm} />
+          <View style={styles.buttons}>
+            {canMail && (
+              <View style={{ flex: 1 }}>
+                <Button title="Gửi mail" variant="secondary" onPress={() => confirm(true)} />
+              </View>
+            )}
+            <View style={{ flex: 1 }}>
+              <Button title="Xác nhận" onPress={() => confirm(false)} />
+            </View>
           </View>
         </View>
       </View>
@@ -221,6 +275,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  plusOne: {
+    position: "absolute",
+    top: 6,
+    right: 44,
+    fontSize: 15,
+    lineHeight: 20,
+    fontFamily: fonts.bold,
+    color: colors.primary,
+  },
   dishOn: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   dishName: { fontSize: 15, lineHeight: 21, fontFamily: fonts.medium, color: colors.ink },
   price: { fontSize: 14, lineHeight: 20, fontFamily: fonts.bold, color: colors.primary },
@@ -254,16 +317,15 @@ const styles = StyleSheet.create({
   },
   pressed: { transform: [{ scale: 0.94 }] },
   footer: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
+    gap: 10,
     paddingHorizontal: layout.pagePadding,
     paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: colors.border,
     backgroundColor: colors.white,
   },
-  sum: { gap: 0 },
+  sum: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 8 },
+  buttons: { flexDirection: "row", gap: 8 },
   total: {
     fontSize: 18,
     lineHeight: 24,
@@ -272,3 +334,48 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
 });
+
+// "+1" that hops up over the counter, drops back a little and fades out (~550 ms, eased).
+function PlusOne() {
+  const [t] = useState(() => new Animated.Value(0));
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduced) => {
+      if (cancelled) return;
+      if (reduced) return setShown(false);
+      Animated.timing(t, {
+        toValue: 1,
+        duration: 550,
+        easing: Easing.linear,
+        useNativeDriver: Platform.OS !== "web",
+      }).start(() => !cancelled && setShown(false));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [t]);
+  if (!shown) return null;
+  return (
+    <Animated.Text
+      pointerEvents="none"
+      style={[
+        styles.plusOne,
+        {
+          opacity: t.interpolate({ inputRange: [0, 0.15, 0.6, 1], outputRange: [0, 1, 1, 0] }),
+          transform: [
+            {
+              translateY: t.interpolate({
+                inputRange: [0, 0.4, 1],
+                outputRange: [6, -16, -6],
+                easing: Easing.inOut(Easing.quad),
+              }),
+            },
+          ],
+        },
+      ]}
+    >
+      +1
+    </Animated.Text>
+  );
+}

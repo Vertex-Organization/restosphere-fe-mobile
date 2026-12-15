@@ -1,4 +1,5 @@
 import { isReceptionist } from "../auth/roles";
+import { STATUS_LABELS } from "./labels";
 import type { Role } from "../auth/types";
 import type { RestaurantTable } from "../tables/types";
 import { addMinutes, dayKey, lateMinutes } from "../../utils/dates";
@@ -279,6 +280,19 @@ export function suggestTables(
 }
 export const tableCodes = (tables: readonly RestaurantTable[], ids: string[]) =>
   ids.map((id) => tables.find((t) => t.id === id)?.code ?? "—").join(" + ");
+/** A web preorder whose deposit is asked for only when reception approves it (confirm). */
+export const needsDepositApproval = (r: Reservation) =>
+  r.status === "PENDING" && !!r.deposit && !r.deposit.paidAt && !r.deposit.dueAt;
+export const depositApprovalText = (r: Reservation, table?: string | null) =>
+  `Duyệt ${r.code}, giữ bàn ${table || "phù hợp"} và gửi email link cọc ` +
+  `${(r.deposit?.amount ?? 0).toLocaleString("vi-VN")}đ cho khách? ` +
+  "Lịch tự xác nhận khi khách chuyển đủ cọc.";
+/** PENDING reads "Chờ cọc" once the deposit was asked for; the server status stays PENDING. */
+export const statusLabelOf = (r: Reservation) =>
+  awaitingDepositPayment(r) ? "Chờ cọc" : STATUS_LABELS[r.status];
+/** Approved (or a phone booking) and waiting for the guest's money: confirming is blocked. */
+export const awaitingDepositPayment = (r: Reservation) =>
+  r.status === "PENDING" && !!r.deposit && !r.deposit.paidAt && !!r.deposit.dueAt;
 export function canConfirmReservation(
   state: ReceptionState,
   r: Reservation,
@@ -483,6 +497,21 @@ export function arrivalQueue(state: ReceptionState, now = new Date()) {
 }
 /** Cancellations the system makes on the restaurant's side, not the guest's. */
 const SYSTEM_CANCEL_REASONS = ["Quá giờ chưa xác nhận", "Quá hạn chuyển tiền cọc"];
+const CLOSING_ACTIONS: Partial<Record<Reservation["status"], string>> = {
+  CANCELLED: "cancel",
+  REJECTED: "reject",
+  NO_SHOW: "no-show",
+};
+/** When a cancelled, rejected or no-show booking was closed, and the reason typed with it. */
+export function closedEvent(r: Reservation): { at: string; reason?: string } | null {
+  const action = CLOSING_ACTIONS[r.status];
+  if (!action) return null;
+  const entry = [...r.history].reverse().find((h) => h.action === action);
+  if (!entry) return null;
+  // History reads "<label>: <reason>"; a bare label has no reason.
+  const split = entry.text.indexOf(": ");
+  return { at: entry.at, reason: split >= 0 ? entry.text.slice(split + 2) : undefined };
+}
 /** A cancelled booking the guest called off themselves (not staff, not the system). */
 export function cancelledByGuest(r: Reservation): boolean {
   if (r.status !== "CANCELLED") return false;

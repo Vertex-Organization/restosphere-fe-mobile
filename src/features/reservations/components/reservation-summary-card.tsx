@@ -4,9 +4,16 @@ import { Text } from "@/components/ui/text";
 import { AppIcon, ui } from "@/components/ui";
 import { colors, fonts, radius } from "@/theme";
 import { dateLabel, dateTimeLabel, timeLabel } from "@/utils/dates";
-import { summarizeGuestChanges, type ChangedValue } from "../rules";
+import { closedEvent, statusLabelOf, summarizeGuestChanges, type ChangedValue } from "../rules";
+import { SOURCE_ORIGINS } from "../labels";
 import type { Reservation } from "../types";
-import { StatusBadge } from "./status-badge";
+import { SourceTag, StatusBadge } from "./status-badge";
+
+const CLOSED_VERB: Partial<Record<Reservation["status"], string>> = {
+  CANCELLED: "Đã hủy",
+  REJECTED: "Đã từ chối",
+  NO_SHOW: "Ghi nhận không đến",
+};
 
 /** One fact of the 2×2 grid; a value the guest changed shows the old one struck under it. */
 function Fact({
@@ -129,6 +136,7 @@ export function ReservationSummaryCard({
     changes?.dishes && "Món đặt trước",
     ...(changes?.other ?? []),
   ].filter(Boolean);
+  const closed = closedEvent(r);
   return (
     <View style={[ui.panel, styles.card]}>
       <View style={styles.top}>
@@ -137,9 +145,21 @@ export function ReservationSummaryCard({
             {r.customer.name}
           </Text>
           <Text style={styles.code}>{r.code}</Text>
+          <View style={{ marginTop: 4 }}>
+            <SourceTag source={r.source} label={SOURCE_ORIGINS[r.source]} />
+          </View>
         </View>
-        <StatusBadge status={r.status} />
+        <StatusBadge status={r.status} label={statusLabelOf(r)} />
       </View>
+      {!!closed && (
+        <View style={[styles.notice, styles.closed]}>
+          <AppIcon name="time-outline" size={16} color={colors.danger} />
+          <Text style={[styles.noticeText, { color: colors.ink }]}>
+            {CLOSED_VERB[r.status]} lúc {dateTimeLabel(closed.at)}
+            {closed.reason ? `\nLý do: ${closed.reason}` : ""}
+          </Text>
+        </View>
+      )}
       {changes && (
         <View
           accessibilityLabel={`Khách đã tự đổi thông tin ${changes.count} lần`}
@@ -198,6 +218,7 @@ const styles = StyleSheet.create({
     borderLeftWidth: 3,
     borderLeftColor: colors.primary,
   },
+  closed: { borderLeftColor: colors.danger },
   noticeText: { ...StyleSheet.flatten(ui.caption), color: colors.ink, flex: 1 },
   grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 14 },
   fact: { width: "50%", gap: 3, paddingRight: 8, alignItems: "flex-start" },

@@ -69,9 +69,7 @@ export default function AssignTableScreen() {
               <Text style={ui.heading}>
                 {r.customer.name} · {guests} khách
               </Text>
-              <Text style={ui.caption}>
-                {dateTimeLabel(r.startsAt)} · {r.duration} phút
-              </Text>
+              <Text style={ui.caption}>{dateTimeLabel(r.startsAt)}</Text>
               <Text style={ui.label}>
                 Bàn hiện tại: {tableCodes(state.tables, reservationTableIds(r)) || "Chưa xếp"}
               </Text>
@@ -124,9 +122,7 @@ export default function AssignTableScreen() {
             ? `${selected.length} bàn · ${selectedCapacity} chỗ / ${guests} khách`
             : `Chọn bàn đủ chỗ cho ${guests} khách`}
         </Text>
-        {!!selected.length && !selection.ok && (
-          <Text style={ui.caption}>{selection.reason}</Text>
-        )}
+        {!!selected.length && !selection.ok && <Text style={ui.caption}>{selection.reason}</Text>}
         <View style={{ flexDirection: "row", gap: 8 }}>
           <Button
             title="Hủy"
