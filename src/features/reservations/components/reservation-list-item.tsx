@@ -6,6 +6,7 @@ import { colors, fonts, radius, typography } from "@/theme";
 import { addMinutes, dateTimeLabel, dayKey, lateMinutes, timeLabel } from "@/utils/dates";
 import { useOpenInStack } from "../hooks/use-open-in-stack";
 import {
+  awaitingDepositPayment,
   guestChanges,
   reservationTableIds,
   samePhoneOverlaps,
@@ -35,7 +36,11 @@ export function ReservationListItem({
   const { now, state } = useApp();
   const openInStack = useOpenInStack();
   const late = r.status === "CONFIRMED" ? lateMinutes(r, now) : 0;
-  const tone = statusTone(r.status);
+  // Waiting for a requested deposit reads in the info blue, apart from bookings still to approve.
+  const waitingDeposit = awaitingDepositPayment(r);
+  const tone = waitingDeposit
+    ? { ink: colors.info, background: colors.infoSoft }
+    : statusTone(r.status);
   const tableIds = reservationTableIds(r);
   // Only worth flagging while the booking is still ahead of reception.
   const lastChange = ["PENDING", "CONFIRMED"].includes(r.status) ? guestChanges(r)[0] : undefined;
@@ -149,8 +154,17 @@ export function ReservationListItem({
         )}
         {r.status === "PENDING" && r.deposit && !r.deposit.paidAt && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-            <AppIcon name="cash-outline" size={14} color={colors.warning} />
-            <Text style={[ui.caption, { color: colors.warning, flexShrink: 1 }]}>
+            <AppIcon
+              name="cash-outline"
+              size={14}
+              color={waitingDeposit ? colors.info : colors.warning}
+            />
+            <Text
+              style={[
+                ui.caption,
+                { color: waitingDeposit ? colors.info : colors.warning, flexShrink: 1 },
+              ]}
+            >
               {r.deposit.dueAt ? "Chờ cọc" : "Cọc khi duyệt"}{" "}
               {r.deposit.amount.toLocaleString("vi-VN")}đ
             </Text>

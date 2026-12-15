@@ -8,6 +8,7 @@ import { SOURCE_TAGS, STATUS_LABELS } from "../labels";
 import type { Reservation, ReservationStatus } from "../types";
 
 type ReservationSource = Reservation["source"];
+export const DEPOSIT_WAITING_LABEL = "Chờ cọc";
 
 export function statusTone(status: ReservationStatus | TableStatus) {
   if (["REJECTED", "CANCELLED"].includes(status))
@@ -28,7 +29,11 @@ export function StatusBadge({
   /** Replaces the status name, e.g. "Chờ cọc" for a PENDING booking waiting for its deposit. */
   label?: string;
 }) {
-  const tone = statusTone(status);
+  // "Chờ cọc" (an approved booking waiting for money) reads in the info blue, not PENDING amber.
+  const tone =
+    override === DEPOSIT_WAITING_LABEL
+      ? { ink: colors.info, background: colors.infoSoft }
+      : statusTone(status);
   const label =
     override ??
     (status in STATUS_LABELS
