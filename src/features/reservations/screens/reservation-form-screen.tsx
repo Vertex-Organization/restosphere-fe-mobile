@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
 import {
@@ -123,16 +123,22 @@ function ReservationForm({
   const columns = useTableColumns();
   // Small phones drop the icon beside "Chọn bàn" so the area switch fits on the same row.
   const narrow = useWindowDimensions().width < 360;
+  // The iPhone wheel picker opens inside its field and needs the full width (in a half
+  // column it was cut off and the date wrapped), so iOS always stacks date over time.
+  const stackWhen = narrow || Platform.OS === "ios";
   const [initial] = useState(() => {
     if (r) return new Date(r.startsAt);
-    // Untouched, the fields read the current date and time (or the day picked on the list).
+    // Untouched, the fields read the next quarter hour from now (17:20 -> 17:30), so a new
+    // booking never starts in the past (or on the day picked on the list).
     const current = new Date(now);
     current.setSeconds(0, 0);
+    current.setMinutes(Math.ceil((current.getMinutes() + 1) / 15) * 15);
     if (!bookingDate || !/^\d{4}-\d{2}-\d{2}$/.test(bookingDate)) return current;
     const picked = new Date(`${bookingDate}T12:00:00`);
     picked.setHours(current.getHours(), current.getMinutes());
     return Number.isFinite(picked.getTime()) && dayKey(picked) === bookingDate ? picked : current;
   });
+  const startOfToday = new Date(`${dayKey(now)}T00:00:00`);
   const [name, setName] = useState(r?.customer.name ?? "");
   const [phone, setPhone] = useState(r?.customer.phone ?? "");
   const [date, setDate] = useState(initial);
@@ -390,13 +396,25 @@ function ReservationForm({
 
       <View style={[ui.panel, styles.block]}>
         <BlockTitle icon="calendar-outline" title="Thời gian đến" />
-        {/* Small phones stack the two so the time (with AM/PM in some browsers) is never cut. */}
-        <View style={[styles.pair, narrow && styles.stack]}>
-          <View style={narrow ? undefined : { flex: 1, minWidth: 0 }}>
-            <DateField label="Ngày *" value={date} onChange={pickDate} />
+        {/* Small phones (and iOS, see stackWhen) stack the two so neither is ever cut. */}
+        <View style={[styles.pair, stackWhen && styles.stack]}>
+          <View style={stackWhen ? undefined : { flex: 1, minWidth: 0 }}>
+            <DateField
+              label="Ngày *"
+              value={date}
+              onChange={pickDate}
+              minimumDate={r ? undefined : startOfToday}
+            />
           </View>
-          <View style={narrow ? undefined : styles.time}>
-            <DateField label="Giờ *" mode="time" value={date} onChange={pickDate} />
+          <View style={stackWhen ? undefined : styles.time}>
+            {/* Today's times already past are greyed out in the wheel. */}
+            <DateField
+              label="Giờ *"
+              mode="time"
+              value={date}
+              onChange={pickDate}
+              minimumDate={dayKey(date) === dayKey(now) ? new Date(now) : undefined}
+            />
           </View>
         </View>
         <Text style={[ui.caption, { color: colors.primary, fontFamily: fonts.medium }]}>
