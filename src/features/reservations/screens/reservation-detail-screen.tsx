@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
-import { type ReactNode, useEffect, useState } from "react";
-import { Animated, Easing, Modal, Pressable, StyleSheet, View } from "react-native";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Animated, Easing, Modal, Platform, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/text";
 import { PaymentQr } from "@/components/ui/payment-qr";
@@ -151,6 +151,14 @@ function ActionMenu({
 }) {
   const [open, setOpen] = useState(false);
   const insets = useSafeAreaInsets();
+  // The next dialog opens only after this menu has finished closing: on iOS a modal presented
+  // while another one is still dismissing never appears, so the item looked dead.
+  const picked = useRef<ReservationAction | null>(null);
+  function flush() {
+    const action = picked.current;
+    picked.current = null;
+    if (action) onPick(action);
+  }
   return (
     <>
       <Pressable
@@ -162,7 +170,13 @@ function ActionMenu({
       >
         <AppIcon name="ellipsis-vertical" size={20} color={colors.ink} />
       </Pressable>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <Modal
+        visible={open}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setOpen(false)}
+        onDismiss={flush}
+      >
         <Pressable
           accessibilityLabel="Đóng menu"
           style={styles.backdrop}
@@ -174,8 +188,10 @@ function ActionMenu({
                 key={action}
                 accessibilityRole="menuitem"
                 onPress={() => {
+                  picked.current = action;
                   setOpen(false);
-                  onPick(action);
+                  // Only iOS reports the end of the close animation (onDismiss).
+                  if (Platform.OS !== "ios") setTimeout(flush, 120);
                 }}
                 style={({ pressed }) => [
                   styles.menuItem,
