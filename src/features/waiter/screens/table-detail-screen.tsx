@@ -237,7 +237,7 @@ function TableDetail({ session }: { session: TableSession }) {
     actions.push({
       id: "release",
       key: `release-${focus.id}`,
-      title: "Hủy bàn trống",
+      title: "Hủy bàn",
       icon: "close-circle-outline",
       onPress: () => setReleasing(true),
     });
@@ -411,7 +411,7 @@ function TableDetail({ session }: { session: TableSession }) {
       </Section>
       {releasing && (
         <ConfirmDialog
-          title="Hủy bàn trống"
+          title="Hủy bàn"
           message="Khách về mà chưa gọi món nào. Bàn sẽ được trả về trạng thái trống, không cần thu tiền."
           confirmLabel="Hủy bàn"
           onCancel={() => setReleasing(false)}
