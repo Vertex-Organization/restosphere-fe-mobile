@@ -325,7 +325,6 @@ export const TABLE_FILTERS = {
   all: "Tất cả",
   waiting: "Chờ tiếp nhận",
   serving: "Đang phục vụ",
-  payment: "Chờ thanh toán",
 } as const;
 export type TableFilter = keyof typeof TABLE_FILTERS;
 
