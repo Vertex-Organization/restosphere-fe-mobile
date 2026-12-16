@@ -13,7 +13,15 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/ui/text";
-import { AppIcon, Button, Field, FilterChip, SearchInput, ui } from "@/components/ui";
+import {
+  AppIcon,
+  Button,
+  Field,
+  FilterChip,
+  KeyboardSafeView,
+  SearchInput,
+  ui,
+} from "@/components/ui";
 import { FoodThumbnail } from "@/features/menu/components/food-thumbnail";
 import { money } from "@/features/waiter/selectors";
 import { useApp } from "@/store/app-store";
@@ -97,7 +105,7 @@ export function PreorderSheet({
   }
   return (
     <Modal visible animationType="slide" onRequestClose={onCancel}>
-      <View style={[styles.page, { paddingTop: insets.top }]}>
+      <KeyboardSafeView style={[styles.page, { paddingTop: insets.top }]}>
         <View style={styles.top}>
           <Text accessibilityRole="header" style={ui.heading}>
             Đặt món trước
@@ -233,7 +241,7 @@ export function PreorderSheet({
             </View>
           </View>
         </View>
-      </View>
+      </KeyboardSafeView>
     </Modal>
   );
 }

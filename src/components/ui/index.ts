@@ -8,6 +8,7 @@ export { EmptyState } from "./empty-state";
 export { Field, SearchInput } from "./field";
 export { FilterChip } from "./filter-chip";
 export { Loading } from "./loading";
+export { KeyboardSafeView } from "./keyboard-safe-view";
 export { Message } from "./message";
 export { Section, SectionHeader } from "./section";
 export { Select } from "./select";

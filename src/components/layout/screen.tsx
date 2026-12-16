@@ -1,14 +1,7 @@
 import type { ReactNode } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  View,
-  type ScrollViewProps,
-} from "react-native";
+import { Platform, Pressable, ScrollView, View, type ScrollViewProps } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Button, Message, ui } from "@/components/ui";
+import { Button, KeyboardSafeView, Message, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
 import { colors, layout, spacing } from "@/theme";
 
@@ -63,13 +56,10 @@ export function Screen({
           <Message kind="success">✓ {notice}</Message>
         </Pressable>
       )}
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        keyboardVerticalOffset={login ? 0 : 100}
-        // On iOS a scrolling screen lets the ScrollView inset itself for the keyboard.
-        // The padding computed by KeyboardAvoidingView can exceed the screen height
-        // (e.g. a keyboard frame reported at screenY 0), which collapses the content
-        // and leaves a blank page under the header.
+      <KeyboardSafeView
+        // On iOS a scrolling screen lets the ScrollView inset itself for the keyboard
+        // (automaticallyAdjustKeyboardInsets). Everywhere else the content is lifted by
+        // exactly the part the keyboard covers, so the page can never go blank.
         enabled={!(isIOS && scroll)}
         style={{ flex: 1 }}
       >
@@ -97,7 +87,7 @@ export function Screen({
             {footer}
           </View>
         )}
-      </KeyboardAvoidingView>
+      </KeyboardSafeView>
     </SafeAreaView>
   );
 }

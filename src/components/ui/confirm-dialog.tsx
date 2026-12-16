@@ -1,10 +1,11 @@
 import { type ReactNode, useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, ScrollView, View } from "react-native";
+import { Modal, ScrollView, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { colors } from "@/theme";
 import { Button } from "./button";
 import { Field } from "./field";
+import { KeyboardSafeView } from "./keyboard-safe-view";
 import { Message } from "./message";
 import { ui } from "./styles";
 
@@ -31,15 +32,8 @@ export function ConfirmDialog({
   const [error, setError] = useState("");
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onCancel}>
-      <SafeAreaView
-        style={{
-          flex: 1,
-          backgroundColor: colors.overlay,
-          justifyContent: "center",
-          padding: 20,
-        }}
-      >
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"}>
+      <KeyboardSafeView style={{ flex: 1, backgroundColor: colors.overlay }}>
+        <SafeAreaView style={{ flex: 1, justifyContent: "center", padding: 20 }}>
           <ScrollView
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}
@@ -75,8 +69,8 @@ export function ConfirmDialog({
               <Button title="Quay lại" variant="secondary" onPress={onCancel} />
             </View>
           </ScrollView>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
+        </SafeAreaView>
+      </KeyboardSafeView>
     </Modal>
   );
 }
