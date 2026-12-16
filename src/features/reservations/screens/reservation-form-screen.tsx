@@ -144,7 +144,7 @@ function ReservationForm({
   );
   // Dishes and email from the preorder sheet. A new or still pending booking may change its
   // dishes (the deposit follows them). Once confirmed the kitchen plans around the list: dishes
-  // may only be added, until ADD_CUTOFF_MINUTES before arrival, and the deposit stays as is.
+  // may only be added, until ADD_CUTOFF_MINUTES before arrival, and they owe a top-up deposit.
   // A dish added later is a second line on the server, so lines are summed per dish here.
   const [bookedDishes] = useState(() => sumPreorder(r?.preorder ?? []));
   const [preorder, setPreorder] = useState(bookedDishes);
@@ -495,7 +495,8 @@ function ReservationForm({
             {confirmed && (
               <Text style={ui.caption}>
                 Lịch đã xác nhận chỉ thêm được món, không bớt món đã đặt. Thêm được đến{" "}
-                {timeLabel(addCutoff)}; món thêm tính vào bill, tiền cọc giữ nguyên.
+                {timeLabel(addCutoff)}. Món thêm cần cọc bổ sung: lưu xong thu phần còn thiếu ở
+                trang chi tiết (link payOS hoặc chuyển thu ngân).
               </Text>
             )}
             {!!r && !confirmed && (

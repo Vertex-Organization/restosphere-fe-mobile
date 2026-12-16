@@ -14,6 +14,8 @@ import {
 import { useOpenInStack } from "../hooks/use-open-in-stack";
 import {
   awaitingDepositPayment,
+  depositReceived,
+  depositShortfall,
   closedEvent,
   guestChanges,
   reservationTableIds,
@@ -211,7 +213,16 @@ export function ReservationListItem({
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
             <AppIcon name="checkmark-circle-outline" size={14} color={colors.success} />
             <Text style={[ui.caption, { color: colors.success, flexShrink: 1 }]}>
-              Đã cọc {r.deposit.amount.toLocaleString("vi-VN")}đ
+              Đã cọc {depositReceived(r).toLocaleString("vi-VN")}đ
+            </Text>
+          </View>
+        )}
+        {r.status === "CONFIRMED" && r.deposit && depositShortfall(r) > 0 && (
+          // Dishes added after confirming owe a top-up; the booking stays confirmed.
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <AppIcon name="cash-outline" size={14} color={colors.warning} />
+            <Text style={[ui.caption, { color: colors.warning, flexShrink: 1 }]}>
+              Thiếu cọc {depositShortfall(r).toLocaleString("vi-VN")}đ
             </Text>
           </View>
         )}

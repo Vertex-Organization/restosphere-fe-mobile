@@ -149,6 +149,27 @@ test("a booking whose deposit was received cannot be rejected", () => {
   assert.deepEqual(rules.getReservationActions(paid, now), ["confirm", "edit", "cancel"]);
 });
 
+test("a confirmed booking that added dishes owes only the top-up deposit", () => {
+  const r = { ...get(seed(), "r1"), status: "CONFIRMED" };
+  const paidAt = now.toISOString();
+  const topUp = {
+    ...r,
+    deposit: { amount: 330000, received: 100000, shortfall: 230000, paidAt, reference: "COC" },
+  };
+  assert.equal(rules.depositReceived(topUp), 100000);
+  assert.equal(rules.depositShortfall(topUp), 230000);
+  assert.ok(rules.owesDepositTopUp(topUp));
+  assert.ok(!rules.awaitingDepositPayment(topUp), "a confirmed booking is not 'Chờ cọc'");
+  const settled = { ...topUp, deposit: { ...topUp.deposit, received: 330000, shortfall: 0 } };
+  assert.ok(!rules.owesDepositTopUp(settled));
+  // An older server sends neither field: a paid deposit then owes nothing.
+  const older = { ...r, deposit: { amount: 100000, paidAt, reference: "COC" } };
+  assert.equal(rules.depositReceived(older), 100000);
+  assert.equal(rules.depositShortfall(older), 0);
+  assert.ok(!rules.owesDepositTopUp(older));
+  assert.ok(!rules.owesDepositTopUp({ ...topUp, status: "PENDING" }));
+});
+
 test("reservation edits preserve preorder metadata and reject invalid preorder input", () => {
   const s = seed();
   const r = get(s, "r1");

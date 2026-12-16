@@ -57,8 +57,12 @@ export interface Reservation extends ReservationInput {
   history: { at: string; text: string; action?: string; byStaff?: boolean }[];
 }
 export interface Deposit {
-  /** Whole VND. */
+  /** Required deposit in whole VND; it grows when dishes are added to a confirmed booking. */
   amount: number;
+  /** Received so far (whole VND), top-ups included. Older servers leave it out. */
+  received?: number;
+  /** Still owed (whole VND): the whole deposit before paying, or the top-up for added dishes. */
+  shortfall?: number;
   /** Set when the deposit was asked for; a web booking gets it only once reception approves. */
   dueAt?: string;
   paidAt?: string;

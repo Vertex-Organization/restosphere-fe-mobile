@@ -290,6 +290,18 @@ export const depositApprovalText = (r: Reservation, table?: string | null) =>
 /** PENDING reads "Chờ cọc" once the deposit was asked for; the server status stays PENDING. */
 export const statusLabelOf = (r: Reservation) =>
   awaitingDepositPayment(r) ? "Chờ cọc" : STATUS_LABELS[r.status];
+/** Received so far; an older server without `received` means the whole amount once paid. */
+export const depositReceived = (r: Reservation) =>
+  r.deposit?.received ?? (r.deposit?.paidAt ? r.deposit.amount : 0);
+/** Still owed; an older server without `shortfall` owes nothing once paid. */
+export const depositShortfall = (r: Reservation) =>
+  r.deposit?.shortfall ?? (r.deposit && !r.deposit.paidAt ? r.deposit.amount : 0);
+/**
+ * A confirmed booking whose added preorder dishes still owe a top-up deposit. It stays confirmed;
+ * reception collects the rest by payOS link or cash, otherwise the dishes go on the bill.
+ */
+export const owesDepositTopUp = (r: Reservation) =>
+  r.status === "CONFIRMED" && !!r.deposit && depositShortfall(r) > 0;
 /** Approved (or a phone booking) and waiting for the guest's money: confirming is blocked. */
 export const awaitingDepositPayment = (r: Reservation) =>
   r.status === "PENDING" && !!r.deposit && !r.deposit.paidAt && !!r.deposit.dueAt;

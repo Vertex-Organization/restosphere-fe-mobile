@@ -25,9 +25,12 @@ import { SOURCE_LABELS } from "../labels";
 import {
   awaitingDepositPayment,
   depositApprovalText,
+  depositReceived,
+  depositShortfall,
   getReservationActions,
   needsDepositApproval,
   needsGuestCall,
+  owesDepositTopUp,
   preorderLines,
   reservationTableIds,
   samePhoneOverlaps,
@@ -232,6 +235,8 @@ export default function ReservationDetailScreen() {
   const awaitingDeposit = !!r && awaitingDepositPayment(r);
   // A web preorder: approving it (confirm) emails the guest the deposit link.
   const approveDeposit = !!r && needsDepositApproval(r);
+  // Confirmed, but dishes added later still owe a top-up; the booking stays confirmed.
+  const topUp = !!r && owesDepositTopUp(r);
   const nextAction: ReservationAction | undefined =
     r?.status === "PENDING" ? "confirm" : r?.status === "CONFIRMED" ? "check-in" : undefined;
   // Confirming is blocked server-side until the deposit arrives, so don't offer it.
@@ -284,7 +289,12 @@ export default function ReservationDetailScreen() {
     : [];
   const candidate = tableLabel || suggested.map((t) => t.code).join(" + ");
   const askRefund = dialog === "cancel" && !!r.deposit?.paidAt;
-  const depositAmount = r.deposit ? `${r.deposit.amount.toLocaleString("vi-VN")}đ` : "";
+  const vnd = (n: number) => `${n.toLocaleString("vi-VN")}đ`;
+  const depositAmount = r.deposit ? vnd(r.deposit.amount) : "";
+  const received = depositReceived(r);
+  const shortfall = depositShortfall(r);
+  // What reception asks the guest for now: the whole deposit, or only the top-up.
+  const owedLabel = vnd(shortfall);
   const preorder = preorderLines(r.preorder, state.menuItems);
   function fail(e: unknown) {
     setError((e as Error).message);
@@ -347,26 +357,57 @@ export default function ReservationDetailScreen() {
           <View style={[ui.panel, styles.block]}>
             <View style={styles.blockHead}>
               <Text style={styles.blockTitle}>Tiền cọc</Text>
-              <Tag tone={r.deposit.paidAt ? "success" : approveDeposit ? "info" : "warning"}>
-                {r.deposit.paidAt ? "Đã nhận" : approveDeposit ? "Chờ duyệt" : "Chưa nhận"}
+              <Tag
+                tone={
+                  received > 0 && shortfall > 0
+                    ? "warning"
+                    : r.deposit.paidAt
+                      ? "success"
+                      : approveDeposit
+                        ? "info"
+                        : "warning"
+                }
+              >
+                {received > 0 && shortfall > 0
+                  ? "Thiếu cọc"
+                  : r.deposit.paidAt
+                    ? "Đã nhận"
+                    : approveDeposit
+                      ? "Chờ duyệt"
+                      : "Chưa nhận"}
               </Tag>
             </View>
-            <View style={{ gap: 2 }}>
-              <Text style={styles.amount}>{depositAmount}</Text>
-              <Text style={ui.caption}>
-                {r.deposit.paidAt
-                  ? `Nhận lúc ${dateTimeLabel(r.deposit.paidAt)}`
-                  : r.deposit.dueAt
-                    ? `Hạn thu: ${dateTimeLabel(r.deposit.dueAt)} · không hoàn khi khách hủy hoặc không đến`
-                    : "Duyệt đơn sẽ gửi link cọc qua email cho khách; hạn chuyển tính từ lúc duyệt."}
-              </Text>
-            </View>
-            {!!r.deposit.cashRequestedAt && !r.deposit.paidAt && (
+            {received > 0 && shortfall > 0 ? (
+              // Dishes were added after the deposit: show what is asked, what came in, what is owed.
+              <View>
+                <InfoRow label="Cọc yêu cầu" value={depositAmount} />
+                <InfoRow label="Đã nhận" value={vnd(received)} />
+                <InfoRow label="Còn thiếu" value={owedLabel} />
+                <Text style={ui.caption}>
+                  {r.deposit.dueAt
+                    ? `Món đặt thêm cần cọc bổ sung, hạn thu ${dateTimeLabel(r.deposit.dueAt)}. `
+                    : "Món đặt thêm cần cọc bổ sung. "}
+                  Quá hạn chưa trả thì món thêm vẫn làm và tính vào hóa đơn.
+                </Text>
+              </View>
+            ) : (
+              <View style={{ gap: 2 }}>
+                <Text style={styles.amount}>{depositAmount}</Text>
+                <Text style={ui.caption}>
+                  {r.deposit.paidAt
+                    ? `Nhận lúc ${dateTimeLabel(r.deposit.paidAt)}`
+                    : r.deposit.dueAt
+                      ? `Hạn thu: ${dateTimeLabel(r.deposit.dueAt)} · không hoàn khi khách hủy hoặc không đến`
+                      : "Duyệt đơn sẽ gửi link cọc qua email cho khách; hạn chuyển tính từ lúc duyệt."}
+                </Text>
+              </View>
+            )}
+            {!!r.deposit.cashRequestedAt && shortfall > 0 && (
               <Tag tone="info" icon="cash-outline">
                 Đã chuyển thu ngân thu tiền mặt
               </Tag>
             )}
-            {awaitingDeposit && actions.length > 0 && (
+            {(awaitingDeposit || topUp) && actions.length > 0 && (
               <>
                 {/* A live link is never replaced: the server would hand back the same one. */}
                 <View style={styles.pair}>
@@ -396,7 +437,10 @@ export default function ReservationDetailScreen() {
                 </View>
                 {!!r.deposit?.payos?.checkoutUrl && (
                   <View style={styles.payos}>
-                    <Text style={ui.caption}>Khách quét mã hoặc mở link để chuyển cọc</Text>
+                    <Text style={ui.caption}>
+                      Khách quét mã hoặc mở link để chuyển {topUp ? "cọc bổ sung " : "cọc "}
+                      {owedLabel}
+                    </Text>
                     <PaymentQr
                       size={168}
                       value={r.deposit.payos.qrCode || r.deposit.payos.checkoutUrl}
@@ -491,7 +535,7 @@ export default function ReservationDetailScreen() {
       {depositOpen && r.deposit && (
         <ConfirmDialog
           title="Chuyển thu ngân thu cọc"
-          message={`Chuyển yêu cầu thu ${depositAmount} cho thu ngân? Link payOS hiện tại sẽ bị hủy để tránh thu hai lần.`}
+          message={`Chuyển yêu cầu thu ${topUp ? "cọc bổ sung " : ""}${owedLabel} cho thu ngân? Link payOS hiện tại sẽ bị hủy để tránh thu hai lần.`}
           onCancel={() => setDepositOpen(false)}
           onConfirm={async () => {
             try {
@@ -550,7 +594,7 @@ export default function ReservationDetailScreen() {
         >
           {askRefund && (
             <View style={{ gap: 8 }}>
-              <Text style={ui.label}>Tiền cọc {depositAmount} *</Text>
+              <Text style={ui.label}>Tiền cọc đã nhận {vnd(received)} *</Text>
               <Text style={ui.text}>Không hoàn cọc trong mọi trường hợp.</Text>
             </View>
           )}
