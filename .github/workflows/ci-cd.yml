@@ -1,0 +1,85 @@
+name: CI/CD
+
+# Pull requests and develop: checks only.
+# main: checks, then an over-the-air update for installed apps.
+# A raised "version" in app.json, or the "Run workflow" button, also builds a new APK.
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      # Two lint errors already exist on develop.
+      # Remove continue-on-error once they are fixed.
+      - run: npm run lint
+        continue-on-error: true
+      # HEAD^1 is the previous main, both for a merge into main and for a pull request
+      - name: Check that native changes raise the version
+        if: github.base_ref == 'main' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        run: bash .github/check-native-version.sh HEAD^1
+
+  release:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - name: Check for EXPO_TOKEN
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add the EXPO_TOKEN secret: Settings > Secrets and variables > Actions"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+
+      - name: Publish the update
+        if: github.event_name == 'push'
+        run: |
+          EXPO_PUBLIC_API_URL=$(node -p 'require("./eas.json").build.preview.env.EXPO_PUBLIC_API_URL')
+          export EXPO_PUBLIC_API_URL
+          npx expo export --platform android --output-dir dist
+          # Never publish an app that cannot find the server
+          grep -rqF "$EXPO_PUBLIC_API_URL" dist/_expo
+          npx --yes eas-cli@latest update --channel preview --environment preview --platform android \
+            --input-dir dist --skip-bundler --message "main ${GITHUB_SHA::7}" --non-interactive
+
+      - name: Build a new APK
+        run: |
+          version() { node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).expo.version'; }
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$(git show HEAD^1:app.json | version)" = "$(version < app.json)" ]; then
+            echo "Same version: installed apps get this release over the air"
+            exit 0
+          fi
+          npx --yes eas-cli@latest build --platform android --profile preview --non-interactive --no-wait
