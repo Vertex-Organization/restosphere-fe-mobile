@@ -1,13 +1,16 @@
+import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Screen } from "@/components/layout/screen";
 import {
   AppIcon,
   Button,
+  ConfirmDialog,
   type IconName,
   Message,
   Section,
   SectionHeader,
+  Select,
   ui,
 } from "@/components/ui";
 import type { ReceptionState } from "@/features/reservations/types";
@@ -23,22 +26,32 @@ import {
   useServiceSession,
   useWaiterAction,
 } from "../components/service-ui";
+import { GroupCleaning } from "../components/group-cleaning";
 import { SessionOperations } from "../components/session-operations";
 import {
+  awaitingAcceptance,
   canChangeSession,
+  canHandle,
+  canOfferHelp,
   canOrder,
+  groupDrafts,
+  groupItems,
+  groupSessions,
+  isAssisting,
+  isOwner,
   money,
   needsCleaning,
-  pendingChange,
+  representativeSession,
   sessionBill,
-  sessionDrafts,
-  sessionItems,
   sessionTotal,
 } from "../selectors";
 import type { TableSession } from "../types";
 
+type ItemTab = "all" | "ready" | "other";
+
 type ServiceAction = {
-  id: "accept" | "menu" | "cart" | "progress" | "clean";
+  id: "accept" | "cart" | "clean" | "release";
+  key: string;
   title: string;
   icon: IconName;
   onPress(): void;
@@ -49,15 +62,12 @@ type NextStep = {
   detail?: string;
   icon: IconName;
   action?: ServiceAction["id"];
-  showReady?: boolean;
 };
 
 function nextStep(
   state: ReceptionState,
   session: TableSession,
   itemCount: number,
-  readyPortions: number,
-  kitchenPortions: number,
   draftPortions: number,
 ): NextStep | undefined {
   if (needsCleaning(state, session))
@@ -88,18 +98,7 @@ function nextStep(
       icon: "checkmark-circle-outline",
     };
   if (session.paymentRequested || bill?.status === "PAYMENT_REQUESTED") return;
-  if (readyPortions)
-    return {
-      title: `Mang ${readyPortions} phần món ra bàn`,
-      icon: "restaurant-outline",
-      showReady: true,
-    };
-  if (!canOrder(state, session))
-    return {
-      title: "Xem tiến độ phục vụ",
-      icon: "list-outline",
-      action: "progress",
-    };
+  if (!canOrder(state, session)) return;
   if (draftPortions)
     return {
       title: `Gửi ${draftPortions} phần món trong giỏ`,
@@ -107,125 +106,205 @@ function nextStep(
       icon: "basket-outline",
       action: "cart",
     };
-  if (kitchenPortions)
-    return {
-      title: "Chờ bếp hoàn tất",
-      detail: `${kitchenPortions} phần đã gửi bếp hoặc đang chế biến.`,
-      icon: "time-outline",
-      action: "progress",
-    };
+  if (itemCount) return;
   return {
-    title: itemCount ? "Bàn đang phục vụ" : "Gọi món cho khách",
+    title: "Gọi món cho khách",
     icon: "restaurant-outline",
-    action: "menu",
   };
 }
 
 export default function WaiterTableDetailScreen() {
   const session = useServiceSession();
-  return session ? <TableDetail key={session.id} session={session} /> : <MissingSession />;
+  const { state } = useApp();
+  if (!session) return <MissingSession />;
+  const members = groupSessions(state, session);
+  return members.length > 1 && needsCleaning(state, session) ? (
+    <GroupCleaning key={session.id} members={members} />
+  ) : (
+    <TableDetail key={session.id} session={session} />
+  );
 }
 
 function TableDetail({ session }: { session: TableSession }) {
-  const { state } = useApp();
-  const { act, error } = useWaiterAction();
+  const { state, runWaiter, assist } = useApp();
+  const { act, error, setError } = useWaiterAction();
+  const [selectedTab, setSelectedTab] = useState<ItemTab>();
+  const [confirmItems, setConfirmItems] = useState<string[]>([]);
+  const [servingAll, setServingAll] = useState(false);
+  const [releasing, setReleasing] = useState(false);
+  // A merged group is one bill: one list of dishes, one cart, ordered on its representative table.
+  const members = groupSessions(state, session);
+  const scope = members;
+  const focus = representativeSession(state, session);
   const canCoordinate = canChangeSession(state, session);
-  const pending = canCoordinate && pendingChange(state, session);
   const reservation = state.reservations.find((r) => r.id === session.reservationId);
-  const waiter = state.employees.find((e) => e.id === session.waiterId);
-  const mine = session.waiterId === state.session?.id;
-  const cleaning = mine && needsCleaning(state, session);
-  const bill = sessionBill(state, session.id);
+  const ownerName = (s: TableSession) =>
+    state.employees.find((e) => e.id === s.waiterId)?.name ??
+    (isOwner(state, s) ? state.session?.name : undefined);
+  const owners = [...new Set(scope.map(ownerName).filter(Boolean))];
+  const helping = [
+    ...new Set(
+      scope
+        .filter((s) => isAssisting(state, s))
+        .map(ownerName)
+        .filter(Boolean),
+    ),
+  ];
+  const helpable = scope.filter((s) => canOfferHelp(state, s));
+  const bill = sessionBill(state, focus.id);
   const paymentLabel =
     bill?.status === "PAID"
       ? "Đã thanh toán"
-      : bill || session.paymentRequested
+      : bill || focus.paymentRequested
         ? "Chưa thanh toán"
         : "Chưa có thông tin thanh toán";
-  const ordering = canOrder(state, session);
-  const items = sessionItems(state, session.id);
-  const canServe = mine && !session.closedAt;
-  const readyItems = canServe ? items.filter((i) => i.status === "READY") : [];
+  const orderable = canOrder(state, focus);
+  const items = groupItems(state, session);
+  const sessionOfItem = (item: (typeof items)[number]) => {
+    const order = state.orders.find((o) => o.id === item.orderId);
+    return members.find((s) => s.id === order?.sessionId) ?? focus;
+  };
+  const canServe = (s: TableSession) => canHandle(state, s) && !!s.acceptedAt && !s.closedAt;
+  const readyItems = items.filter((item) => item.status === "READY");
+  const servableItems = readyItems.filter((item) => canServe(sessionOfItem(item)));
   const readyPortions = readyItems.reduce((sum, i) => sum + i.quantity, 0);
-  const kitchenPortions = items.reduce(
-    (sum, item) => sum + (["SUBMITTED", "PREPARING"].includes(item.status) ? item.quantity : 0),
-    0,
+  const draftPortions = groupDrafts(state, session).reduce((sum, i) => sum + i.quantity, 0);
+  const step = servableItems.length
+    ? undefined
+    : nextStep(state, focus, items.length, draftPortions);
+  const { ink, surface } = sessionAppearance(state, focus);
+  const cookingItems = items.filter(
+    (item) => item.status === "SUBMITTED" || item.status === "PREPARING",
   );
-  const draftPortions = sessionDrafts(state, session.id).reduce((sum, i) => sum + i.quantity, 0);
-  const step = nextStep(
-    state,
-    session,
-    items.length,
-    readyPortions,
-    kitchenPortions,
-    draftPortions,
-  );
-  const { ink, surface } = sessionAppearance(state, session);
-  const showReady = step?.showReady;
-  const otherItems = showReady ? items.filter((i) => i.status !== "READY") : items;
+  const activeTab = selectedTab ?? (readyItems.length ? "ready" : "all");
+  const activeItems =
+    activeTab === "ready" ? readyItems : activeTab === "other" ? cookingItems : items;
+  const itemFilters = [
+    { value: "all", label: `Hiện tại · ${items.length} món` },
+    { value: "ready", label: `Món sẵn sàng · ${readyPortions} phần` },
+    { value: "other", label: `Đang làm · ${cookingItems.length} món` },
+  ];
+  const itemsToConfirm = servableItems.filter((item) => confirmItems.includes(item.id));
+  const portionsToConfirm = itemsToConfirm.reduce((sum, item) => sum + item.quantity, 0);
   const notes = [reservation?.notes, reservation?.specialRequests].filter(Boolean);
+  const total = scope.reduce((sum, s) => sum + sessionTotal(state, s.id), 0);
 
   const actions: ServiceAction[] = [];
-  if (!session.acceptedAt)
+  // One merged group is one bill and one waiter, so a single button takes every table of it.
+  const waiting = awaitingAcceptance(state, session);
+  if (waiting.length)
     actions.push({
       id: "accept",
-      title: "Tiếp nhận phục vụ bàn",
+      key: "accept-group",
+      title: waiting.length > 1 ? `Tiếp nhận cả ${waiting.length} bàn` : "Tiếp nhận phục vụ bàn",
       icon: "hand-left-outline",
-      onPress: () => act({ type: "accept", sessionId: session.id }),
+      onPress: () =>
+        act({ type: "accept-tables", sessionIds: waiting.map((s) => s.id) }, () =>
+          openServiceScreen("menu", focus),
+        ),
     });
-  if (ordering) {
+  if (orderable && draftPortions)
     actions.push({
-      id: "menu",
-      title: items.length ? "Gọi thêm món" : "Gọi món cho bàn",
-      icon: "add-outline",
-      onPress: () => openServiceScreen("menu", session),
+      id: "cart",
+      key: "cart",
+      title: `Mở giỏ · ${draftPortions} phần`,
+      icon: "basket-outline",
+      onPress: () => openServiceScreen("cart", focus),
     });
-    if (draftPortions)
-      actions.push({
-        id: "cart",
-        title: `Mở giỏ · ${draftPortions} phần`,
-        icon: "basket-outline",
-        onPress: () => openServiceScreen("cart", session),
-      });
-  }
-  if (mine) {
-    actions.push({
-      id: "progress",
-      title: "Tiến độ món",
-      icon: "list-outline",
-      onPress: () => openServiceScreen("progress", session),
-    });
-    if (cleaning)
+  for (const s of scope) {
+    if (canHandle(state, s) && needsCleaning(state, s))
       actions.push({
         id: "clean",
+        key: `clean-${s.id}`,
         title: "Đã dọn",
         icon: "checkmark-done-outline",
-        onPress: () => act({ type: "clean", sessionId: session.id, confirmed: true }),
+        onPress: () => act({ type: "clean", sessionId: s.id, confirmed: true }),
       });
   }
+  // Guests left without ordering: no dish, no cart, nothing paid. The waiter frees the table (the
+  // whole group when tables are merged); a bill with dishes (or a deposit, checked by the server)
+  // goes to the cashier instead.
+  const billableItems = items.filter(
+    (item) => !["REJECTED", "CANCELLED", "VOIDED"].includes(item.status),
+  );
+  if (
+    members.every((member) => isOwner(state, member)) &&
+    !focus.closedAt &&
+    bill?.status !== "PAID" &&
+    !billableItems.length &&
+    !draftPortions
+  )
+    actions.push({
+      id: "release",
+      key: `release-${focus.id}`,
+      title: "Hủy bàn",
+      icon: "close-circle-outline",
+      onPress: () => setReleasing(true),
+    });
   const primary = actions.find((action) => action.id === step?.action);
-  const shortcuts = actions.filter((action) => action !== primary);
-  const orderShortcut = shortcuts.find((action) => action.id === "menu");
-  const more = shortcuts.filter((action) => action !== orderShortcut);
+  const more = actions.filter((action) => action !== primary);
+
+  async function serveAll() {
+    setConfirmItems([]);
+    setServingAll(true);
+    setError("");
+    try {
+      await runWaiter({ type: "serve-items", itemIds: itemsToConfirm.map((item) => item.id) });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Vui lòng thử lại.");
+    } finally {
+      setServingAll(false);
+    }
+  }
 
   function renderItem(item: (typeof items)[number]) {
+    const owner = sessionOfItem(item);
     return (
       <ItemRow
         key={item.id}
         item={item}
+        serveLabel={isOwner(state, owner) ? "Mang món" : "Mang hộ"}
         onServe={
-          canServe
-            ? () => act({ type: "serve", sessionId: session.id, itemId: item.id })
+          canServe(owner) && !servingAll
+            ? () => act({ type: "serve", sessionId: owner.id, itemId: item.id })
             : undefined
         }
       />
     );
   }
 
+  // Dishes go to the bill: the waiter never picks a table to order for.
+  const footer = orderable && (
+    <View style={styles.footer}>
+      <Button
+        title="Gọi món"
+        icon="restaurant-outline"
+        disabled={servingAll}
+        onPress={() => openServiceScreen("menu", focus)}
+      />
+    </View>
+  );
+
   return (
-    <Screen contentContainerStyle={styles.content}>
+    <Screen contentContainerStyle={styles.content} footer={footer}>
       <SessionHeading session={session} detail />
       {!!error && <Message>{error}</Message>}
+      {!!helping.length && <Message kind="info">Đang làm hộ {helping.join(", ")}</Message>}
+      {!!helpable.length && (
+        <Button
+          title={members.length > 1 ? "Hỗ trợ nhóm bàn này" : "Hỗ trợ bàn này"}
+          icon="hand-left-outline"
+          variant="secondary"
+          onPress={() => assist(helpable.map((s) => s.id))}
+        />
+      )}
+      <Select
+        compact
+        label="Xem món"
+        value={activeTab}
+        options={itemFilters}
+        onChange={(value) => setSelectedTab(value as ItemTab)}
+      />
       {step && (
         <View style={styles.focus}>
           <View style={styles.taskSummary}>
@@ -239,19 +318,28 @@ function TableDetail({ session }: { session: TableSession }) {
               {!!step.detail && <Text style={ui.caption}>{step.detail}</Text>}
             </View>
           </View>
-          {primary && <Button {...primary} size="sm" style={styles.compactButton} />}
+          {primary && (
+            <Button
+              title={primary.title}
+              icon={primary.icon}
+              onPress={primary.onPress}
+            />
+          )}
         </View>
       )}
-      {cleaning && !session.guestLeftAt && (
-        <Button
-          title="Khách đã về"
-          variant="secondary"
-          size="sm"
-          style={styles.compactButton}
-          onPress={() => act({ type: "guest-left", sessionId: session.id, confirmed: true })}
+      {confirmItems.length > 0 && (
+        <ConfirmDialog
+          title="Xác nhận mang hết món sẵn sàng"
+          message={
+            portionsToConfirm
+              ? `Bạn đã mang đủ ${portionsToConfirm} phần món sẵn sàng ra bàn?`
+              : "Các món đã chọn không còn ở trạng thái sẵn sàng."
+          }
+          validate={() => (portionsToConfirm ? undefined : "Vui lòng quay lại danh sách món.")}
+          onCancel={() => setConfirmItems([])}
+          onConfirm={serveAll}
         />
       )}
-      {showReady && <View style={styles.items}>{readyItems.map(renderItem)}</View>}
       {!!notes.length && (
         <View style={styles.notes}>
           <AppIcon name="document-text-outline" size={18} color={colors.warning} />
@@ -261,85 +349,93 @@ function TableDetail({ session }: { session: TableSession }) {
           </View>
         </View>
       )}
-      {(!!otherItems.length || !showReady) && (
-        <View style={styles.items}>
-          <SectionHeader
-            title={showReady ? "Các món khác" : "Danh sách món"}
-            count={otherItems.length}
-            action={orderShortcut?.title}
-            onPress={orderShortcut?.onPress}
+      <View style={styles.items}>
+        <SectionHeader title="Danh sách món" />
+        {activeTab === "ready" && !!servableItems.length && (
+          <Button
+            title="Mang hết"
+            accessibilityLabel="Mang hết món sẵn sàng"
+            icon="checkmark-done-outline"
+            size="sm"
+            disabled={servingAll}
+            onPress={() => setConfirmItems(servableItems.map((item) => item.id))}
           />
-          {otherItems.length ? (
-            otherItems.map(renderItem)
-          ) : (
-            <Text style={ui.muted}>Chưa có món đã gửi.</Text>
-          )}
-        </View>
-      )}
-      {showReady && !otherItems.length && orderShortcut && (
-        <Button {...orderShortcut} variant="secondary" size="sm" style={styles.compactButton} />
-      )}
+        )}
+        {activeItems.length ? (
+          activeItems.map(renderItem)
+        ) : (
+          <Text style={ui.muted}>
+            {activeTab === "ready"
+              ? "Chưa có món sẵn sàng để mang."
+              : activeTab === "other" && items.length
+                ? "Chưa có món đang làm."
+                : "Chưa có món đã gửi."}
+          </Text>
+        )}
+      </View>
       <View style={styles.total}>
         <View style={styles.focusText}>
-          <Text style={ui.label}>Tổng tạm tính</Text>
+          <Text style={ui.label}>{members.length > 1 ? "Tổng cả nhóm" : "Tổng tạm tính"}</Text>
           <Text style={ui.caption}>{paymentLabel}</Text>
         </View>
         <Text selectable style={styles.amount}>
-          {money(sessionTotal(state, session.id))}
+          {money(total)}
         </Text>
       </View>
-      {(!!more.length || canCoordinate) && (
-        <Section title="Thao tác khác" collapsible>
-          {!!more.length && (
-            <View style={styles.moreActions}>
-              {more.map((action) => (
-                <Button
-                  key={action.id}
-                  {...action}
-                  variant="secondary"
-                  size="sm"
-                  style={styles.compactButton}
-                />
-              ))}
-            </View>
-          )}
-          {canCoordinate && (
-            <Section
-              title={pending ? "Ghép / tách bàn · Chờ duyệt" : "Ghép / tách bàn"}
-              collapsible
-            >
-              <SessionOperations session={session} />
-            </Section>
-          )}
+      {!!more.length && (
+        <View style={styles.moreActions}>
+          {more.map((action) => (
+            <Button
+              key={action.key}
+              title={action.title}
+              icon={action.icon}
+              onPress={action.onPress}
+              variant="secondary"
+              size="sm"
+              style={styles.compactButton}
+            />
+          ))}
+        </View>
+      )}
+      {canCoordinate && (
+        <Section title="Ghép / tách bàn" collapsible>
+          <SessionOperations key={session.id} session={session} />
         </Section>
       )}
       <Section title="Thông tin lượt phục vụ" collapsible>
-        <Text style={ui.text}>{reservation?.customer.name || session.guestName || "Khách tại bàn"}</Text>
-        <Text style={ui.muted}>
-          Bắt đầu lượt lúc {dateTimeLabel(session.handedOverAt)}
+        <Text style={ui.text}>
+          {reservation?.customer.name || session.guestName || "Khách tại bàn"}
         </Text>
-        <Text style={ui.muted}>
-          Phụ trách: {waiter?.name ?? (mine ? state.session?.name : undefined) ?? "Chưa tiếp nhận"}
-        </Text>
+        <Text style={ui.muted}>Bắt đầu lượt lúc {dateTimeLabel(session.handedOverAt)}</Text>
+        <Text style={ui.muted}>Phụ trách: {owners.join(", ") || "Chưa tiếp nhận"}</Text>
       </Section>
+      {releasing && (
+        <ConfirmDialog
+          title="Hủy bàn"
+          message={
+            members.length > 1
+              ? `Khách về mà chưa gọi món nào. Cả ${members.length} bàn của nhóm ghép sẽ được trả về trạng thái trống, không cần thu tiền.`
+              : "Khách về mà chưa gọi món nào. Bàn sẽ được trả về trạng thái trống, không cần thu tiền."
+          }
+          confirmLabel="Hủy bàn"
+          onCancel={() => setReleasing(false)}
+          onConfirm={() => {
+            setReleasing(false);
+            act({ type: "release-table", sessionId: focus.id });
+          }}
+        />
+      )}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   content: { maxWidth: 720, paddingTop: spacing.compact, gap: spacing.compact },
-  focus: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
+  // Text on top, the primary action full width underneath, so long copy never squeezes the button.
+  focus: { gap: spacing.sm },
   taskSummary: {
     flexDirection: "row",
     alignItems: "flex-start",
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 210,
     minWidth: 0,
     gap: spacing.sm,
   },
@@ -355,6 +451,7 @@ const styles = StyleSheet.create({
   taskTitle: { ...ui.label, fontFamily: fonts.bold },
   compactButton: { alignSelf: "flex-start", maxWidth: "100%" },
   moreActions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  footer: { width: "100%", maxWidth: 720, alignSelf: "center", gap: spacing.sm },
   notes: {
     flexDirection: "row",
     gap: spacing.sm,

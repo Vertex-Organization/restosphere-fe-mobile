@@ -149,6 +149,27 @@ test("a booking whose deposit was received cannot be rejected", () => {
   assert.deepEqual(rules.getReservationActions(paid, now), ["confirm", "edit", "cancel"]);
 });
 
+test("a confirmed booking that added dishes owes only the top-up deposit", () => {
+  const r = { ...get(seed(), "r1"), status: "CONFIRMED" };
+  const paidAt = now.toISOString();
+  const topUp = {
+    ...r,
+    deposit: { amount: 330000, received: 100000, shortfall: 230000, paidAt, reference: "COC" },
+  };
+  assert.equal(rules.depositReceived(topUp), 100000);
+  assert.equal(rules.depositShortfall(topUp), 230000);
+  assert.ok(rules.owesDepositTopUp(topUp));
+  assert.ok(!rules.awaitingDepositPayment(topUp), "a confirmed booking is not 'Chờ cọc'");
+  const settled = { ...topUp, deposit: { ...topUp.deposit, received: 330000, shortfall: 0 } };
+  assert.ok(!rules.owesDepositTopUp(settled));
+  // An older server sends neither field: a paid deposit then owes nothing.
+  const older = { ...r, deposit: { amount: 100000, paidAt, reference: "COC" } };
+  assert.equal(rules.depositReceived(older), 100000);
+  assert.equal(rules.depositShortfall(older), 0);
+  assert.ok(!rules.owesDepositTopUp(older));
+  assert.ok(!rules.owesDepositTopUp({ ...topUp, status: "PENDING" }));
+});
+
 test("reservation edits preserve preorder metadata and reject invalid preorder input", () => {
   const s = seed();
   const r = get(s, "r1");
@@ -268,7 +289,7 @@ test("giao thời gian tính bằng timestamp, có đệm và qua ngày", () => 
 test("không gán bàn thiếu chỗ hoặc đang tạm ngưng / dọn", () => {
   const s = seed();
   for (const tableId of ["A01", "V02", "A04"])
-    assert.throws(() => run(s, { type: "assign", id: "r3", tableId }));
+    assert.equal(rules.canAssignTable(s, get(s, "r3"), tableId, now).ok, false);
 });
 test("bàn AVAILABLE vẫn bị chặn bởi giữ chỗ trùng giờ", () => {
   const s = seed();
@@ -297,12 +318,6 @@ test("bàn có lịch tương lai vẫn dùng được ở giờ khác", () => {
     ).ok,
     true,
   );
-});
-test("đổi bàn giải phóng assignment cũ và tạo assignment mới", () => {
-  const s = run(seed(), { type: "assign", id: "r3", tableId: "G02" });
-  assert.equal(get(s, "r3").tableId, "G02");
-  assert.ok(s.assignments.find((a) => a.reservationId === "r3" && a.tableId === "A02").releasedAt);
-  assert.equal(s.assignments.filter((a) => a.reservationId === "r3" && !a.releasedAt).length, 1);
 });
 test("sửa thông tin phải kiểm tra lại sức chứa và xung đột", () => {
   const s = seed();
@@ -352,7 +367,7 @@ test("bàn giao chuyển SEATED + OCCUPIED, khóa thao tác của lễ tân", ()
   assert.equal(s.tables.find((t) => t.id === "B01").status, "OCCUPIED");
   assert.deepEqual(rules.getReservationActions(get(s, "r6"), now), []);
   assert.equal(run(s, { type: "handover", id: "r6" }).tableSessions.length, s.tableSessions.length);
-  for (const type of ["edit", "assign", "check-in", "cancel"])
+  for (const type of ["edit", "check-in", "cancel"])
     assert.throws(() =>
       run(s, {
         type,
@@ -657,32 +672,6 @@ test("buffer and no-show thresholds come from settings and old saved state falls
     noShowMinutes: 45,
   });
 });
-test("assign to a different table emits TABLE_REASSIGNED for reception and waiter when a session exists", () => {
-  const s = seed();
-  const r = get(s, "r3");
-  const old = r.tableId;
-  const target = ["G02", "G03", "A02"].find(
-    (id) => id !== old && rules.canAssignTable(s, r, id, now).ok,
-  );
-  assert.ok(target);
-  const next = run(s, { type: "assign", id: r.id, tableId: target });
-  assert.equal(next.notifications[0].kind, old ? "TABLE_REASSIGNED" : undefined);
-  const withSession = JSON.parse(JSON.stringify(s));
-  withSession.tableSessions.push({
-    id: "ts-x",
-    tableId: old,
-    reservationId: r.id,
-    waiterId: "NV002",
-    handedOverAt: now.toISOString(),
-  });
-  const moved = run(withSession, { type: "assign", id: r.id, tableId: target });
-  if (old) {
-    assert.equal(moved.tableSessions.find((x) => x.id === "ts-x").tableId, target);
-    assert.equal(moved.waiterNotifications[0].kind, "TABLE_REASSIGNED");
-    assert.equal(moved.waiterNotifications[0].waiterId, "NV002");
-  }
-});
-
 test("booking window follows the server's last bookable date, whole last day allowed", () => {
   const settings = { bufferMinutes: 15, noShowMinutes: 30, lastBookableDate: "2026-12-03" };
   const base = { customer: { name: "A", phone: "0901234567" }, guests: 2, duration: 90 };
@@ -779,4 +768,333 @@ test("closed days block reservations including walk-ins today", () => {
     ).startsAt,
     "Nhà hàng nghỉ ngày 01/12/2026 (Nghỉ lễ), vui lòng chọn ngày khác.",
   );
+});
+
+test("preorder lines show the kitchen state of each dish for reception", () => {
+  const menu = [
+    { id: "m1", name: "Cua rang me" },
+    { id: "m2", name: "Canh chua" },
+    { id: "m3", name: "Gỏi ngó sen" },
+  ];
+  const lines = rules.preorderLines(
+    [
+      { menuItemId: "m1", quantity: 2, status: "READY" },
+      { menuItemId: "m2", quantity: 1, status: "REJECTED", rejectionReason: "Hết nguyên liệu" },
+      { menuItemId: "m3", quantity: 1 },
+      { menuItemId: "gone", quantity: 1, status: "WAITING" },
+    ],
+    menu,
+  );
+  assert.deepEqual(
+    lines.map((l) => [l.text, l.label, l.tone]),
+    [
+      ["Cua rang me x 2", "Đã xong", "success"],
+      ["Canh chua x 1", "Bếp từ chối: Hết nguyên liệu", "danger"],
+      ["Gỏi ngó sen x 1", "Chờ làm", "neutral"],
+      ["Món không còn bán x 1", "Chờ làm", "neutral"],
+    ],
+  );
+});
+
+test("a rejected preorder dish is flagged so reception calls the guest", () => {
+  assert.equal(rules.needsGuestCall([{ menuItemId: "a", quantity: 1, status: "REJECTED" }]), true);
+  assert.equal(rules.needsGuestCall([{ menuItemId: "a", quantity: 1, status: "READY" }]), false);
+  assert.equal(rules.needsGuestCall(undefined), false);
+});
+
+test("a guest's own web changes are listed newest first, one line per change", () => {
+  const changes = rules.guestChanges({
+    history: [
+      { at: "2026-12-13T08:00:00Z", text: "Khách đặt bàn qua web", action: "CREATED" },
+      {
+        at: "2026-12-13T09:00:00Z",
+        text: "Khách đổi: 19:00 16/12/2026 → 20:00 16/12/2026 · 4 → 6 khách",
+        action: "guest-change",
+      },
+      { at: "2026-12-13T10:00:00Z", text: "Khách đổi: ghi chú mới" },
+    ],
+  });
+  assert.deepEqual(changes, [
+    { at: "2026-12-13T10:00:00Z", changes: ["Ghi chú mới"] },
+    {
+      at: "2026-12-13T09:00:00Z",
+      changes: ["19:00 16/12/2026 → 20:00 16/12/2026", "4 → 6 khách"],
+    },
+  ]);
+  assert.deepEqual(rules.guestChanges({ history: [{ at: "x", text: "Xác nhận" }] }), []);
+});
+
+test("a guest's changes mark each changed field with its value before the first change", () => {
+  const summary = rules.summarizeGuestChanges({
+    history: [
+      {
+        at: "2026-12-13T09:00:00Z",
+        text: "Khách đổi: 18:00 15/12/2026 → 19:30 15/12/2026 · 4 → 6 khách · ghi chú mới",
+        action: "guest-change",
+      },
+      {
+        at: "2026-12-13T10:00:00Z",
+        text: "Khách đổi: 19:30 15/12/2026 → 19:30 16/12/2026 · 6 → 8 khách · chờ lễ tân xếp lại bàn",
+        action: "guest-change",
+      },
+    ],
+  });
+  assert.equal(summary.count, 2);
+  assert.equal(summary.lastAt, "2026-12-13T10:00:00Z");
+  assert.deepEqual(summary.time, { from: "18:00" });
+  assert.deepEqual(summary.date, { from: "15/12/2026" });
+  assert.deepEqual(summary.guests, { from: "4" });
+  assert.equal(summary.note, true);
+  assert.deepEqual(summary.other, ["Chờ lễ tân xếp lại bàn"]);
+  assert.equal(rules.summarizeGuestChanges({ history: [] }), null);
+});
+
+test("dashboard queues: every pending booking oldest first, arrivals by time", () => {
+  const day = dayKey(now);
+  const at = (min) => addMinutes(now, min).toISOString();
+  const base = {
+    customer: { name: "A", phone: "0912345678" },
+    guests: 2,
+    duration: 90,
+    notes: "",
+    specialRequests: "",
+    source: "WEB",
+  };
+  const state = {
+    reservations: [
+      {
+        ...base,
+        id: "p-new",
+        code: "P1",
+        status: "PENDING",
+        startsAt: at(60),
+        history: [{ at: at(-10), text: "Tạo" }],
+      },
+      {
+        ...base,
+        id: "p-old",
+        code: "P2",
+        status: "PENDING",
+        startsAt: at(600),
+        history: [{ at: at(-300), text: "Tạo" }],
+      },
+      {
+        ...base,
+        id: "p-past",
+        code: "P3",
+        status: "PENDING",
+        startsAt: at(-1500),
+        history: [{ at: at(-2000), text: "Tạo" }],
+      },
+      { ...base, id: "c-late", code: "C1", status: "CONFIRMED", startsAt: at(-20), history: [] },
+      { ...base, id: "c-soon", code: "C2", status: "CONFIRMED", startsAt: at(30), history: [] },
+      {
+        ...base,
+        id: "c-in",
+        code: "C3",
+        status: "CONFIRMED",
+        startsAt: at(10),
+        arrivedAt: at(0),
+        history: [],
+      },
+      {
+        ...base,
+        id: "c-tomorrow",
+        code: "C4",
+        status: "CONFIRMED",
+        startsAt: at(1440),
+        history: [],
+      },
+    ],
+  };
+  assert.equal(day, dayKey(now));
+  assert.deepEqual(
+    rules.pendingQueue(state).map((r) => r.id),
+    ["p-past", "p-old", "p-new"],
+  );
+  assert.deepEqual(
+    rules.arrivalQueue(state, now).map((r) => r.id),
+    ["c-late", "c-soon"],
+  );
+});
+
+test("booking chips split guest and restaurant cancellations and sort per chip", () => {
+  const at = (min) => addMinutes(now, min).toISOString();
+  const base = {
+    customer: { name: "A", phone: "0912345678" },
+    guests: 2,
+    duration: 90,
+    notes: "",
+    specialRequests: "",
+    source: "WEB",
+  };
+  const list = [
+    {
+      ...base,
+      id: "p2",
+      code: "P2",
+      status: "PENDING",
+      startsAt: at(60),
+      history: [{ at: at(-5), text: "Tạo" }],
+    },
+    {
+      ...base,
+      id: "p1",
+      code: "P1",
+      status: "PENDING",
+      startsAt: at(120),
+      history: [{ at: at(-50), text: "Tạo" }],
+    },
+    { ...base, id: "c2", code: "C2", status: "CONFIRMED", startsAt: at(90), history: [] },
+    { ...base, id: "c1", code: "C1", status: "CONFIRMED", startsAt: at(30), history: [] },
+    {
+      ...base,
+      id: "g",
+      code: "G",
+      status: "CANCELLED",
+      startsAt: at(30),
+      history: [{ at: at(-3), text: "Hủy lịch: Bận", action: "cancel", byStaff: false }],
+    },
+    {
+      ...base,
+      id: "s",
+      code: "S",
+      status: "CANCELLED",
+      startsAt: at(30),
+      history: [{ at: at(-9), text: "Hủy lịch: Hết bàn", action: "cancel", byStaff: true }],
+    },
+    {
+      ...base,
+      id: "auto",
+      code: "AU",
+      status: "CANCELLED",
+      startsAt: at(30),
+      history: [
+        { at: at(-1), text: "Hủy lịch: Quá giờ chưa xác nhận", action: "cancel", byStaff: false },
+      ],
+    },
+    {
+      ...base,
+      id: "old",
+      code: "OL",
+      status: "CANCELLED",
+      startsAt: at(30),
+      history: [{ at: at(-20), text: "Hủy lịch", action: "cancel" }],
+    },
+    {
+      ...base,
+      id: "rj",
+      code: "RJ",
+      status: "REJECTED",
+      startsAt: at(30),
+      history: [{ at: at(-30), text: "Từ chối", action: "reject", byStaff: true }],
+    },
+    { ...base, id: "in", code: "IN", status: "SEATED", startsAt: at(-30), history: [] },
+  ];
+  assert.deepEqual(
+    rules.filterBookings(list, "PENDING").map((r) => r.id),
+    ["p1", "p2"],
+  );
+  assert.deepEqual(
+    rules.filterBookings(list, "CONFIRMED").map((r) => r.id),
+    ["c1", "c2"],
+  );
+  assert.deepEqual(
+    rules.filterBookings(list, "GUEST_CANCELLED").map((r) => r.id),
+    ["g"],
+  );
+  assert.deepEqual(
+    rules.filterBookings(list, "RESTAURANT_CANCELLED").map((r) => r.id),
+    ["auto", "s", "old", "rj"],
+  );
+  const counts = rules.countBookingFilters(list);
+  assert.equal(counts.ALL, 10);
+  assert.equal(counts.IN, 1);
+  assert.equal(counts.NO_SHOW, 0);
+});
+
+test("a table with guests now only blocks bookings within one sitting from now", () => {
+  const state = seed();
+  state.reservations = [];
+  const table = {
+    id: "busy",
+    code: "A01",
+    areaId: state.areas[0].id,
+    capacity: 4,
+    status: "OCCUPIED",
+  };
+  state.tables = [table];
+  const soon = rules.isTableAvailableForTimeRange(
+    state,
+    table,
+    input({ startsAt: addMinutes(now, 60).toISOString() }),
+    undefined,
+    now,
+  );
+  assert.equal(soon.ok, false);
+  const tomorrow = rules.isTableAvailableForTimeRange(
+    state,
+    table,
+    input({ startsAt: addMinutes(now, 24 * 60).toISOString() }),
+    undefined,
+    now,
+  );
+  assert.equal(tomorrow.ok, true);
+  const cleaning = { ...table, status: "CLEANING" };
+  assert.equal(
+    rules.isTableAvailableForTimeRange(
+      state,
+      cleaning,
+      input({ startsAt: addMinutes(now, 60).toISOString() }),
+      undefined,
+      now,
+    ).ok,
+    false,
+  );
+  assert.equal(
+    rules.isTableAvailableForTimeRange(
+      state,
+      cleaning,
+      input({ startsAt: addMinutes(now, 300).toISOString() }),
+      undefined,
+      now,
+    ).ok,
+    true,
+  );
+});
+test("weekly opening hours: each day has its own window, a weekly day off is refused", () => {
+  // Monday off, Tuesday-Friday 10:00-22:00, Saturday and Sunday 17:00-02:00.
+  const weeklyHours = [1, 2, 3, 4, 5, 6, 7].map((dayOfWeek) =>
+    dayOfWeek === 1
+      ? { dayOfWeek, open: false, openMinutes: null, closeMinutes: null }
+      : dayOfWeek >= 6
+        ? { dayOfWeek, open: true, openMinutes: 1020, closeMinutes: 1560 }
+        : { dayOfWeek, open: true, openMinutes: 600, closeMinutes: 1320 },
+  );
+  const settings = {
+    bufferMinutes: 15,
+    noShowMinutes: 30,
+    openMinutes: 600,
+    closeMinutes: 1560,
+    weeklyHours,
+  };
+  // Local wall clock: 14/12/2026 is a Monday, 15/12 a Tuesday, 19/12 a Saturday, 21/12 a Monday.
+  const at = (day, h, m = 0) => new Date(2026, 11, day, h, m).toISOString();
+  assert.match(rules.openingHoursError(at(14, 12), 120, settings), /Thứ Hai hằng tuần/);
+  assert.equal(rules.openingHoursError(at(15, 12), 120, settings), undefined);
+  assert.match(rules.openingHoursError(at(15, 21), 120, settings), /10:00–22:00/);
+  assert.match(rules.openingHoursError(at(19, 12), 120, settings), /17:00–02:00/);
+  assert.equal(rules.openingHoursError(at(19, 23, 30), 120, settings), undefined);
+  // Sunday's shift runs into Monday morning even though Monday itself is off.
+  assert.equal(rules.openingHoursError(at(21, 0), 120, settings), undefined);
+  assert.match(rules.openingHoursError(at(21, 0, 30), 60, settings), /muộn nhất là 00:00/);
+  assert.deepEqual(
+    rules.bookingHours(settings, new Date(2026, 11, 15)),
+    [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+  );
+  assert.equal(rules.bookingHours(settings, new Date(2026, 11, 14)), undefined);
+  assert.equal(rules.lastArrivalMinutes(settings, new Date(2026, 11, 19)), 1440);
+  // Old servers without weeklyHours keep the single window for every day.
+  const legacy = { bufferMinutes: 15, noShowMinutes: 30, openMinutes: 600, closeMinutes: 1320 };
+  assert.equal(rules.openingHoursError(at(14, 12), 120, legacy), undefined);
 });

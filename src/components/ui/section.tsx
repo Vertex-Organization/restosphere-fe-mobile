@@ -50,12 +50,17 @@ export function SectionHeader({
   count,
   action,
   onPress,
+  toggle,
+  trailing,
 }: {
   title: string;
   count?: number;
   action?: string;
   onPress?(): void;
+  toggle?: { expanded: boolean; onPress(): void };
+  trailing?: ReactNode;
 }) {
+  const Heading = toggle ? Pressable : View;
   return (
     <View
       style={{
@@ -65,28 +70,46 @@ export function SectionHeader({
         gap: 8,
       }}
     >
-      <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text accessibilityRole="header" style={[ui.heading, { flexShrink: 1 }]}>
+      <Heading
+        accessibilityRole={toggle ? "button" : undefined}
+        accessibilityState={toggle ? { expanded: toggle.expanded } : undefined}
+        onPress={toggle?.onPress}
+        style={{
+          flex: 1,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          minHeight: toggle ? 44 : undefined,
+        }}
+      >
+        <Text
+          accessibilityRole={toggle ? undefined : "header"}
+          style={[ui.heading, { flexShrink: 1 }]}
+        >
           {title}
         </Text>
         {count !== undefined && (
-          <Text style={[ui.caption, { color: colors.primary, fontFamily: fonts.medium }]}>{count}</Text>
+          <Text style={[ui.caption, { color: colors.primary, fontFamily: fonts.medium }]}>
+            {count}
+          </Text>
         )}
-      </View>
-      {action && onPress && (
-        <Pressable
-          accessibilityRole="button"
-          onPress={onPress}
-          style={({ pressed }) => ({
-            minHeight: 44,
-            paddingLeft: 8,
-            justifyContent: "center",
-            opacity: pressed ? 0.6 : 1,
-          })}
-        >
-          <Text style={[ui.label, { color: colors.primary }]}>{action} →</Text>
-        </Pressable>
-      )}
+        {toggle && <AppIcon name={toggle.expanded ? "chevron-up" : "chevron-down"} size={16} />}
+      </Heading>
+      {trailing ??
+        (action && onPress && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={onPress}
+            style={({ pressed }) => ({
+              minHeight: 44,
+              paddingLeft: 8,
+              justifyContent: "center",
+              opacity: pressed ? 0.6 : 1,
+            })}
+          >
+            <Text style={[ui.label, { color: colors.primary }]}>{action} →</Text>
+          </Pressable>
+        ))}
     </View>
   );
 }

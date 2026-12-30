@@ -142,7 +142,7 @@ try {
     `JSON.parse(localStorage.getItem('restosphere.staff.demo.v1')).tableSessions.some(s => s.id === ${JSON.stringify(sessionId)} && s.acceptedAt)`,
     "accept handover",
   );
-  await click("Gọi món cho bàn");
+  await click("Gọi món");
   await input("Tìm kiếm", "com chien");
   await until(
     "document.body.innerText.includes('Cơm chiên hải sản') && !document.body.innerText.includes('Bò lúc lắc')",
@@ -155,7 +155,7 @@ try {
   await click("Gửi xuống bếp");
   await click("Xác nhận");
   await until(
-    "location.pathname === '/waiter/progress' && document.body.innerText.includes('Đã gửi bếp')",
+    `location.pathname === ${JSON.stringify(`/waiter/tables/${sessionId}`)} && document.body.innerText.includes('Danh sách món')`,
     "submit draft",
   );
   let snapshot = await saved();
@@ -175,15 +175,8 @@ try {
   if (development) {
     await click("Bếp tiếp nhận Cơm chiên hải sản, bàn A03");
     await click("Bếp hoàn thành Cơm chiên hải sản, bàn A03");
-    await route(`/waiter/progress?sessionId=${sessionId}`);
-    await click("Xác nhận đã phục vụ");
-    await route(`/waiter/payment?sessionId=${sessionId}`);
-    await click("Gửi yêu cầu thanh toán");
-    await click("Xác nhận");
-    await until(
-      `JSON.parse(localStorage.getItem('restosphere.staff.demo.v1')).bills.some(b => b.sessionId === ${JSON.stringify(sessionId)} && b.status === 'PAYMENT_REQUESTED')`,
-      "payment request",
-    );
+    await route(`/waiter/tables/${sessionId}`);
+    await click("Đã mang 2 phần Cơm chiên hải sản");
     await route("/waiter/dev-workflow");
     await click("Thu ngân xác nhận bàn A03");
     await until(
@@ -192,7 +185,7 @@ try {
     );
     assert.equal((await saved()).tables.find((t) => t.id === "A03").status, "OCCUPIED");
     console.log(
-      "PASS controlled kitchen → READY → served → payment request → cashier PAID, table still OCCUPIED",
+      "PASS controlled kitchen → READY → served →  → cashier PAID, table still OCCUPIED",
     );
   } else {
     await until("location.pathname !== '/waiter/dev-workflow'", "production mock-tool guard");
@@ -200,10 +193,9 @@ try {
   }
   await route("/waiter/ready");
   await until("document.body.innerText.includes('Bò lúc lắc')", "ready item");
-  await click("Xác nhận đã phục vụ");
-  await click("Xác nhận");
+  await click("Đã đi món");
   await until(
-    "document.body.innerText.includes('Đã mang hết món sẵn sàng')",
+    "!document.body.innerText.includes('Đã đi món') || document.body.innerText.includes('Không có bàn đang phục vụ')",
     "ready list synchronization",
   );
   console.log("PASS ready → served → ready list empty");

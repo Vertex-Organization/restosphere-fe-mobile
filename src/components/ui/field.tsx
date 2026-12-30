@@ -1,9 +1,13 @@
 import { useState, type ReactNode } from "react";
-import { TextInput, View, type TextInputProps } from "react-native";
+import { TextInput, View, type TextInputProps, type TextStyle } from "react-native";
 import { colors, fonts, radius } from "@/theme";
 import { AppIcon, type IconName } from "./app-icon";
 import { ui } from "./styles";
 import { Text } from "./text";
+
+// The wrapper's teal border already marks focus; the browser's own dark ring is dropped.
+// outlineStyle "none" is web-only, so it is not in React Native's style types.
+const NO_FOCUS_RING = { outlineStyle: "none" } as unknown as TextStyle;
 
 export function Field({
   label,
@@ -60,6 +64,7 @@ export function Field({
               borderRadius: radius.control,
               textAlignVertical: props.multiline ? "top" : "center",
             },
+            NO_FOCUS_RING,
             props.style,
           ]}
         />

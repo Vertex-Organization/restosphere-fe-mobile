@@ -17,10 +17,11 @@ const permissions: Record<WaiterCommand["type"], WaiterPermission> = {
   "remove-draft": "order.create",
   submit: "order.submit",
   serve: "order.mark_served",
-  "request-payment": "payment.request",
-  "withdraw-payment-request": "payment.request",
-  "guest-left": "table.mark_guest_left",
   clean: "table.mark_cleaned",
+  "clean-tables": "table.mark_cleaned",
+  "release-table": "table.accept",
+  "accept-tables": "table.accept",
+  "serve-items": "order.mark_served",
   "read-notification": "table.read_assigned",
   "request-cancel": "order.request_cancel",
   "request-priority": "order.request_priority",
@@ -48,8 +49,38 @@ export function executeWaiterCommand(
     });
     return state;
   }
+  if ("sessionIds" in command || "itemIds" in command) {
+    const singles: WaiterCommand[] =
+      command.type === "serve-items"
+        ? command.itemIds.map((itemId) => {
+            const item = state.orderItems.find((i) => i.id === itemId);
+            const order = state.orders.find((o) => o.id === item?.orderId);
+            return { type: "serve", sessionId: order?.sessionId ?? "", itemId };
+          })
+        : command.sessionIds.map((sessionId) =>
+            command.type === "accept-tables"
+              ? { type: "accept", sessionId }
+              : { type: "clean", sessionId, confirmed: command.confirmed },
+          );
+    if (!singles.length) throw new Error("Chưa chọn bàn.");
+    // Like the server: refuse when any listed table is already taken, then let the first table
+    // of a merged group take its siblings and skip those later in the same list.
+    if (
+      command.type === "accept-tables" &&
+      command.sessionIds.some(
+        (sessionId) => state.tableSessions.find((s) => s.id === sessionId)?.waiterId,
+      )
+    )
+      throw new Error("Bàn chưa được bàn giao hoặc đã có nhân viên tiếp nhận.");
+    return singles.reduce((next, single) => {
+      const taken =
+        single.type === "accept" &&
+        !!next.tableSessions.find((s) => s.id === single.sessionId)?.waiterId;
+      return taken ? next : executeWaiterCommand(next, single, now);
+    }, state);
+  }
   const session = state.tableSessions.find((s) => s.id === command.sessionId);
-  const afterPayment = command.type === "guest-left" || command.type === "clean";
+  const afterPayment = command.type === "clean";
   if (!session || (session.closedAt && !afterPayment))
     throw new Error("Không tìm thấy lượt phục vụ đang hoạt động.");
   const table = state.tables.find((t) => t.id === session.tableId);
@@ -69,27 +100,42 @@ export function executeWaiterCommand(
       readBy: [],
     });
   if (command.type === "accept") {
-    if (
-      session.waiterId ||
-      session.acceptedAt ||
-      session.guestLeftAt ||
-      table.status !== "OCCUPIED" ||
-      reservation.status !== "SEATED" ||
-      !reservation.handedOverAt
-    )
+    // One merged group is one bill and one waiter: taking a table takes every table still
+    // waiting on the same bill, all at once, or none when any of them is refused.
+    const group = state.tableSessions.filter(
+      (s) => s.id === session.id || (!!session.billId && s.billId === session.billId),
+    );
+    const waiting = group.filter((s) => !s.waiterId && !s.acceptedAt && !s.closedAt);
+    for (const member of waiting) {
+      const memberTable = state.tables.find((t) => t.id === member.tableId);
+      const memberReservation = state.reservations.find((r) => r.id === member.reservationId);
+      if (
+        member.guestLeftAt ||
+        memberTable?.status !== "OCCUPIED" ||
+        memberReservation?.status !== "SEATED" ||
+        !memberReservation.handedOverAt
+      )
+        throw new Error("Bàn chưa được bàn giao hoặc đã có nhân viên tiếp nhận.");
+    }
+    if (!waiting.some((s) => s.id === session.id))
       throw new Error("Bàn chưa được bàn giao hoặc đã có nhân viên tiếp nhận.");
-    session.waiterId = staff.id;
-    session.acceptedAt = at;
-    reservation.history.push({ at, text: `${staff.name} tiếp nhận phục vụ.` });
-    state.drafts
-      .filter((d) => d.sessionId === session.id && !d.waiterId)
-      .forEach((d) => {
-        d.waiterId = staff.id;
-      });
+    for (const member of waiting) {
+      member.waiterId = staff.id;
+      member.acceptedAt = at;
+      state.reservations
+        .find((r) => r.id === member.reservationId)
+        ?.history.push({ at, text: `${staff.name} tiếp nhận phục vụ.` });
+      state.drafts
+        .filter((d) => d.sessionId === member.id && !d.waiterId)
+        .forEach((d) => {
+          d.waiterId = staff.id;
+        });
+    }
     notify("Đã tiếp nhận phục vụ");
     return state;
   }
-  if (session.waiterId !== staff.id || !session.acceptedAt)
+  const coverServe = command.type === "serve" && !!session.acceptedAt;
+  if (!coverServe && (session.waiterId !== staff.id || !session.acceptedAt))
     throw new Error("Bạn không phụ trách lượt phục vụ này.");
   if (
     ["add-draft", "edit-draft", "remove-draft", "submit"].includes(command.type) &&
@@ -187,12 +233,16 @@ export function executeWaiterCommand(
     }
     case "request-cancel": {
       const item = sessionItems(state, session.id).find((i) => i.id === command.itemId);
-      const reason = command.reason.trim();
+      const reason = (command.reason ?? "").trim();
       if (!canOrder(state, session) || !item || !["PREPARING", "READY"].includes(item.status))
         throw new Error("Chỉ yêu cầu hủy món đang chế biến hoặc sẵn sàng.");
       if (reason.length < 5 || reason.length > 200)
         throw new Error("Lý do cần từ 5 đến 200 ký tự.");
-      if (state.requests.some((r) => r.type === "CANCEL_ITEM" && r.itemId === item.id && r.status === "PENDING"))
+      if (
+        state.requests.some(
+          (r) => r.type === "CANCEL_ITEM" && r.itemId === item.id && r.status === "PENDING",
+        )
+      )
         throw new Error("Món đã có yêu cầu hủy đang chờ duyệt.");
       const requestId = id("req");
       state.requests.unshift({
@@ -224,7 +274,7 @@ export function executeWaiterCommand(
       const order = state.orders.find(
         (o) => o.id === command.orderId && o.sessionId === session.id,
       );
-      const reason = command.reason.trim();
+      const reason = (command.reason ?? "").trim();
       if (!canOrder(state, session) || !order)
         throw new Error("Không tìm thấy lượt gọi món đang phục vụ.");
       if (reason.length < 5 || reason.length > 200)
@@ -256,52 +306,7 @@ export function executeWaiterCommand(
         throw new Error("Chỉ xác nhận phục vụ khi món đã sẵn sàng.");
       item.status = "SERVED";
       item.servedAt = at;
-      break;
-    }
-    case "request-payment": {
-      const reason = paymentBlockReason(state, session);
-      if (reason) throw new Error(reason);
-      const total = sessionTotal(state, session.id);
-      bill.status = "PAYMENT_REQUESTED";
-      bill.requestedAt = at;
-      bill.amount = total;
-      bill.requestedAmount = total;
-      bill.currentAmount = total;
-      state.outbox.unshift({
-        id: id("out"),
-        kind: "PAYMENT_REQUEST",
-        audience: "CASHIER",
-        targetId: bill.id,
-        at,
-        title: `Bàn ${session.tableId} yêu cầu thanh toán`,
-        body: `${total.toLocaleString("vi-VN")} ₫`,
-      });
-      notify("Đã gửi yêu cầu thanh toán");
-      break;
-    }
-    case "withdraw-payment-request": {
-      if (bill.status !== "PAYMENT_REQUESTED")
-        throw new Error("Chỉ rút yêu cầu khi hóa đơn đang chờ thanh toán.");
-      bill.status = "UNPAID";
-      delete bill.requestedAt;
-      state.outbox.unshift({
-        id: id("out"),
-        kind: "PAYMENT_REQUEST_WITHDRAWN",
-        audience: "CASHIER",
-        targetId: bill.id,
-        at,
-        title: `Bàn ${session.tableId} rút yêu cầu thanh toán`,
-        body: "Phục vụ tiếp tục gọi món.",
-      });
-      notify("Đã rút lại yêu cầu thanh toán");
-      break;
-    }
-    case "guest-left": {
-      if (!command.confirmed) throw new Error("Cần xác nhận khách thực sự đã rời bàn.");
-      if (bill.status !== "PAID" || session.guestLeftAt || !session.closedAt)
-        throw new Error("Chỉ ghi nhận khách rời sau khi đã thanh toán.");
-      session.guestLeftAt = at;
-      notify("Đã ghi nhận khách rời bàn");
+      item.servedBy = staff.id;
       break;
     }
     case "clean": {
@@ -330,6 +335,7 @@ export function executeWaiterCommand(
         )
       )
         throw new Error("Lượt phục vụ còn món chưa xử lý.");
+      session.guestLeftAt ??= at;
       reservation.status = "COMPLETED";
       reservation.history.push({ at, text: `${staff.name} xác nhận bàn đã dọn.` });
       state.assignments.forEach((a) => {

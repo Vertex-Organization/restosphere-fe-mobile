@@ -1,16 +1,11 @@
 import type { ReactNode } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  View,
-  type ScrollViewProps,
-} from "react-native";
+import { Platform, Pressable, ScrollView, View, type ScrollViewProps } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Button, Message, ui } from "@/components/ui";
+import { Button, KeyboardSafeView, Message, ui } from "@/components/ui";
 import { useApp } from "@/store/app-store";
-import { colors } from "@/theme";
+import { colors, layout, spacing } from "@/theme";
+
+const isIOS = Platform.OS === "ios";
 
 export function Screen({
   children,
@@ -18,12 +13,15 @@ export function Screen({
   login = false,
   tabbed = false,
   contentContainerStyle,
+  footer,
 }: {
   children: ReactNode;
   scroll?: boolean;
   login?: boolean;
   tabbed?: boolean;
   contentContainerStyle?: ScrollViewProps["contentContainerStyle"];
+  /** Pinned under the scrolling content. */
+  footer?: ReactNode;
 }) {
   const { notice, storageError, retrySave, dismissNotice, busy } = useApp();
   return (
@@ -58,14 +56,17 @@ export function Screen({
           <Message kind="success">✓ {notice}</Message>
         </Pressable>
       )}
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        keyboardVerticalOffset={login ? 0 : 100}
+      <KeyboardSafeView
+        // On iOS a scrolling screen lets the ScrollView inset itself for the keyboard
+        // (automaticallyAdjustKeyboardInsets). Everywhere else the content is lifted by
+        // exactly the part the keyboard covers, so the page can never go blank.
+        enabled={!(isIOS && scroll)}
         style={{ flex: 1 }}
       >
         {scroll ? (
           <ScrollView
             keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets={isIOS}
             contentContainerStyle={[ui.content, contentContainerStyle]}
           >
             {children}
@@ -73,7 +74,20 @@ export function Screen({
         ) : (
           children
         )}
-      </KeyboardAvoidingView>
+        {footer && (
+          <View
+            style={{
+              paddingHorizontal: layout.pagePadding,
+              paddingVertical: spacing.sm,
+              borderTopWidth: 1,
+              borderTopColor: colors.border,
+              backgroundColor: colors.white,
+            }}
+          >
+            {footer}
+          </View>
+        )}
+      </KeyboardSafeView>
     </SafeAreaView>
   );
 }

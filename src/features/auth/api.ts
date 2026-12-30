@@ -22,9 +22,36 @@ interface Tokens {
 }
 // shortcut: tokens stay in memory; add SecureStore when persistent sign-in is required.
 let tokens: Tokens | null = null;
+let tokensExpireAt = 0;
 let sessionGeneration = 0;
 
 let refreshing: Promise<Tokens> | null = null;
+
+function saveTokens(next: Tokens) {
+  tokens = next;
+  tokensExpireAt = Date.now() + next.expiresIn * 1000;
+}
+
+function refreshTokens(current: Tokens): Promise<Tokens> {
+  refreshing ??= request<Tokens>("refresh", { refreshToken: current.refreshToken })
+    .then((next) => {
+      if (!next?.accessToken || !next.refreshToken || !(next.expiresIn > 0))
+        throw new Error("Phản hồi làm mới phiên không hợp lệ.");
+      if (tokens === current) saveTokens(next);
+      return next;
+    })
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
+}
+
+/** Token for connections that do not go through `authenticatedRequest`, such as the WebSocket. */
+export async function getAccessToken(): Promise<string> {
+  if (!tokens) throw new Error("Vui lòng đăng nhập lại.");
+  if (tokensExpireAt > Date.now() + 30000) return tokens.accessToken;
+  return (await refreshTokens(tokens)).accessToken;
+}
 
 /** Server rejection; {@link field} names the request field at fault for validation errors. */
 export class ServerError extends Error {
@@ -39,7 +66,11 @@ export class ServerError extends Error {
 }
 
 export const errorField = (e: unknown) => (e instanceof ServerError ? e.field : undefined);
-export async function authenticatedRequest<T>(path: string, body?: unknown): Promise<T> {
+export async function authenticatedRequest<T>(
+  path: string,
+  body?: unknown,
+  method = body === undefined ? "GET" : "POST",
+): Promise<T> {
   if (!tokens) throw new Error("Vui lòng đăng nhập lại.");
   const generation = sessionGeneration;
   const base = apiBaseUrl();
@@ -50,7 +81,7 @@ export async function authenticatedRequest<T>(path: string, body?: unknown): Pro
     const current = tokens;
     const send = () =>
       fetch(`${base}/${path}`, {
-        method: body === undefined ? "GET" : "POST",
+        method,
         body: body === undefined ? undefined : JSON.stringify(body),
         headers: {
           Authorization: `Bearer ${tokens?.accessToken}`,
@@ -62,17 +93,7 @@ export async function authenticatedRequest<T>(path: string, body?: unknown): Pro
     let response = await send();
     if (generation !== sessionGeneration) throw new Error("Phiên đăng nhập đã thay đổi.");
     if (response.status === 401 && tokens === current) {
-      refreshing ??= request<Tokens>("refresh", { refreshToken: current.refreshToken })
-        .then((next) => {
-          if (!next?.accessToken || !next.refreshToken || !(next.expiresIn > 0))
-            throw new Error("Phản hồi làm mới phiên không hợp lệ.");
-          if (tokens === current) tokens = next;
-          return next;
-        })
-        .finally(() => {
-          refreshing = null;
-        });
-      const next = await refreshing;
+      const next = await refreshTokens(current);
       if (tokens !== next) throw new Error("Phiên đăng nhập đã thay đổi.");
       response = await send();
     } else if (response.status === 401 && tokens) response = await send();
@@ -165,7 +186,7 @@ export async function signIn(email: string, password: string): Promise<Staff> {
     if (user.role !== "RECEPTIONIST" && user.role !== "WAITER")
       throw new Error("Tài khoản này sử dụng khu làm việc trên web.");
     if (generation !== sessionGeneration) throw new Error("Phiên đăng nhập đã thay đổi.");
-    tokens = next;
+    saveTokens(next);
     return {
       id: user.id,
       username: user.email,

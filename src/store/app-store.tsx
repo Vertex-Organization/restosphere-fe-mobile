@@ -7,11 +7,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { AppState } from "react-native";
 import * as authentication from "@/features/auth/api";
 import type { DraftItem } from "@/features/orders/types";
 import type { ReceptionCommand, ReceptionState } from "@/features/reservations/types";
 import { canOrder } from "@/features/waiter/selectors";
 import type { OpenTablesInput, WaiterCommand } from "@/features/waiter/types";
+import { openStaffChannel } from "./realtime";
 import { draftCommand, projectDrafts, type DraftEdit } from "./draft-edits";
 import {
   changeSession,
@@ -65,15 +67,30 @@ interface Store {
   openTables(input: OpenTablesInput): Promise<string>;
   changeSession(command: SessionChange): Promise<void>;
   dismissNotice(): void;
+  /** Remember that this waiter is helping with another waiter's tables. */
+  assist(sessionIds: string[]): void;
   retrySave(): void;
 }
 const Context = createContext<Store | null>(null);
+/** How long a notice stays before it hides by itself. */
+const NOTICE_VISIBLE_MS = 5000;
+const POLL_MS = 15000;
+/** Safety net while the push channel works, in case one message was lost. */
+const POLL_CONNECTED_MS = 30000;
+/** One action often saves in several steps; wait briefly so they cause a single reload. */
+const COALESCE_MS = 200;
+const RETRY_MS = 500;
+/** Checked often, so a poll is never late by most of an interval after an announced reload. */
+const TICK_MS = 1000;
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(emptyState);
   const current = useRef(state);
   const generation = useRef(0);
   const pending = useRef(false);
   const refreshing = useRef(false);
+  const connected = useRef(false);
+  const lastRefresh = useRef(0);
+  const reloadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const draftEdits = useRef(new Map<string, DraftEdit>());
   const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const draftSync = useRef<Promise<void> | undefined>(undefined);
@@ -84,7 +101,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(new Date());
   const [storageError, setStorageError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNoticeText] = useState("");
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** Every notice hides by itself; tapping it still closes it sooner. */
+  function setNotice(text: string) {
+    clearTimeout(noticeTimer.current);
+    setNoticeText(text);
+    if (text) noticeTimer.current = setTimeout(() => setNoticeText(""), NOTICE_VISIBLE_MS);
+  }
   function commit(next: ReceptionState) {
     current.current = next;
     setState(next);
@@ -96,8 +120,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const employee = mapped.employees.find((e) => e.id === session.id);
     commit({
       ...mapped,
-      session: employee ? { ...session, shift: employee.shift, areaId: employee.areaId } : session,
+      assisting: current.current.assisting,
+      session: employee
+        ? {
+            ...session,
+            shift: employee.shift,
+            shiftStartsAt: employee.shiftStartsAt,
+            areaId: employee.areaId,
+          }
+        : session,
     });
+  }
+  function assist(sessionIds: string[]) {
+    const assisting = new Set([...(current.current.assisting ?? []), ...sessionIds]);
+    commit({ ...current.current, assisting: [...assisting] });
   }
   function publishDraftEdits() {
     setOptimisticEdits([...draftEdits.current.values()]);
@@ -240,6 +276,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!current.current.session || pending.current || draftSync.current || refreshing.current)
       return;
     refreshing.current = true;
+    lastRefresh.current = Date.now();
     const attempt = generation.current;
     try {
       const data = await loadWorkspace();
@@ -254,14 +291,58 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }
   const poll = useEffectEvent(() => {
-    setNow(new Date());
-    void refresh();
+    const interval = connected.current ? POLL_CONNECTED_MS : POLL_MS;
+    if (Date.now() - lastRefresh.current >= interval - 500) void refresh();
   });
+  const reloadWhenIdle = useEffectEvent(() => {
+    if (!current.current.session) return true;
+    if (pending.current || draftSync.current || refreshing.current) return false;
+    void refresh();
+    return true;
+  });
+  const staffId = state.session?.id;
   useEffect(() => {
-    const timer = setInterval(poll, 15000);
+    if (!staffId) return;
+    /** Reload after a change elsewhere; wait while a save or an older load is still running. */
+    const reloadSoon = (delay: number) => {
+      if (reloadTimer.current !== undefined) return;
+      reloadTimer.current = setTimeout(() => {
+        reloadTimer.current = undefined;
+        if (!reloadWhenIdle()) reloadSoon(RETRY_MS);
+      }, delay);
+    };
+    const channel = openStaffChannel({
+      onChange: () => reloadSoon(COALESCE_MS),
+      onStatus: (next) => {
+        connected.current = next;
+        // Changes made while disconnected were not announced to this device.
+        if (next) reloadSoon(0);
+      },
+    });
+    const appState = AppState.addEventListener("change", (next) => {
+      // The system suspends sockets in the background, so close it and catch up on return.
+      if (next === "background") channel.pause();
+      else if (next === "active") {
+        channel.resume();
+        reloadSoon(0);
+      }
+    });
     return () => {
+      appState.remove();
+      channel.close();
+      connected.current = false;
+      clearTimeout(reloadTimer.current);
+      reloadTimer.current = undefined;
+    };
+  }, [staffId]);
+  useEffect(() => {
+    const clock = setInterval(() => setNow(new Date()), POLL_MS);
+    const timer = setInterval(poll, TICK_MS);
+    return () => {
+      clearInterval(clock);
       clearInterval(timer);
       clearTimeout(draftTimer.current);
+      clearTimeout(noticeTimer.current);
     };
   }, []);
   async function signIn(username: string, password: string) {
@@ -274,7 +355,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const employee = mapped.employees.find((e) => e.id === staff.id);
       commit({
         ...mapped,
-        session: { ...staff, shift: employee?.shift ?? staff.shift, areaId: employee?.areaId },
+        session: {
+          ...staff,
+          shift: employee?.shift ?? staff.shift,
+          shiftStartsAt: employee?.shiftStartsAt,
+          areaId: employee?.areaId,
+        },
       });
       setStorageError("");
     } catch (e) {
@@ -377,9 +463,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return id;
         },
         changeSession: async (value) => {
-          await updateSession(async () => ({ data: await changeSession(value), result: undefined }));
+          await updateSession(async () => ({
+            data: await changeSession(value),
+            result: undefined,
+          }));
         },
         dismissNotice: () => setNotice(""),
+        assist,
         retrySave: () => {
           void refresh();
         },

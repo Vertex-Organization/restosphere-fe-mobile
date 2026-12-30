@@ -103,7 +103,7 @@ export interface ServiceData {
   requests: (CancelItemRequest | SessionChangeRequest)[];
   outbox: {
     id: string;
-    kind: "APPROVAL" | "CANCELLED" | "PRIORITY" | "PAYMENT_REQUEST" | "PAYMENT_REQUEST_WITHDRAWN";
+    kind: "APPROVAL" | "CANCELLED" | "PRIORITY";
     audience: "MANAGER" | "KITCHEN" | "CASHIER";
     targetId: string;
     at: string;
@@ -121,9 +121,13 @@ export type WaiterCommand =
       draftId: string;
       reason?: "CUSTOMER_DROPPED" | "SOLD_OUT";
     }
-  | { type: "submit" | "request-payment" | "withdraw-payment-request"; sessionId: string }
+  | { type: "submit"; sessionId: string }
   | { type: "serve"; sessionId: string; itemId: string }
-  | { type: "request-cancel"; sessionId: string; itemId: string; reason: string }
+  | { type: "request-cancel"; sessionId: string; itemId: string; reason?: string }
   | { type: "request-priority"; sessionId: string; orderId: string; reason: string }
-  | { type: "guest-left" | "clean"; sessionId: string; confirmed: boolean }
+  | { type: "clean"; sessionId: string; confirmed: boolean }
+  | { type: "release-table"; sessionId: string }
+  | { type: "accept-tables"; sessionIds: string[] }
+  | { type: "serve-items"; itemIds: string[] }
+  | { type: "clean-tables"; sessionIds: string[]; confirmed: boolean }
   | { type: "read-notification"; id?: string };

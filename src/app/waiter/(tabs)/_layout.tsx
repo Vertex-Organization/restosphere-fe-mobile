@@ -1,4 +1,6 @@
 import { WorkspaceTabs, type WorkspaceTab } from "@/components/layout/workspace-tabs";
+import { WaiterNav } from "@/features/waiter/components/waiter-nav";
+
 const tabs: WorkspaceTab[] = [
   {
     name: "overview",
@@ -24,11 +26,15 @@ const tabs: WorkspaceTab[] = [
   { name: "profile", title: "Cá nhân", icon: "person-outline", activeIcon: "person" },
 ];
 export default function WaiterTabsLayout() {
+  // Waiter draws its own bar with the round quick-action button, like reception.
   return (
-    <WorkspaceTabs
-      tabs={tabs}
-      notificationsHref="/waiter/notifications"
-      profileHref="/waiter/profile"
-    />
+    <WaiterNav>
+      <WorkspaceTabs
+        tabs={tabs}
+        notificationsHref="/waiter/notifications"
+        profileHref="/waiter/profile"
+        hideTabBar
+      />
+    </WaiterNav>
   );
 }

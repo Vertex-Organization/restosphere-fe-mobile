@@ -11,8 +11,6 @@ export type MockServiceEvent =
   | { type: "web-reservation"; customer: string; phone: string; guests: number; startsAt: string }
   | { type: "manager-exception-decision"; reservationId: string; approve: boolean; reason: string }
   | { type: "cashier-paid"; billId: string }
-  | { type: "cashier-bill-updated"; billId: string }
-  | { type: "cashier-return"; billId: string; reason: string }
   | { type: "cashier-void"; billId: string; reason: string }
   | { type: "manager-cancel-decision"; requestId: string; approve: boolean; reason: string };
 export function applyMockServiceEvent(
@@ -148,41 +146,20 @@ export function applyMockServiceEvent(
     sessionId = request.sessionId;
     kind = "REQUEST_DECIDED";
     title = `${request.code} ${event.approve ? "đã được duyệt" : "bị từ chối"} · ${reason}`;
-  } else if (event.type === "cashier-bill-updated") {
-    const bill = state.bills.find((b) => b.id === event.billId);
-    if (!bill || bill.status !== "PAYMENT_REQUESTED")
-      throw new Error("Hóa đơn không ở trạng thái chờ thanh toán.");
-    const total = sessionTotal(state, bill.sessionId);
-    bill.currentAmount = total;
-    bill.amount = total;
-    sessionId = bill.sessionId;
-    title = `Hóa đơn đã được cập nhật lại: ${total.toLocaleString("vi-VN")} ₫`;
-    kind = "BILL_UPDATED";
-  } else if (event.type === "cashier-return") {
-    const bill = state.bills.find((b) => b.id === event.billId);
-    if (!bill || bill.status !== "PAYMENT_REQUESTED")
-      throw new Error("Chỉ trả lại yêu cầu đang chờ thanh toán.");
-    const reason = event.reason.trim();
-    if (reason.length < 5) throw new Error("Lý do trả lại cần ít nhất 5 ký tự.");
-    bill.status = "UNPAID";
-    delete bill.requestedAt;
-    sessionId = bill.sessionId;
-    title = `Thu ngân trả lại yêu cầu thanh toán: ${reason}`;
-    kind = "PAYMENT_RETURNED";
   } else if (event.type === "cashier-void") {
     const bill = state.bills.find((b) => b.id === event.billId);
     if (!bill || bill.status !== "PAID")
       throw new Error("Chỉ hủy giao dịch của hóa đơn đã thanh toán.");
     if (event.reason.trim().length < 5 || event.reason.trim().length > 200)
       throw new Error("Lý do cần từ 5 đến 200 ký tự.");
-    bill.status = "PAYMENT_REQUESTED";
+    bill.status = "UNPAID";
     delete bill.paidAt;
     sessionId = bill.sessionId;
     title = `Giao dịch thanh toán đã bị hủy: ${event.reason}`;
     kind = "PAYMENT_VOIDED";
   } else if (event.type === "cashier-paid") {
     const bill = state.bills.find((b) => b.id === event.billId);
-    if (!bill || bill.status !== "PAYMENT_REQUESTED")
+    if (!bill || bill.status !== "UNPAID")
       throw new Error("Hóa đơn chưa có yêu cầu thanh toán.");
     if (
       sessionItems(state, bill.sessionId).some(

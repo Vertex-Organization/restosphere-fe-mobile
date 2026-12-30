@@ -47,3 +47,35 @@ Docs: https://docs.expo.dev/eas/index.md
 - Không đọc/in bí mật hoặc sửa `.env`; không commit token, khóa ký hay mật khẩu.
 - `.gitignore` không bỏ theo dõi file đã tracked. Kiểm tra bằng `git ls-files -ci --exclude-standard` ở từng repo và báo các đường dẫn cần xem xét; **không chạy `git rm --cached` nếu chưa được chấp thuận rõ ràng**. Không xóa file hoặc thay đổi staging của người khác.
 - Khi sửa ignore, dùng `git check-ignore -v --no-index <đường-dẫn>` để kiểm tra cả file cá nhân và file dùng chung; xem diff trước khi kết luận. Agent chỉ commit khi được yêu cầu rõ ràng, không push.
+
+## Quy tắc chung RestoSphere
+
+### Đọc docs theo thứ tự
+
+Bản gốc tài liệu nghiệp vụ nằm ở repo backend, thư mục `restosphere-be-springboot/docs/spec/` (ba repo đặt cạnh nhau thì là `../restosphere-be-springboot/docs/spec/`). Xem `docs/README.md` của repo này.
+1. `01-roles-permissions.md`: ai được làm gì, ai duyệt.
+2. `02-state-machines.md`: trạng thái và bước chuyển hợp lệ.
+3. `03-business-rules.md`: con số, công thức tiền, key cài đặt.
+4. `04-ownership-git.md`: ai sở hữu file nào, quy tắc nhánh.
+5. Đặc tả vai trò ở `docs/roles/` của repo này (lễ tân, waiter).
+6. `SRS-reverse.md` (lỗi đã biết) và phiếu việc `06-agent-tasks.md` khi được giao.
+
+Code mâu thuẫn với docs thì **dừng lại và hỏi**, không tự chọn một bên. Dòng ghi **[CHỜ CHỐT]** là chưa được duyệt, không tự triển khai.
+
+### Phạm vi sửa
+
+- Chỉ sửa file thuộc luồng của người đang làm việc (bảng mục 1 trong `04-ownership-git.md`).
+- File dùng chung chỉ trưởng nhóm (Thiện) sửa: `src/app/_layout.tsx`, `src/app/login.tsx`, `src/app/index.tsx`, `src/store/` (gồm `workspace-api.ts`, `app-store.tsx`), `src/features/auth/`, `src/theme.ts`, `src/utils/`, `package.json`, `package-lock.json`, `app.json`, `docs/`, `AGENTS.md`, `README.md`. Cần đổi thì đề xuất đoạn code và dừng lại.
+- **Không tự đổi enum hay giá trị trạng thái** (`OPEN`, `READY`, `PAID`...): chúng phải khớp backend. Đổi hợp đồng API, enum hay migration là việc của backend và cần Thiện duyệt.
+
+### Kiểm tra trước khi báo xong
+
+- `npm run lint`, `npm run typecheck` và `npm test` phải xanh (`npm test` biên dịch logic thuần rồi chạy `node --test tests/*.test.cjs`).
+- Báo rõ lệnh đã chạy, kết quả và phần chưa kiểm tra.
+
+### Nhánh, PR và commit
+
+- Tạo nhánh từ `develop`, mở PR vào `develop`; `main` chỉ dành cho release. Tên nhánh `<tên>/<luồng>-<việc>`, cùng tên với nhánh backend nếu sửa cùng một lỗi.
+- Mỗi PR một việc, nên dưới ~400 dòng; mô tả ghi lỗi số mấy trong `SRS-reverse.md` và cách đã thử. Merge kiểu squash.
+- Commit `type(scope): nội dung` bằng tiếng Anh. Không thêm dòng `Co-Authored-By` hay tên công cụ AI vào commit.
+- Agent chỉ commit hoặc push khi được yêu cầu rõ ràng; không force-push.

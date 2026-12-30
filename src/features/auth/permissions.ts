@@ -11,7 +11,6 @@ export const WAITER_PERMISSIONS = [
   "order.request_priority",
   "payment.request",
   "payment.read_status",
-  "table.mark_guest_left",
   "table.mark_cleaned",
 ] as const;
 export type WaiterPermission = (typeof WAITER_PERMISSIONS)[number];

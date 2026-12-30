@@ -1,6 +1,7 @@
 export interface MenuCategory {
   id: string;
   name: string;
+  visible?: boolean;
 }
 export interface MenuItem {
   id: string;

@@ -53,17 +53,17 @@ function served() {
   s = mock(s, { type: "kitchen-ready", itemId: item.id });
   return run(s, { type: "serve", sessionId: pendingId(s), itemId: item.id });
 }
-function requested() {
-  const s = served();
-  return run(s, { type: "request-payment", sessionId: pendingId(s) });
-}
 
 test("only the latest session can require cleaning for a reused table", () => {
   const s = seed();
   const old = s.tableSessions[0];
   old.closedAt = now.toISOString();
   s.tables.find((t) => t.id === old.tableId).status = "CLEANING";
-  const latest = { ...old, id: "later-cycle", handedOverAt: new Date(now.getTime() + 1000).toISOString() };
+  const latest = {
+    ...old,
+    id: "later-cycle",
+    handedOverAt: new Date(now.getTime() + 1000).toISOString(),
+  };
   s.tableSessions.push(latest);
   assert.equal(selectors.needsCleaning(s, old), false);
   assert.equal(selectors.needsCleaning(s, latest), true);
@@ -87,8 +87,6 @@ test("every waiter command rejects unsigned and foreign roles", () => {
     { type: "remove-draft", sessionId: "waiter-s0", draftId: "x" },
     { type: "submit", sessionId: "waiter-s0" },
     { type: "serve", sessionId: "waiter-s0", itemId: "x" },
-    { type: "request-payment", sessionId: "waiter-s0" },
-    { type: "guest-left", sessionId: "waiter-s0", confirmed: true },
     { type: "clean", sessionId: "waiter-s0", confirmed: true },
     { type: "read-notification" },
   ];
@@ -128,11 +126,11 @@ test("cannot create guests, self assign an available table or order before accep
   corrupt.tables.find((t) => t.id === "A03").status = "AVAILABLE";
   assert.throws(() => run(corrupt, { type: "accept", sessionId: pendingId(corrupt) }));
 });
-test("other waiter cannot read or change an assigned session", () => {
+test("other waiter can view but not change an assigned session", () => {
   let s = accepted();
   s.session = { ...OTHER_WAITER };
   const session = s.tableSessions.find((t) => t.tableId === "A03");
-  assert.equal(selectors.canViewSession(s, session), false);
+  assert.equal(selectors.canViewSession(s, session), true);
   assert.throws(
     () => run(s, { type: "add-draft", sessionId: session.id, menuItemId: "water" }),
     /không phụ trách/,
@@ -167,6 +165,22 @@ test("draft quantities, notes and removal are persisted together", () => {
   s = run(s, { type: "remove-draft", sessionId, draftId: d.id });
   assert.equal(selectors.sessionDrafts(s, sessionId).length, 0);
 });
+test("saving a note targets one draft, preserves quantity and allows more ordering", () => {
+  let s = withDraft();
+  const sessionId = pendingId(s);
+  const draft = selectors.sessionDrafts(s, sessionId)[0];
+  s = run(s, { type: "add-draft", sessionId, menuItemId: "water" });
+  const other = selectors.sessionDrafts(s, sessionId).find((d) => d.id !== draft.id);
+  s = run(s, { type: "edit-draft", sessionId, draftId: draft.id, quantity: draft.quantity, note: "Ít cay" });
+  const saved = selectors.sessionDrafts(s, sessionId).find((d) => d.id === draft.id);
+  assert.equal(saved.quantity, draft.quantity);
+  assert.equal(saved.note, "Ít cay");
+  assert.deepEqual(selectors.sessionDrafts(s, sessionId).find((d) => d.id === other.id), other);
+  s = run(s, { type: "add-draft", sessionId, menuItemId: "water" });
+  assert.equal(selectors.sessionDrafts(s, sessionId).find((d) => d.id === other.id).quantity, other.quantity + 1);
+  assert.equal(selectors.sessionDrafts(s, sessionId).find((d) => d.id === draft.id).note, "Ít cay");
+});
+
 test("invalid quantities and oversized notes fail without mutating state", () => {
   const s = withDraft();
   const d = selectors.sessionDrafts(s, pendingId(s))[0];
@@ -257,10 +271,101 @@ test("kitchen transitions are explicit and ordered, waiter can only serve READY"
   assert.equal(selectors.sessionItems(s, sessionId)[0].status, "SERVED");
   assert.throws(() => run(s, { type: "serve", sessionId, itemId }));
 });
-test("cross-table serving is rejected", () => {
+test("serving an item through another table session is rejected", () => {
   const s = accepted();
   const ready = selectors.sessionItems(s, "waiter-s0").find((i) => i.status === "READY");
   assert.throws(() => run(s, { type: "serve", sessionId: pendingId(s), itemId: ready.id }));
+});
+test("another waiter can serve for the table owner and is recorded as servedBy", () => {
+  let s = submitted();
+  const sessionId = pendingId(s);
+  const owner = s.tableSessions.find((t) => t.id === sessionId).waiterId;
+  const itemId = selectors.sessionItems(s, sessionId)[0].id;
+  s = mock(s, { type: "kitchen-accept", itemId });
+  s = mock(s, { type: "kitchen-ready", itemId });
+  s.session = { ...OTHER_WAITER };
+  s = run(s, { type: "serve", sessionId, itemId });
+  const item = selectors.sessionItems(s, sessionId)[0];
+  assert.equal(item.status, "SERVED");
+  assert.equal(item.servedBy, OTHER_WAITER.id);
+  assert.equal(s.tableSessions.find((t) => t.id === sessionId).waiterId, owner);
+  assert.notEqual(item.servedBy, owner);
+});
+test("delivery tables put dishes waiting first, split mine from all and keep the owner", () => {
+  let s = submitted();
+  const sessionId = pendingId(s);
+  const itemId = selectors.sessionItems(s, sessionId)[0].id;
+  s = mock(s, { type: "kitchen-accept", itemId });
+  let mine = selectors.deliveryTables(s, "mine").find((t) => t.session.id === sessionId);
+  assert.equal(mine.ready.length, 0);
+  assert.equal(mine.cooking.length, 1, "kitchen still working");
+  s = mock(s, { type: "kitchen-ready", itemId });
+  const all = selectors.deliveryTables(s, "all");
+  const waiting = all.filter((t) => t.ready.length).length;
+  assert.ok(waiting >= 2, "fixture already has one table with a dish waiting");
+  assert.ok(
+    all.slice(0, waiting).every((t) => t.ready.length) &&
+      all.slice(waiting).every((t) => !t.ready.length),
+    "tables with dishes waiting come first",
+  );
+  assert.ok(all.slice(0, waiting).some((t) => t.session.id === sessionId));
+  const times = all.slice(0, waiting).map((t) => t.ready[0].readyAt);
+  assert.deepEqual(times, [...times].sort(), "longest wait first");
+  s.session = { ...OTHER_WAITER };
+  assert.equal(
+    selectors.deliveryTables(s, "mine").some((t) => t.session.id === sessionId),
+    false,
+    "not in the other waiter's own tab",
+  );
+  const theirs = selectors.deliveryTables(s, "all").find((t) => t.session.id === sessionId);
+  assert.equal(theirs.mine, false);
+  assert.equal(theirs.owner, DEMO_WAITER.name);
+});
+test("delivery history lists only today's own dishes and counts the covered ones", () => {
+  let s = submitted();
+  const sessionId = pendingId(s);
+  const itemId = selectors.sessionItems(s, sessionId)[0].id;
+  s = mock(s, { type: "kitchen-accept", itemId });
+  s = mock(s, { type: "kitchen-ready", itemId });
+  s.session = { ...OTHER_WAITER };
+  s = run(s, { type: "serve", sessionId, itemId });
+  const covered = selectors.deliveryHistory(s, now);
+  assert.equal(covered.length, 1);
+  assert.equal(covered[0].proxy, true);
+  assert.equal(selectors.deliveryTotal(covered), "Tổng trong ca: 1 món · 1 mang hộ");
+  s.session = { ...DEMO_WAITER };
+  assert.equal(selectors.deliveryHistory(s, now).length, 0, "the owner did not carry it out");
+  const tomorrow = new Date(now.getTime() + 36 * 3600_000);
+  s.session = { ...OTHER_WAITER };
+  assert.equal(selectors.deliveryHistory(s, tomorrow).length, 0, "only today");
+  const own = served();
+  const mineRows = selectors.deliveryHistory(own, now);
+  assert.equal(mineRows[0].proxy, false);
+  assert.equal(selectors.deliveryTotal(mineRows), "Tổng trong ca: 1 món · 0 mang hộ");
+  const later = new Date(now.getTime() + 60_000).toISOString();
+  own.session = { ...own.session, shiftStartsAt: later };
+  assert.equal(
+    selectors.deliveryHistory(own, new Date(now.getTime() + 120_000)).length,
+    0,
+    "a dish served before the current shift started is not in its history",
+  );
+});
+test("tables on one open bill collapse into the first card", () => {
+  const a = { id: "a", billId: "b1" };
+  const b = { id: "b", billId: "b1" };
+  const c = { id: "c", billId: "b2" };
+  const d = { id: "d", billId: "b1", closedAt: "x" };
+  const empty = { tables: [], tableSessions: [] };
+  assert.equal(selectors.mergedBefore(empty, a, []), false);
+  assert.equal(selectors.mergedBefore(empty, b, [a]), true);
+  assert.equal(selectors.mergedBefore(empty, c, [a, b]), false);
+  assert.equal(selectors.mergedBefore(empty, d, [a]), false);
+  assert.equal(selectors.mergedBefore(empty, { id: "e" }, [a]), false);
+});
+test("serving by the owner records the owner without a cover flag", () => {
+  const s = served();
+  const item = selectors.sessionItems(s, pendingId(s))[0];
+  assert.equal(item.servedBy, DEMO_WAITER.id);
 });
 test("waiter request-cancel emits CANCEL_ITEM and manager decision applies cancellation", () => {
   let s = submitted();
@@ -342,15 +447,6 @@ test("kitchen refusal requires a reason and excludes only the rejected item from
   assert.equal(selectors.sessionTotal(s, sessionId), 0);
   assert.equal(selectors.sessionItems(s, sessionId)[0].rejectionReason, "Hết nguyên liệu");
   assert.ok(selectors.visibleNotifications(s).some((n) => n.kind === "ITEM_REJECTED"));
-  assert.throws(() => run(s, { type: "request-payment", sessionId }));
-});
-test("payment requires served items and no remaining draft", () => {
-  let s = submitted();
-  const sessionId = pendingId(s);
-  assert.throws(() => run(s, { type: "request-payment", sessionId }), /phục vụ hết/);
-  s = served();
-  s = run(s, { type: "add-draft", sessionId, menuItemId: "water" });
-  assert.throws(() => run(s, { type: "request-payment", sessionId }), /chưa gửi/);
 });
 test("sharedBillSessions lists other open sessions on the same bill with table codes", () => {
   const s = accepted();
@@ -359,12 +455,25 @@ test("sharedBillSessions lists other open sessions on the same bill with table c
   mine.billId = "shared-bill";
   const otherTable = s.tables.find((t) => t.id !== mine.tableId);
   s.tableSessions.push({ ...mine, id: "shared-2", tableId: otherTable.id });
-  s.tableSessions.push({ ...mine, id: "closed-3", tableId: otherTable.id, closedAt: now.toISOString() });
+  s.tableSessions.push({
+    ...mine,
+    id: "closed-3",
+    tableId: otherTable.id,
+    closedAt: now.toISOString(),
+  });
   s.tableSessions.push({ ...mine, id: "other-4", billId: "another-bill" });
   const result = selectors.sharedBillSessions(s, mine);
-  assert.deepEqual(result.map((m) => [m.session.id, m.code]), [["shared-2", otherTable.code]]);
   assert.deepEqual(
-    selectors.sharedBillSessions(s, s.tableSessions.find((t) => t.id === "shared-2")).map((m) => m.session.id),
+    result.map((m) => [m.session.id, m.code]),
+    [["shared-2", otherTable.code]],
+  );
+  assert.deepEqual(
+    selectors
+      .sharedBillSessions(
+        s,
+        s.tableSessions.find((t) => t.id === "shared-2"),
+      )
+      .map((m) => m.session.id),
     [mine.id],
   );
 });
@@ -418,7 +527,10 @@ test("pending merge and split requests are found from either table and block pay
       payload: JSON.stringify({ targetTableId: otherTable.id, guestCount: 1, items: [] }),
     }),
   );
-  assert.equal(selectors.pendingChange(s, mine).text, `Đang chờ duyệt yêu cầu tách sang ${otherTable.code}`);
+  assert.equal(
+    selectors.pendingChange(s, mine).text,
+    `Đang chờ duyệt yêu cầu tách sang ${otherTable.code}`,
+  );
   s.requests[0].status = "WITHDRAWN";
   assert.equal(selectors.pendingChange(s, mine), undefined);
   s.requests[0].payload = "không phải JSON";
@@ -430,9 +542,28 @@ test("the latest rejected request of a session is reported with its reason", () 
   const mine = s.tableSessions.find((t) => t.id === pendingId(s));
   assert.equal(selectors.lastRejectedChange(s, mine), undefined);
   s.requests.push(
-    changeRequest({ id: "a", status: "REJECTED", targetId: mine.id, decidedAt: "2026-11-11T10:00:00Z", decisionNote: "Cũ" }),
-    changeRequest({ id: "b", type: "SPLIT_TABLE", status: "REJECTED", targetId: mine.id, decidedAt: "2026-11-11T11:00:00Z", decisionNote: "Hết bàn" }),
-    changeRequest({ id: "c", status: "REJECTED", targetId: "someone-else", decidedAt: "2026-11-11T12:00:00Z", decisionNote: "Khác" }),
+    changeRequest({
+      id: "a",
+      status: "REJECTED",
+      targetId: mine.id,
+      decidedAt: "2026-11-11T10:00:00Z",
+      decisionNote: "Cũ",
+    }),
+    changeRequest({
+      id: "b",
+      type: "SPLIT_TABLE",
+      status: "REJECTED",
+      targetId: mine.id,
+      decidedAt: "2026-11-11T11:00:00Z",
+      decisionNote: "Hết bàn",
+    }),
+    changeRequest({
+      id: "c",
+      status: "REJECTED",
+      targetId: "someone-else",
+      decidedAt: "2026-11-11T12:00:00Z",
+      decisionNote: "Khác",
+    }),
   );
   assert.deepEqual(selectors.lastRejectedChange(s, mine), { kind: "tách", reason: "Hết bàn" });
 });
@@ -443,7 +574,11 @@ test("payment is blocked while another table of the shared bill has unserved ite
   mine.billId = selectors.sessionBill(s, sessionId).id;
   const otherTable = s.tables.find((t) => t.id !== mine.tableId);
   s.tableSessions.push({ ...mine, id: "shared-2", tableId: otherTable.id });
-  s.orders.push({ ...s.orders.find((o) => o.sessionId === sessionId), id: "shared-order", sessionId: "shared-2" });
+  s.orders.push({
+    ...s.orders.find((o) => o.sessionId === sessionId),
+    id: "shared-order",
+    sessionId: "shared-2",
+  });
   s.orderItems.push({
     ...selectors.sessionItems(s, sessionId)[0],
     id: "shared-item",
@@ -452,41 +587,11 @@ test("payment is blocked while another table of the shared bill has unserved ite
   });
   const reason = selectors.paymentBlockReason(s, mine);
   assert.match(reason, new RegExp(`Bàn ${otherTable.code} còn món chưa phục vụ`));
-  assert.throws(() => run(s, { type: "request-payment", sessionId }), /mọi bàn trong hóa đơn/);
   s.orderItems.find((i) => i.id === "shared-item").status = "SERVED";
   assert.equal(selectors.paymentBlockReason(s, mine), "");
 });
-test("requesting payment freezes ordering and does not confirm PAID", () => {
-  const s = requested();
-  const sessionId = pendingId(s);
-  assert.equal(selectors.sessionBill(s, sessionId).status, "PAYMENT_REQUESTED");
-  assert.throws(() => run(s, { type: "add-draft", sessionId, menuItemId: "water" }));
-  assert.throws(() => run(s, { type: "submit", sessionId }));
-  assert.throws(() => run(s, { type: "request-payment", sessionId }));
-  assert.throws(() => run(s, { type: "guest-left", sessionId, confirmed: true }));
-});
-test("waiter can withdraw payment request and cashier events update bill lifecycle", () => {
-  let s = requested();
-  const sessionId = pendingId(s);
-  const bill = selectors.sessionBill(s, sessionId);
-  assert.equal(bill.status, "PAYMENT_REQUESTED");
-  assert.equal(bill.requestedAmount, selectors.sessionTotal(s, sessionId));
-  s = run(s, { type: "withdraw-payment-request", sessionId });
-  assert.equal(selectors.sessionBill(s, sessionId).status, "UNPAID");
-  assert.equal(s.outbox[0].kind, "PAYMENT_REQUEST_WITHDRAWN");
-  assert.equal(s.outbox[0].audience, "CASHIER");
-  s = run(s, { type: "request-payment", sessionId });
-  assert.equal(s.outbox[0].kind, "PAYMENT_REQUEST");
-  assert.equal(s.outbox[0].audience, "CASHIER");
-  s = mock(s, { type: "cashier-bill-updated", billId: bill.id });
-  assert.ok(selectors.visibleNotifications(s).some((n) => n.kind === "BILL_UPDATED"));
-  s = mock(s, { type: "cashier-return", billId: bill.id, reason: "Bàn cần kiểm tra lại món" });
-  assert.equal(selectors.sessionBill(s, sessionId).status, "UNPAID");
-  assert.ok(selectors.visibleNotifications(s).some((n) => n.kind === "PAYMENT_RETURNED"));
-});
-
 test("cashier PAID closes the session at once and leaves the table to be cleaned", () => {
-  let s = requested();
+  let s = served();
   const sessionId = pendingId(s);
   const billId = selectors.sessionBill(s, sessionId).id;
   s = mock(s, { type: "cashier-paid", billId });
@@ -499,43 +604,43 @@ test("cashier PAID closes the session at once and leaves the table to be cleaned
   assert.throws(() => mock(s, { type: "cashier-paid", billId }));
   assert.throws(() => run(s, { type: "add-draft", sessionId, menuItemId: "water" }));
 });
-test("cleaning frees the table; guest-left is optional and frees nothing", () => {
-  let s = requested();
+test("cleaning frees the table and records when the guests left", () => {
+  let s = served();
   const sessionId = pendingId(s);
   s = mock(s, { type: "cashier-paid", billId: selectors.sessionBill(s, sessionId).id });
   assert.throws(() => run(s, { type: "clean", sessionId, confirmed: false }));
-  assert.throws(() => run(s, { type: "guest-left", sessionId, confirmed: false }));
-  s = run(s, { type: "guest-left", sessionId, confirmed: true });
-  assert.ok(s.tableSessions.find((t) => t.id === sessionId).guestLeftAt);
-  assert.equal(s.tables.find((t) => t.id === "A03").status, "CLEANING");
-  assert.throws(() => run(s, { type: "guest-left", sessionId, confirmed: true }));
   s = run(s, { type: "clean", sessionId, confirmed: true });
+  assert.ok(s.tableSessions.find((t) => t.id === sessionId).guestLeftAt);
   assert.equal(s.tables.find((t) => t.id === "A03").status, "AVAILABLE");
   assert.equal(s.reservations.find((r) => r.id === "r7").status, "COMPLETED");
   assert.ok(s.assignments.filter((a) => a.reservationId === "r7").every((a) => a.releasedAt));
-  assert.equal(selectors.needsCleaning(s, s.tableSessions.find((t) => t.id === sessionId)), false);
+  assert.equal(
+    selectors.needsCleaning(
+      s,
+      s.tableSessions.find((t) => t.id === sessionId),
+    ),
+    false,
+  );
   assert.throws(() => run(s, { type: "clean", sessionId, confirmed: true }));
   assert.ok(s.notifications.some((n) => n.tableId === "A03" && n.title === "Bàn đã sẵn sàng"));
 });
 test("cleaning can be done without ever marking the guest as left", () => {
-  let s = requested();
+  let s = served();
   const sessionId = pendingId(s);
   s = mock(s, { type: "cashier-paid", billId: selectors.sessionBill(s, sessionId).id });
   s = run(s, { type: "clean", sessionId, confirmed: true });
   assert.equal(s.tables.find((t) => t.id === "A03").status, "AVAILABLE");
 });
 test("a second active turn prevents releasing a cleaned table", () => {
-  let s = requested();
+  let s = served();
   const sessionId = pendingId(s);
   s = mock(s, { type: "cashier-paid", billId: selectors.sessionBill(s, sessionId).id });
   const paid = s.tableSessions.find((t) => t.id === sessionId);
   s.tableSessions.push({ ...paid, id: "conflict", closedAt: undefined });
-  assert.throws(
-    () => run(s, { type: "clean", sessionId, confirmed: true }),
-    /lượt sử dụng khác/,
-  );
+  assert.throws(() => run(s, { type: "clean", sessionId, confirmed: true }), /lượt sử dụng khác/);
   assert.equal(s.tables.find((t) => t.id === "A03").status, "CLEANING");
-});test("notification reads are scoped and ready items disappear after serving", () => {
+});
+test("notification reads are scoped and ready items disappear after serving", () => {
   let s = seed();
   const ready = selectors.sessionItems(s, "waiter-s0").find((i) => i.status === "READY");
   s = run(s, { type: "serve", sessionId: "waiter-s0", itemId: ready.id });
@@ -692,11 +797,7 @@ test("merge and split are offered only for the waiter's own plain sessions", () 
   assert.equal(selectors.canChangeSession(reception, session), false, "Q&A 47: reception cannot");
 });
 
-test("merge and split are blocked once payment is asked or a payOS link exists, not by a deposit", () => {
-  const asked = requested();
-  const askedSession = asked.tableSessions.find((t) => t.id === pendingId(asked));
-  assert.equal(selectors.canChangeSession(asked, askedSession), false, "payment requested");
-
+test("merge and split are blocked while a payOS link exists, not by a deposit", () => {
   const linked = accepted();
   const linkedSession = linked.tableSessions.find((t) => t.id === pendingId(linked));
   const bill = selectors.sessionBill(linked, linkedSession.id);
@@ -718,7 +819,12 @@ test("merge and split are blocked once payment is asked or a payOS link exists, 
 test("every session of a shared bill must be allowed before the bill can be merged or split", () => {
   const s = accepted();
   const mine = s.tableSessions.find((t) => t.id === pendingId(s));
-  const shared = { ...mine, id: "shared-2", billId: mine.billId ?? "shared-bill", waiterId: "someone-else" };
+  const shared = {
+    ...mine,
+    id: "shared-2",
+    billId: mine.billId ?? "shared-bill",
+    waiterId: "someone-else",
+  };
   mine.billId = mine.billId ?? "shared-bill";
   s.tableSessions.push(shared);
   assert.equal(
@@ -726,4 +832,251 @@ test("every session of a shared bill must be allowed before the bill can be merg
     false,
     "a session of the same bill belongs to another waiter",
   );
+});
+
+test("helping unlocks ordering but never cancelling or merging", () => {
+  const s = createMockState(now);
+  s.session = DEMO_WAITER;
+  const session = s.tableSessions.find(
+    (x) => x.waiterId === DEMO_WAITER.id && selectors.canOrder(s, x),
+  );
+  const item = { status: "SUBMITTED" };
+  assert.equal(selectors.canCancelItem(s, session, item), true);
+  assert.equal(selectors.cancelNeedsApproval(item), false);
+  for (const status of ["PREPARING", "READY", "SERVED"]) {
+    assert.equal(selectors.canCancelItem(s, session, { status }), true);
+    // Cooking, ready and served dishes all wait for a manager or cashier to approve.
+    assert.equal(selectors.cancelNeedsApproval({ status }), true);
+  }
+  assert.equal(selectors.canCancelItem(s, session, { status: "CANCELLED" }), false);
+  assert.equal(selectors.cancelNeedsApproval({ status: "SUBMITTED" }), false);
+  assert.equal(selectors.cancelNeedsApproval({ status: "CANCELLED" }), false);
+
+  const other = { ...s, session: OTHER_WAITER };
+  assert.equal(selectors.canOrder(other, session), false);
+  assert.equal(selectors.canOfferHelp(other, session), true);
+
+  const helping = { ...other, assisting: [session.id] };
+  assert.equal(selectors.canOrder(helping, session), true);
+  assert.equal(selectors.canOfferHelp(helping, session), false);
+  assert.equal(selectors.canCancelItem(helping, session, item), false);
+  assert.equal(selectors.canChangeSession(helping, session), false);
+});
+
+test("a dish the kitchen has not picked up is withdrawn without a reason", () => {
+  assert.equal(selectors.cancelIsWithdrawal({ status: "SUBMITTED" }), true);
+  assert.equal(selectors.cancelIsWithdrawal({ status: "SUBMITTED", preorder: true }), false);
+  for (const status of ["PREPARING", "READY", "SERVED", "CANCELLED"])
+    assert.equal(selectors.cancelIsWithdrawal({ status }), false);
+});
+
+test("a merged group lists the same tables in the same order from any member", () => {
+  const s = createMockState(now);
+  const [first, second] = s.tableSessions.filter((x) => !x.closedAt);
+  first.billId = second.billId = "shared";
+  const ids = (x) => selectors.groupSessions(s, x).map((member) => member.id);
+  assert.equal(ids(first).length, 2);
+  assert.deepEqual(ids(first), ids(second));
+});
+
+function paidGroup() {
+  const closedAt = new Date().toISOString();
+  const session = (id) => ({ id, tableId: id, billId: "b1", handedOverAt: closedAt, closedAt });
+  return {
+    tables: ["A08", "A07", "A09"].map((id) => ({ id, code: id, status: "CLEANING" })),
+    tableSessions: ["A08", "A07", "A09"].map(session),
+    bills: [{ id: "b1", status: "PAID" }],
+  };
+}
+
+test("paid tables of one bill stay one group until they are cleaned", () => {
+  const s = paidGroup();
+  const [a08, a07, a09] = s.tableSessions;
+  const ids = (x) => selectors.groupSessions(s, x).map((member) => member.id);
+  assert.deepEqual(ids(a08), ["A07", "A08", "A09"]);
+  assert.equal(selectors.mergedBefore(s, a09, [a08]), true);
+  assert.equal(selectors.groupTitle(s, a08), "A07 · ghép 3 bàn");
+
+  s.tables.find((t) => t.id === "A07").status = "AVAILABLE";
+  s.tables.find((t) => t.id === "A08").status = "AVAILABLE";
+  assert.deepEqual(ids(a09), ["A09"]);
+  assert.deepEqual(ids(a07), ["A07"]);
+  assert.equal(selectors.needsCleaning(s, a09), true);
+});
+
+test("a merged group is named by its representative table and the number of tables", () => {
+  const s = paidGroup();
+  const [a08, a07, a09] = s.tableSessions;
+  // No choice yet: the first table of the bill, as the server decides.
+  assert.equal(selectors.representativeSession(s, a09).id, "A07");
+  assert.equal(selectors.groupTitle(s, a09), "A07 · ghép 3 bàn");
+  s.bills[0].representativeTableId = "A09";
+  assert.equal(selectors.representativeSession(s, a07).id, "A09");
+  assert.equal(selectors.groupTitle(s, a08), "A09 · ghép 3 bàn");
+  s.bills[0].representativeSessionId = "A08";
+  assert.equal(selectors.groupTitle(s, a07), "A08 · ghép 3 bàn");
+});
+
+test("a single table is named by its code alone", () => {
+  const s = createMockState(now);
+  const session = s.tableSessions.find((x) => !x.closedAt);
+  const code = s.tables.find((t) => t.id === session.tableId).code;
+  assert.equal(selectors.groupTitle(s, session), code);
+  assert.equal(selectors.representativeSession(s, session).id, session.id);
+});
+
+test("a merged group shows the dishes of every table as one list", () => {
+  const s = createMockState(now);
+  const [first, second] = s.tableSessions.filter((x) => !x.closedAt);
+  first.billId = second.billId = "shared";
+  const expected = [
+    ...selectors.sessionItems(s, first.id),
+    ...selectors.sessionItems(s, second.id),
+  ].map((i) => i.id);
+  assert.deepEqual(
+    selectors
+      .groupItems(s, second)
+      .map((i) => i.id)
+      .sort(),
+    expected.sort(),
+  );
+});
+
+function mergedGroup() {
+  const s = createMockState(now);
+  s.session = { ...DEMO_WAITER };
+  const base = s.tableSessions.find((t) => t.id === pendingId(s));
+  const reservation = s.reservations.find((r) => r.id === base.reservationId);
+  const spare = s.tables.filter((t) => t.id !== base.tableId).slice(0, 2);
+  base.billId = base.billId ?? s.bills.find((b) => b.sessionId === base.id).id;
+  const extras = spare.map((table, n) => {
+    table.status = "OCCUPIED";
+    return { ...base, id: `group-${n}`, tableId: table.id, billId: base.billId };
+  });
+  s.tableSessions.push(...extras);
+  return { s, ids: [base.id, ...extras.map((e) => e.id)], reservation };
+}
+test("accepting one table of a merged group takes every table with one timestamp", () => {
+  const { s, ids } = mergedGroup();
+  const next = run(s, { type: "accept", sessionId: ids[1] });
+  const taken = next.tableSessions.filter((t) => ids.includes(t.id));
+  assert.equal(taken.length, 3);
+  assert.ok(taken.every((t) => t.waiterId === DEMO_WAITER.id));
+  assert.equal(new Set(taken.map((t) => t.acceptedAt)).size, 1);
+  assert.throws(() => run(next, { type: "accept", sessionId: ids[2] }));
+});
+test("accept-tables on a whole merged group still works and a taken group is refused", () => {
+  const { s, ids } = mergedGroup();
+  const next = run(s, { type: "accept-tables", sessionIds: ids });
+  assert.ok(next.tableSessions.filter((t) => ids.includes(t.id)).every((t) => t.waiterId));
+  assert.throws(() => run(next, { type: "accept-tables", sessionIds: ids }));
+});
+test("a single waiting table is offered one accept button and a group is offered one for all", () => {
+  const { s, ids } = mergedGroup();
+  const group = selectors.awaitingAcceptance(
+    s,
+    s.tableSessions.find((t) => t.id === ids[1]),
+  );
+  assert.deepEqual(group.map((x) => x.id).sort(), [...ids].sort());
+});
+test("the whole group waits to be accepted in table order", () => {
+  const session = (id) => ({ id, tableId: id, billId: "b1", handedOverAt: "x" });
+  const s = {
+    session: { ...DEMO_WAITER, areaId: undefined },
+    tables: ["A08", "A07"].map((id) => ({ id, code: id, status: "OCCUPIED" })),
+    tableSessions: ["A08", "A07"].map(session),
+    bills: [],
+  };
+  assert.deepEqual(
+    selectors.awaitingAcceptance(s, s.tableSessions[0]).map((x) => x.id),
+    ["A07", "A08"],
+  );
+});
+
+test("table cards and quick filters follow the table status", () => {
+  const waiting = seed();
+  const session = waiting.tableSessions.find((t) => t.id === pendingId(waiting));
+  assert.equal(selectors.tableTone(waiting, session), "waiting");
+  assert.equal(selectors.matchesTableFilter(waiting, session, "waiting"), true);
+  assert.equal(selectors.matchesTableFilter(waiting, session, "serving"), false);
+  assert.equal(selectors.matchesTableFilter(waiting, session, "all"), true);
+
+  const s = submitted();
+  const open = s.tableSessions.find((t) => t.id === pendingId(s));
+  assert.equal(selectors.tableTone(s, open), "serving");
+  const card = selectors.tableCardSummary(s, open);
+  const items = selectors.sessionItems(s, open.id);
+  assert.equal(card.tables, 1);
+  assert.equal(card.code, "A03");
+  assert.equal(
+    card.unserved,
+    items.reduce((n, i) => n + i.quantity, 0),
+  );
+  assert.equal(card.total, selectors.sessionTotal(s, open.id));
+  assert.ok(card.total > 0);
+
+  const done = served();
+  assert.equal(
+    selectors.tableCardSummary(
+      done,
+      done.tableSessions.find((t) => t.id === pendingId(done)),
+    ).unserved,
+    0,
+  );
+});
+
+test("a merged group card shows its representative table and the number of tables", () => {
+  const s = { ...paidGroup(), orders: [], orderItems: [] };
+  const card = selectors.tableCardSummary(s, s.tableSessions[0]);
+  assert.equal(card.code, "A07");
+  assert.equal(card.tables, 3);
+  assert.equal(selectors.tableTone(s, s.tableSessions[0]), "idle");
+});
+
+test("menu display groups use categories without reclassifying dish ingredients", () => {
+  const { categoryGroup, menuDisplayGroup } = require("../.cache/tests/src/features/menu/category-icon.js");
+  for (const [name, group] of [
+    ["Cua & tôm", "shellfish"], ["Mực & cá", "fish"], ["Lẩu", "hotpot"],
+    ["Cơm & mì", "rice"], ["Tráng miệng", "dessert"], ["Bia & rượu", "alcohol"],
+    ["Cà phê & trà", "coffee"], ["Nước ép", "water"], ["Dừa tươi", "water"],
+  ]) assert.equal(categoryGroup(name), group);
+  const source = { id: "special", name: "Đặc sản" };
+  assert.equal(menuDisplayGroup("Cua rang", source), "specialty");
+  assert.equal(menuDisplayGroup("Mì xào ga", source), "specialty");
+  assert.deepEqual(source, { id: "special", name: "Đặc sản" });
+  assert.equal(menuDisplayGroup("Cá kho nước dừa", { id: "fish", name: "Mực & cá" }), "fish");
+});
+
+test("food filters start with specialty, drinks stay separate and seasonal dishes are hidden", () => {
+  const { menuFilters, isDrinkGroup, categoryGroup, visibleMenuItems } = require("../.cache/tests/src/features/menu/category-icon.js");
+  const sources = [
+    { id: "seasonal", name: "Món theo mùa", visible: false },
+    { id: "special", name: "Đặc sản" },
+    { id: "shared", name: "Món dùng chung" },
+    { id: "drink", name: "Nước ép" },
+    { id: "other", name: "Món khác" },
+  ];
+  const items = sources.slice(1).map((c) => ({ id: c.id, categoryId: c.id, name: c.name, status: "AVAILABLE" }));
+  items.push({ id: "old", categoryId: "seasonal", name: "Món cũ", status: "DISCONTINUED" });
+  const before = JSON.stringify({ sources, items });
+  const filters = menuFilters(items, sources);
+  assert.deepEqual(filters.filter((c) => !isDrinkGroup(c.id)).map((c) => c.id), ["all", "specialty", "sharing", "category:other"]);
+  assert.deepEqual(filters.filter((c) => isDrinkGroup(c.id)).map((c) => c.id), ["water"]);
+  assert.equal(categoryGroup("Món chia sẻ"), "sharing");
+  assert.equal(JSON.stringify({ sources, items }), before);
+  for (const status of ["AVAILABLE", "SOLD_OUT"]) {
+    items[items.length - 1].status = status;
+    assert.ok(!menuFilters(items, sources).some((c) => c.id === "category:seasonal"));
+    assert.ok(!visibleMenuItems(items, sources).some((i) => i.categoryId === "seasonal"));
+  }
+});
+
+test("mixed beer and water categories split known drinks and preserve unknown source", () => {
+  const { menuDisplayGroup } = require("../.cache/tests/src/features/menu/category-icon.js");
+  const source = { id: "mixed", name: "Bia & nước suối" };
+  for (const name of ["Nước suối", "Aquafina", "LaVie", "Nước ép cam", "Dừa tươi"])
+    assert.equal(menuDisplayGroup(name, source), "water");
+  for (const name of ["Tiger", "Heineken", "Bia Sài Gòn", "333"])
+    assert.equal(menuDisplayGroup(name, source), "alcohol");
+  assert.equal(menuDisplayGroup("Chai đặc biệt", source), "category:mixed");
 });

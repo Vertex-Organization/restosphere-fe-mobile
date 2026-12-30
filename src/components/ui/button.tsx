@@ -14,6 +14,7 @@ export function Button({
   style,
   accessibilityLabel,
   size = "md",
+  singleLine = false,
 }: {
   title: string;
   onPress(): void;
@@ -24,6 +25,8 @@ export function Button({
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
   size?: "sm" | "md";
+  /** Keep the title on one line, shrinking it a little rather than wrapping ("15/12/2026"). */
+  singleLine?: boolean;
 }) {
   const { busy } = useApp();
   disabled = disabled || busy;
@@ -78,6 +81,9 @@ export function Button({
         />
       )}
       <Text
+        numberOfLines={singleLine ? 1 : undefined}
+        adjustsFontSizeToFit={singleLine}
+        minimumFontScale={0.8}
         style={{
           color:
             variant === "primary"
@@ -101,11 +107,14 @@ export function IconButton({
   label,
   onPress,
   selected = false,
+  strong = false,
 }: {
   icon: IconName;
   label: string;
   onPress(): void;
   selected?: boolean;
+  /** Solid primary button, for the main action next to a filter bar. */
+  strong?: boolean;
 }) {
   return (
     <Pressable
@@ -119,12 +128,24 @@ export function IconButton({
         borderRadius: radius.control,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: selected ? colors.primarySoft : pressed ? colors.surface : colors.white,
+        backgroundColor: strong
+          ? pressed
+            ? colors.primaryPressed
+            : colors.primary
+          : selected
+            ? colors.primarySoft
+            : pressed
+              ? colors.surface
+              : colors.white,
         borderWidth: 1,
-        borderColor: selected ? colors.primaryBorder : colors.border,
+        borderColor: strong ? colors.primary : selected ? colors.primaryBorder : colors.border,
       })}
     >
-      <AppIcon name={icon} color={selected ? colors.primary : colors.ink} size={21} />
+      <AppIcon
+        name={icon}
+        color={strong ? colors.white : selected ? colors.primary : colors.ink}
+        size={21}
+      />
     </Pressable>
   );
 }

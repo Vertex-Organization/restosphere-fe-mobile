@@ -1,4 +1,3 @@
-import { router } from "expo-router";
 import { useState } from "react";
 import { FlatList } from "react-native";
 import { Screen } from "@/components/layout/screen";
@@ -7,6 +6,7 @@ import {
   NotificationRow,
 } from "@/components/notifications/notification-list";
 import { EmptyState, Message, ui } from "@/components/ui";
+import { useOpenInStack } from "@/features/reservations/hooks/use-open-in-stack";
 import { useApp } from "@/store/app-store";
 
 const KIND_CATEGORY: Record<string, string> = {
@@ -23,6 +23,7 @@ const KIND_CATEGORY: Record<string, string> = {
 
 export default function NotificationsScreen() {
   const { state, run } = useApp();
+  const openInStack = useOpenInStack();
   const [onlyUnread, setOnlyUnread] = useState(false);
   const [error, setError] = useState("");
   async function read(id?: string, then?: () => void) {
@@ -53,6 +54,7 @@ export default function NotificationsScreen() {
             onFilter={setOnlyUnread}
             readAllLabel="Đánh dấu tất cả đã đọc"
             onReadAll={() => read()}
+            framed
           />
         }
         renderItem={({ item: n }) => (
@@ -61,6 +63,7 @@ export default function NotificationsScreen() {
             body={n.body}
             at={n.at}
             unread={!n.read}
+            alertDot
             category={
               KIND_CATEGORY[n.kind ?? ""] ??
               (n.reservationId ? "Đặt bàn" : n.tableId ? "Tình trạng bàn" : "Trong ca làm việc")
@@ -78,8 +81,8 @@ export default function NotificationsScreen() {
             }
             onPress={() => {
               const openTarget = () => {
-                if (n.reservationId) router.push(`/reception/reservations/${n.reservationId}`);
-                else if (n.tableId) router.push(`/reception/tables/${n.tableId}`);
+                if (n.reservationId) openInStack("reservations/[id]", n.reservationId);
+                else if (n.tableId) openInStack("tables/[id]", n.tableId);
               };
               if (n.read) openTarget();
               else void read(n.id, openTarget);
